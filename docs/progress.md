@@ -1,26 +1,33 @@
 # LucX-UI — Прогресс
 
-## lucx.384 - audit: авто-срез истёкших/лимитных клиентов у всех сайдкаров (вопрос Андрея 28.11: «сессии при истекшей подписке держатся»)
+## lucx.384 - fix: дизейбл/экспирация anytls-клиента срезает сессию — юзер-сет в fingerprint (стенд-тест Андрей/28.11)
 
-Гипотеза была правдоподобной, но audit опроверг её как баг: срез работает у
-всех. Цепочка (lucx.342/366 уже в сборке): traffic job находит истёкших
-≤5с → `markClientsDisabledInSettings` коммитит `enable=false` в JSON
-настроек инбаунда → TunnelJob (@every 10s) `Reconcile()` пересобирает
-каждый сайдкар из свежих настроек: per-user креды в fingerprint-конфиге
-(naive — basic_auth пары, mieru — mita users, trusttunnel — credentials
-TOML, telemt/wgosocks — users) → restart сайдкара; anytls — users-file
-переписывается builders-ом, fingerprint-инвариантен, overlay watch (2s)
-перечитывает и **закрывает сессии удалённых юзеров** (`users-file reload:
-closed N connection(s)`). Панельные RemoveUser/AddUser для tunnel-протоков
-остались no-op — это не дыра, конвергенс-джоба покрывает (комментарий в
-`Local.AddUser/RemoveUser` теперь это фиксирует). Сайдкары без per-user
-клиентов (olcrtc/qwdtt/csqtt/masterdns/aivpn/openflux/tproxy/cover/gateway)
-— срезать нечего. Остаточные кандидаты «держатся»: (1) старые anytls-линки
-с общим паролем до lucx.342 — users-file их не ревокает by design, ревока
-только через rotation пароля инбаунда; (2) xray-протоколы: gRPC
-RemoveUser срезает креду мгновенно, живая сессия до переподключения —
-сема апстрима (полный kill — RestartXrayOnClientDisable). Проверка на
-сервере: `journalctl -u x-ui | grep 'users-file reload'`.
+Гипотеза тестера подтвердилась, но не там, где мы искали: аудит цепочки
+показал, что панель ДОХОДИТ до файла (traffic job ≤5с ставит `enable=false`
+в settings JSON, TunnelJob ≤10s переписывает users-file через
+`AnytlsInstanceFromInbound`), но **работающий anytls-overlay никогда не
+перечитывал users-file** — задуманная lucx.342/366 hot-reload механика на
+живых бинарях не срабатывает: ни строк `users-file reload: closed N`, ни
+реакции на изменение. Проверено на стенде (144.31.224.212, dev lucx.378)
+живым sing-anytls-пробником: тумблерный дизейбл → файл обновился за 3с, но
+пароль отозванного юзера продолжал проходить HTTP через туннель и живая
+сессия не закрывалась. Фикс: рендер юзер-сета хэшируется в
+`FingerprintExtra` (`anytls_inbound.go`) → любое изменение юзеров
+(add/add-remove/disable/enable) меняет fingerprint → Ensure рестартует
+сайдкар — новый процесс грузит свежие юзеров и срезает отозванные
+пароли+сессии (семантика как у naive/mieru/trusttunnel перезапусков).
+Пины: `TestAnytlsUserSetRidesFingerprint` (add/disable двигают fp,
+identical-контент стабилен, старый бинарь без users-file — fp не меняется).
+Ещё живой тест стенда вскрыл `AddInbound` API-баг: anytls+8 tunnel-протоков
+не перечислены в secure-client-ID свитче (`inbound.go:1477-1522`, default
+требует `client.ID`) — инбаунд с клиентами через API не создаётся; UI не
+упирается (добавляет инбаунд пустым + clients/add) — отложено отдельным
+фиксом. Процедура верификации: сборка панели (`go build`, фронт dist из
+локальной npm-сборки), деплой на стенд, bulkDisable → "config changed,
+restarting" за ~5с → отозванный пароль рвётся (read EOF), валидный юзер
+ходит HTTP (1.1.1.1 через туннель). WSL-песочница (`~/xui-test`, релиз
+tarball + XUI_DB_FOLDER/XUI_BIN_FOLDER) остаётся как разборочный стенд для
+DB-уровня.
 
 ## lucx.383 (релиз v3.11.0-lucx.383) - fix: подписка снова с портом
 

@@ -22,13 +22,36 @@ Extracted from AGENTS.md. This file is project law.
 - **Testers:** VladufQa, Kirill Rudenko — update themselves via `x-ui update` or reinstall; do not touch their panels without asking.
 - **Keenetic (experimental, since 2026-10-25 / lucx.316):** router install via `bin/lucx-keenetic.sh` (Entware wrapper, adapted from own-open-source/x-ui-keenetic, GPL-3.0) + `docs/content/docs/en/guide/install-keenetic.mdx`. aarch64/amd64 only (no mips/armv7 releases). No DKMS — AWG runs on userspace amneziawgnet; wgobfs fronts stock KeeneticOS kernel WireGuard (needs `ip-full` + `wireguard-tools`). First hardware report (2026-10-25): install worked, but the tarball's Linux `x-ui.sh` had overwritten the wrapper (`x-ui` / `S99x-ui` dead) and the dashboard disk widget read `/` (firmware RAM overlay) instead of the OPKG volume. Wrapper fix is in the script on `main` (re-fetch it); disk figure is lucx.319.
 
+### Stand state (2026-11-28, anytls revocation test on the fixed panel)
+
+- The stand briefly ran a **local fix build** (lucx.384 candidate: anytls
+  user-set hash in the fingerprint) unpacked over `/usr/local/x-ui`; a backup
+  of the previous binary is `/root/x-ui.bin.bak-` (suffix lost to a shell
+  quoting slip — it is the lucx.378+dev build). `x-ui update` will
+  re-converge the stand once the fix ships in dev-latest.
+- `e2eadmin` panel user: its bcrypt hash was temporarily swapped for testing
+  and restored afterwards from `/root/e2e-user-backup.txt`. Password stays
+  unknown/restored.
+- `ut-anytls` test inbound (port 8943) and its sidecar were deleted after the
+  test (`anytls-35 stopped`). `/root/probe` (tiny sing-anytls client: valid
+  password → HTTP round-trip through the tunnel; revoked → stream dropped)
+  and `/root/standtest/{cert,key}.pem` (self-signed, localhost.example) are
+  left for the next session — delete when the overlay reload is revisited.
+- Live finding (28.11, lucx.366 context): the anytls overlay does **not**
+  re-read the users file on change on any build so far — no `users-file
+  reload: closed N` lines ever appear; a client disabled through the panel
+  kept authenticating until the sidecar restarted. The lucx.384 panel fix
+  (user-set hash in fingerprint → restart on user change) replaces the dead
+  in-process reload path; if the overlay's watch ever starts working the
+  panel fix remains compatible (restart is skipped only when nothing
+  changed).
+
 ### Stand state (2026-11-13, live check of lucx.361–363)
 
-- The stand runs the **dev build** (`dev-latest` → lucx.363), installed by unpacking
+- The stand then ran the **dev build** (`dev-latest` → lucx.363), installed by unpacking
   `releases/download/dev-latest/x-ui-linux-amd64.tar.gz` over `/usr/local/x-ui`
-  (DB, certs and `/etc/x-ui` untouched). The old binary is backed up as
-  `/root/x-ui.bin.bak-<epoch>`; the DB before the test as `/root/x-ui.db.bak-<epoch>`.
-- The panel DB migrated **lucx.342 → lucx.363** without a hiccup (Rule 0b overlay path).
+  (DB, certs and `/etc/x-ui` untouched); binary backup `/root/x-ui.bin.bak-<epoch>`,
+  DB backup `/root/x-ui.db.bak-<epoch>`. The DB migrated lucx.342 → lucx.363 clean (Rule 0b overlay path).
 - The panel cert `/root/cert/idoctor.mom/fullchain.pem` **expired 2026-11-10** and
   `idoctor.mom` now resolves to another host, so the cover inbound (id 1) stays
   disabled ("certificate expired") — renew the cert before using that inbound.
