@@ -1,26 +1,26 @@
 # LucX-UI — Прогресс
 
-## lucx.384 - fix: авто-дизейбл/ре-энейбл клиента на LOCAL anytls дошёл до сайдкара
+## lucx.384 - audit: авто-срез истёкших/лимитных клиентов у всех сайдкаров (вопрос Андрея 28.11: «сессии при истекшей подписке держатся»)
 
-Репорт 28.11.2026 (Андрей, польский сервер): «сессии при истекшей подписке
-держатся» — и это правда был баг, не впечатление. Цепочка: traffic job
-раз в 5с находит истёкших/вышедших за лимит клиентов
-(`disableInvalidClients`, `enable=false`) и кладёт в batch
-`trafficRemoveUser`; для локальных инбаундов это вызов
-`Local.AddUser`/`Local.RemoveUser` — а tunnel-ветка там была безусловно
-`return nil`: сайдкару ничего не сообщалось. anytls держит юзеров в
-users-file, который живой сервер hot-reload-ит (не в fingerprint, рестарта
-не требует), но файл не переписывался никогда, пока оператор не пересохранил
-инбаунд руками — истёкший клиент продолжал ходить бесконечно. Фикс: в
-tunnel-ветке `AddUser`/`RemoveUser` для anytls — `ensureAnytlsInbound(ib)`
-(переписывает users-file из свежих настроек; прочие tunnel-протоколы
-остались как были). `markClientsDisabledInSettings` кладёт обновлённый
-инбаунд в план уже после коммита, `AnytlsUsers` фильтрует `!enable` —
-срез сессий ≤5с от экспирации/лимита. Проверено живым тестом тестера
-(истечь/удалить клиента → коннекты падают). Прочее из того же репорта:
-629 established-сокетов на польском — живые клиентские сессии/пары через
-маскировку (close-wait 0, утечки нет); виджет соединений считает
-/proc/net/tcp целиком (апстримное поведение).
+Гипотеза была правдоподобной, но audit опроверг её как баг: срез работает у
+всех. Цепочка (lucx.342/366 уже в сборке): traffic job находит истёкших
+≤5с → `markClientsDisabledInSettings` коммитит `enable=false` в JSON
+настроек инбаунда → TunnelJob (@every 10s) `Reconcile()` пересобирает
+каждый сайдкар из свежих настроек: per-user креды в fingerprint-конфиге
+(naive — basic_auth пары, mieru — mita users, trusttunnel — credentials
+TOML, telemt/wgosocks — users) → restart сайдкара; anytls — users-file
+переписывается builders-ом, fingerprint-инвариантен, overlay watch (2s)
+перечитывает и **закрывает сессии удалённых юзеров** (`users-file reload:
+closed N connection(s)`). Панельные RemoveUser/AddUser для tunnel-протоков
+остались no-op — это не дыра, конвергенс-джоба покрывает (комментарий в
+`Local.AddUser/RemoveUser` теперь это фиксирует). Сайдкары без per-user
+клиентов (olcrtc/qwdtt/csqtt/masterdns/aivpn/openflux/tproxy/cover/gateway)
+— срезать нечего. Остаточные кандидаты «держатся»: (1) старые anytls-линки
+с общим паролем до lucx.342 — users-file их не ревокает by design, ревока
+только через rotation пароля инбаунда; (2) xray-протоколы: gRPC
+RemoveUser срезает креду мгновенно, живая сессия до переподключения —
+сема апстрима (полный kill — RestartXrayOnClientDisable). Проверка на
+сервере: `journalctl -u x-ui | grep 'users-file reload'`.
 
 ## lucx.383 (релиз v3.11.0-lucx.383) - fix: подписка снова с портом
 
