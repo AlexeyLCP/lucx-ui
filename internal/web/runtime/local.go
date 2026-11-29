@@ -725,7 +725,11 @@ func (l *Local) AddUser(_ context.Context, ib *model.Inbound, userMap map[string
 	if ib.Protocol == model.AWG || kernelwg.IsKernel(ib) {
 		return nil
 	}
-	// LUCX-HOOK: tunnel inbounds — no Xray users.
+	// LUCX-HOOK: tunnel inbounds — no Xray users. Sidecar user sets converge
+	// from the DB via TunnelJob.Reconcile (@every 10s): config-fingerprinted
+	// protos restart on change, anytls's users file is rewritten by
+	// AnytlsInstanceFromInbound and hot-reloaded by the running server
+	// (settings JSON is updated by markClientsDisabledInSettings first).
 	if isTunnelInboundProto(ib.Protocol) {
 		return nil
 	}
@@ -749,7 +753,10 @@ func (l *Local) RemoveUser(_ context.Context, ib *model.Inbound, email string) e
 	if ib.Protocol == model.AWG || kernelwg.IsKernel(ib) {
 		return nil
 	}
-	// LUCX-HOOK: tunnel inbounds — no Xray users.
+	// LUCX-HOOK: tunnel inbounds — no Xray users. Sidecar user sets converge
+	// from the DB via TunnelJob.Reconcile (@every 10s); anytls additionally
+	// rewrites + hot-reloads its users file (sessions of removed users are
+	// closed by the overlay — lucx.342/366).
 	if isTunnelInboundProto(ib.Protocol) {
 		return nil
 	}

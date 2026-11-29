@@ -4,13 +4,67 @@
 
 Not a lucxVersion bump. The eight files from the #237 patch are unchanged
 since 730409f (lucx.374) through lucx.382, so the patch applied with a gofmt
-field alignment and a comment trim. `coverAttach.naives` renders one
-`forward_proxy` per attached Naive (matcher `@naiveConnect` only when there
-are two or more). Apply, create, edit and enable reject duplicate
-credentials, a shared Xray SOCKS port, a missing bridge, and mixed
-probe-resistance. One Naive still renders a single `forward_proxy` block.
-A rejected group keeps the Cover site and publishes no proxy handlers.
+field alignment and a comment trim. Merging lucx.383 and lucx.384 did not
+touch those files. `coverAttach.naives` renders one `forward_proxy` per
+attached Naive (matcher `@naiveConnect` only when there are two or more).
+Apply, create, edit and enable reject duplicate credentials, a shared Xray
+SOCKS port, a missing bridge, and mixed probe-resistance. One Naive still
+renders a single `forward_proxy` block. A rejected group keeps the Cover
+site and publishes no proxy handlers.
 Tests: `go test ./internal/lucx/tunnel/ ./internal/web/service/`.
+
+## lucx.384 - fix: дизейбл/экспирация anytls-клиента срезает сессию — юзер-сет в fingerprint (стенд-тест Андрей/28.11)
+
+Гипотеза тестера подтвердилась, но не там, где мы искали: аудит цепочки
+показал, что панель ДОХОДИТ до файла (traffic job ≤5с ставит `enable=false`
+в settings JSON, TunnelJob ≤10s переписывает users-file через
+`AnytlsInstanceFromInbound`), но **работающий anytls-overlay никогда не
+перечитывал users-file** — задуманная lucx.342/366 hot-reload механика на
+живых бинарях не срабатывает: ни строк `users-file reload: closed N`, ни
+реакции на изменение. Проверено на стенде (144.31.224.212, dev lucx.378)
+живым sing-anytls-пробником: тумблерный дизейбл → файл обновился за 3с, но
+пароль отозванного юзера продолжал проходить HTTP через туннель и живая
+сессия не закрывалась. Фикс: рендер юзер-сета хэшируется в
+`FingerprintExtra` (`anytls_inbound.go`) → любое изменение юзеров
+(add/add-remove/disable/enable) меняет fingerprint → Ensure рестартует
+сайдкар — новый процесс грузит свежие юзеров и срезает отозванные
+пароли+сессии (семантика как у naive/mieru/trusttunnel перезапусков).
+Пины: `TestAnytlsUserSetRidesFingerprint` (add/disable двигают fp,
+identical-контент стабилен, старый бинарь без users-file — fp не меняется).
+Ещё живой тест стенда вскрыл `AddInbound` API-баг: anytls+8 tunnel-протоков
+не перечислены в secure-client-ID свитче (`inbound.go:1477-1522`, default
+требует `client.ID`) — инбаунд с клиентами через API не создаётся; UI не
+упирается (добавляет инбаунд пустым + clients/add) — отложено отдельным
+фиксом. Процедура верификации: сборка панели (`go build`, фронт dist из
+локальной npm-сборки), деплой на стенд, bulkDisable → "config changed,
+restarting" за ~5с → отозванный пароль рвётся (read EOF), валидный юзер
+ходит HTTP (1.1.1.1 через туннель). WSL-песочница (`~/xui-test`, релиз
+tarball + XUI_DB_FOLDER/XUI_BIN_FOLDER) остаётся как разборочный стенд для
+DB-уровня.
+
+## lucx.383 (релиз v3.11.0-lucx.383) - fix: подписка снова с портом
+
+Одно изменение поверх .382: `gatewayHidesSub()` — HidePanel скрывает
+подписку только при фактическом sub-роуте в применённых PanelRoutes
+(Андрей: ссылки без `:2096`). Подробности в entry lucx.382.1; тело релиза
+RU+EN в GitHub Release.
+
+## lucx.382.1 - fix: HidePanel больше не прячет ПОДПИСКУ, если её роут не применён за gateway
+
+382 report follow-up (Андрей): панель на случайном порту, подписка на
+2096 — ссылки подписки вдруг отдаются как `https://host/...` (порт исчез).
+Причина: `BuildSubURIBase` подменял порт по `gatewayHidesPanel()` — а
+lucx.380 («сохранение инбаунда больше не сносит applied-стейт маскировки»)
+сделало застрявший `hidePanel+snapshot` видимым навсегда: у Андрея шлюз
+применён ДО включения подписки, его применённые `PanelRoutes` не несут
+sub-роута — «sub за 443» было ложью, ссылки мёртвые, `sub:2096` живой.
+Фикс: новый точный `gatewayHidesSub()` — шлюз применён + HidePanel + sub-путь
+есть в применённых `PanelRoutes`; `BuildSubURIBase` использует его
+(`gatewayHidesPanel` удалён). Тесты:
+`TestBuildSubURIBase_HidesSubOnlyWhenActuallyRouted`,
+`TestGatewayHidesSub_TruthTable`. Оператор с застрявшим стейном: либо
+пере-применить маскировку (тогда sub-роут попадёт в PanelRoutes), либо
+прописать `subURI` вручную в настройках подписки.
 
 ## lucx.382 - fix: tproxy bridge originalTCPDest6 used the IPv4 sockopt level - every IPv6 connection EOF'd (tester HTML report)
 

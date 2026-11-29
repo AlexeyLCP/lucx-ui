@@ -115,21 +115,29 @@ func AnytlsInstanceFromInbound(ib *model.Inbound, secret []byte, panelCert, pane
 	if !routed && anytlsSupportsPasswordFile() {
 		pwArg = pwFile
 	}
-	// Per-user passwords: the users file sits beside the password file and
-	// is not part of the fingerprint, so adding or removing a client reloads
-	// it inside the running server instead of restarting it. The shared
-	// password stays valid (older links keep working).
-	if users := AnytlsUsers(secret, ib); len(users) > 0 && AnytlsSupportsUsers() {
-		usersFile := filepath.Join(filepath.Dir(pwFile), "users")
-		if err := writeFileIfChanged(usersFile, RenderAnytlsUsers(users)); err != nil {
-			logger.Warning("tunnel: ", key, " users file: ", err)
-		} else if runUid > 0 {
-			if _, err := prepareRunAssets([]string{usersFile}, runUid); err != nil {
+	// Per-user passwords: the users file sits beside the password file. The
+	// overlay was supposed to reload it in-process (lucx.342/366 watch), but
+	// live servers never actually re-read it (stand test 28.11: a client
+	// disabled minutes ago still authenticated with the dropped password, no
+	// reload lines). So the rendered user set rides the fingerprint: any
+	// client add/remove/enable/disable restarts the sidecar, which enforces
+	// the new user table and cuts revoked sessions. The shared password stays
+	// valid (older links keep working).
+	userSet := ""
+	if AnytlsSupportsUsers() {
+		userSet = RenderAnytlsUsers(AnytlsUsers(secret, ib))
+		if len(userSet) > 0 {
+			usersFile := filepath.Join(filepath.Dir(pwFile), "users")
+			if err := writeFileIfChanged(usersFile, userSet); err != nil {
 				logger.Warning("tunnel: ", key, " users file: ", err)
+			} else if runUid > 0 {
+				if _, err := prepareRunAssets([]string{usersFile}, runUid); err != nil {
+					logger.Warning("tunnel: ", key, " users file: ", err)
+				}
 			}
+			cfg.usersFile = usersFile
+			cfg.statsFile = filepath.Join(filepath.Dir(pwFile), "stats.json")
 		}
-		cfg.usersFile = usersFile
-		cfg.statsFile = filepath.Join(filepath.Dir(pwFile), "stats.json")
 	}
 	fpExtra := CertFileHash(certFile)
 	if runUid > 0 {
@@ -141,6 +149,9 @@ func AnytlsInstanceFromInbound(ib *model.Inbound, secret []byte, panelCert, pane
 	// operator rotation restarts the process (the routed -p rides Args and
 	// restarts anyway).
 	fpExtra += "\x00" + fmt.Sprintf("%x", sha256.Sum256([]byte(strings.TrimSpace(cfg.Password))))
+	// User-set hash: empty set for old-binary panels keeps the hash stable
+	// across reconcile ticks (rendered content is a pure function of clients).
+	fpExtra += "\x00" + fmt.Sprintf("%x", sha256.Sum256([]byte(userSet)))
 	return Instance{
 		Core:             Anytls,
 		Key:              key,
