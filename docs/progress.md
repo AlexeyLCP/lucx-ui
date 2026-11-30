@@ -11,6 +11,7 @@ Apply, create, edit and enable reject duplicate credentials, a shared Xray
 SOCKS port, a missing bridge, and mixed probe-resistance. One Naive still
 renders a single `forward_proxy` block. A rejected group keeps the Cover
 site and publishes no proxy handlers.
+Released as `v3.12.0-lucx.385` (release.yml green after two network-flaked retries — ubuntu archive / sum.golang.org outages on the runner; PR #240 merged before tagging; 12 dependabot PRs closed: 11 superseded by the merge, otel-1.47 + go-jose 4.1.6 applied on main).
 Tests: `go test ./internal/lucx/tunnel/ ./internal/web/service/`.
 
 
