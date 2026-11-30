@@ -121,6 +121,9 @@ MOCK
     chmod +x "$xui_folder/x-ui"
     export red='' green='' blue='' yellow='' plain='' release=ubuntu
     export XUI_USERNAME=test-user XUI_PASSWORD=test-pass XUI_WEB_BASE_PATH=test-path
+    # LUCX-HOOK: the fork's config_after_install reads LUCX_BIND_IP (--ip pick);
+    # the extracted function runs under set -u, so the harness must define it.
+    export LUCX_BIND_IP=""
     unset XUI_PANEL_PORT SETTING_FAILURE BUSY_PORT RANDOM_NEXT SHUF_FAIL
     PORT_BACKEND=ss
     NONINTERACTIVE=0

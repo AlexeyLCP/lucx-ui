@@ -80,8 +80,10 @@ lucx_tarball_url() {
 }
 
 lucx_save_source() {
-    mkdir -p /etc/x-ui
-    lucx_normalize_source "$LUCX_SOURCE" > "${LUCX_INSTALL_SOURCE_FILE}"
+    # Defaults keep the function safe when it is executed outside the full
+    # script (regression harnesses extract installer functions under set -u).
+    mkdir -p "$(dirname "${LUCX_INSTALL_SOURCE_FILE:-/etc/x-ui/install-source}")"
+    lucx_normalize_source "${LUCX_SOURCE:-github}" > "${LUCX_INSTALL_SOURCE_FILE:-/etc/x-ui/install-source}"
 }
 
 lucx_pin_matches() {
@@ -405,8 +407,8 @@ is_ip() {
 # LUCX-HOOK: --ip / LUCX_BIND_IP picks the public IP the whole install flows
 # through (cert confirm, SSL_HOST, access URL) on multi-IP VPSes; fail fast on
 # garbage right after the helpers exist.
-if [[ -n "$LUCX_BIND_IP" ]] && ! is_ipv4 "$LUCX_BIND_IP"; then
-    echo "Invalid --ip / LUCX_BIND_IP value: $LUCX_BIND_IP" >&2
+if [[ -n "${LUCX_BIND_IP:-}" ]] && ! is_ipv4 "${LUCX_BIND_IP:-}"; then
+    echo "Invalid --ip / LUCX_BIND_IP value: ${LUCX_BIND_IP:-}" >&2
     exit 1
 fi
 is_domain() {
@@ -1376,7 +1378,7 @@ prompt_and_setup_ssl() {
 
             # Confirm the auto-detected IP before issuing for it: with asymmetric
             # routing / multi-WAN the echo services can return a transit address.
-            if [[ -n "$LUCX_BIND_IP" ]]; then
+            if [[ -n "${LUCX_BIND_IP:-}" ]]; then
                 echo -e "${green}Using requested IP ${server_ip} from --ip / LUCX_BIND_IP — confirmation skipped.${plain}"
             elif [[ "$NONINTERACTIVE" != "1" ]]; then
                 local ip_confirm=""
@@ -1552,10 +1554,10 @@ config_after_install() {
         "https://check-host.net/ip"
     )
     local server_ip=""
-    if [[ -n "$LUCX_BIND_IP" ]]; then
+    if [[ -n "${LUCX_BIND_IP:-}" ]]; then
         # Caller picked the IP (--ip / LUCX_BIND_IP): multi-IP VPS where the
         # default-route egress IP is not the one the domain or cert points at.
-        server_ip="${LUCX_BIND_IP}"
+        server_ip="${LUCX_BIND_IP:-}"
         echo -e "${green}Using requested IP ${server_ip} (--ip / LUCX_BIND_IP).${plain}"
     else
         for ip_address in "${URL_lists[@]}"; do
@@ -2554,7 +2556,12 @@ install_x-ui() {
             echo -e "${yellow}Reboot the host manually so the amneziawg module loads.${plain}"
         fi
     fi
-    lucx_save_source
+    # Fork bookkeeping (SourceCraft install-source marker). Guarded with
+    # command -v: regression harnesses extract only some functions, so the
+    # helper may be absent there.
+    if command -v lucx_save_source >/dev/null 2>&1; then
+        lucx_save_source
+    fi
     # END LUCX-HOOK
 }
 
