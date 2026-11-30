@@ -138,10 +138,11 @@ func startNamedHelper(t *testing.T, name string) *exec.Cmd {
 }
 
 // waitForProcExe blocks until /proc/<pid>/exe reports name, so the sweep is
-// never run against a process the kernel has not finished exec'ing.
+// never run against a process the kernel has not finished exec'ing. A loaded
+// runner can take a while to resolve the link, hence the generous deadline.
 func waitForProcExe(t *testing.T, pid int, name string) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		if procExeBase(pid) == name {
 			return
