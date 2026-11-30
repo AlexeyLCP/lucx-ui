@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -21,7 +22,23 @@ import (
 )
 
 type addOrphanReads struct {
-	selects, probes, maxEmails int
+	// LUCX-HOOK: the fork's CSQTT member sync reads this DB in a background
+	// goroutine after every client mutation, so the counters must be
+	// goroutine-safe (upstream harness has no such goroutine).
+	mu        sync.Mutex
+	selects   int
+	probes    int
+	maxEmails int
+}
+
+func (r *addOrphanReads) record(probe bool, emails int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.selects++
+	if probe {
+		r.probes++
+		r.maxEmails = max(r.maxEmails, emails)
+	}
 }
 
 func trackAddOrphanReads(t testing.TB) *addOrphanReads {
@@ -35,11 +52,7 @@ func trackAddOrphanReads(t testing.TB) *addOrphanReads {
 		if !strings.HasPrefix(sql, "SELECT ") {
 			return
 		}
-		reads.selects++
-		if strings.HasPrefix(unquote.Replace(sql), "SELECT email FROM clients WHERE email IN (") {
-			reads.probes++
-			reads.maxEmails = max(reads.maxEmails, len(tx.Statement.Vars))
-		}
+		reads.record(strings.HasPrefix(unquote.Replace(sql), "SELECT email FROM clients WHERE email IN ("), len(tx.Statement.Vars))
 	}
 	if err := callbacks.Query().After("gorm:query").Register(name, count); err != nil {
 		t.Fatal(err)
