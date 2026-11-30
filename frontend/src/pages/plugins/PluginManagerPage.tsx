@@ -205,7 +205,7 @@ export default function PluginManagerPage() {
                 </>
               )}
             </Modal>
-            <Spin spinning={isLoading}>
+            <Spin aria-live="off" spinning={isLoading}>
               <Space direction="vertical" style={{ width: '100%' }} size={12}>
                 {plugins.length === 0 && (
                   <Card>

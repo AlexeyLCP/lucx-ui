@@ -6,25 +6,6 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 )
 
-func inboundForwardedPorts(t *testing.T, inboundSvc *InboundService, ibId int, email string) string {
-	t.Helper()
-	ib, err := inboundSvc.GetInbound(ibId)
-	if err != nil {
-		t.Fatalf("GetInbound %d: %v", ibId, err)
-	}
-	clients, err := inboundSvc.GetClients(ib)
-	if err != nil {
-		t.Fatalf("GetClients %d: %v", ibId, err)
-	}
-	for i := range clients {
-		if clients[i].Email == email {
-			return clients[i].ForwardedPorts
-		}
-	}
-	t.Fatalf("email %q not found on inbound %d", email, ibId)
-	return ""
-}
-
 func TestUpdatePersistsForwardedPortsOnAWG(t *testing.T) {
 	setupBulkDB(t)
 	inboundSvc := &InboundService{}
@@ -44,7 +25,9 @@ func TestUpdatePersistsForwardedPortsOnAWG(t *testing.T) {
 	}
 
 	updated := seeded
-	updated.ForwardedPorts = "8080"
+	// LUCX-HOOK: upstream 3.12 pointer — explicit spec, "" included.
+	spec := "8080"
+	updated.ForwardedPorts = &spec
 	if _, err := svc.Update(inboundSvc, lookupClientRecord(t, "fwd@x").Id, updated, 0); err != nil {
 		t.Fatalf("Update: %v", err)
 	}

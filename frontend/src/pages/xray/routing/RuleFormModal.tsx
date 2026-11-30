@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Form, Input, Modal, Select, Space, Switch, Tooltip, message } from 'antd';
 import { PlusOutlined, MinusOutlined, QuestionCircleOutlined } from '@ant-design/icons';
 import { FormProvider, useForm, useWatch } from 'react-hook-form';
+import { selectTagRender } from '@/components/form';
 import { InputAddon } from '@/components/ui';
 import { GeoTokenInput } from '@/components/geodata';
 import { FormField } from '@/components/form/rhf';
@@ -496,7 +497,11 @@ export default function RuleFormModal({
             </FormField>
 
             <FormField name="protocol" label={t('pages.inbounds.protocol')}>
-              <Select mode="multiple" options={PROTOCOLS.map((p) => ({ value: p, label: p }))} />
+              <Select
+                mode="multiple"
+                tagRender={selectTagRender}
+                options={PROTOCOLS.map((p) => ({ value: p, label: p }))}
+              />
             </FormField>
 
             <Form.Item label={t('pages.xray.ruleForm.attributes')}>
@@ -573,6 +578,7 @@ export default function RuleFormModal({
               <Select
                 id="clientPick"
                 mode="tags"
+                tagRender={selectTagRender}
                 showSearch
                 allowClear
                 // rc-virtual-list reuses rows by value; scrolling paints one client over the rest.
@@ -614,6 +620,7 @@ export default function RuleFormModal({
             <FormField name="inboundTag" label={t('pages.xray.ruleForm.inboundTags')}>
               <Select
                 mode="multiple"
+                tagRender={selectTagRender}
                 options={inboundTags.map((tag) => ({
                   value: tag,
                   label: formatInboundTag(tag, remarkByTag),

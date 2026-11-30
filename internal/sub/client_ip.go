@@ -16,16 +16,25 @@ import (
 )
 
 // subscriptionClientIP is the address stored for a subscription request (HWID
-// devices, lucx.344): the socket peer, or — only when that peer is inside
-// trustedProxyCIDRs (the setting the login limiter uses) — the visitor address
+// devices, lucx.344): the socket peer, or - only when that peer is inside
+// trustedProxyCIDRs (the setting the login limiter uses) - the visitor address
 // the proxy carried in X-Real-IP / X-Forwarded-For. A peer outside the list
 // keeps the socket address, so a direct client can never name its own IP.
 // X-Real-IP names the visitor here and only here; it is still never a host to
 // connect to (#6589, lucx.125).
+//
+// The trustedProxyCIDRs read happens only when the request actually carries a
+// forwarded header: a direct client has nothing to trust, and the single
+// settings query the subscription render invariant demands (#7203) stays with
+// the render batch.
 func subscriptionClientIP(c *gin.Context) string {
 	peer := c.RemoteIP()
+	if peer == "" ||
+		(c.GetHeader("X-Real-IP") == "" && c.GetHeader("X-Forwarded-For") == "") {
+		return peer
+	}
 	cidrs := trustedProxyCIDRsForSub()
-	if peer == "" || !remoteAddrInCIDRs(c.Request.RemoteAddr, cidrs) {
+	if !remoteAddrInCIDRs(c.Request.RemoteAddr, cidrs) {
 		return peer
 	}
 	realIP, hasRealIP := headerIP(c.GetHeader("X-Real-IP"))

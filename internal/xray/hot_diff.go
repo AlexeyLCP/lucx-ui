@@ -33,7 +33,8 @@ type InboundReplacement struct {
 	Next     *InboundConfig
 }
 
-// UserOp is a per-user AlterInbound operation; User is nil for removals.
+// UserOp is a per-user AlterInbound operation; User is nil for removals, except a
+// WireGuard peer's, which is removed by its public key.
 type UserOp struct {
 	Tag      string
 	Protocol string
@@ -55,6 +56,10 @@ func (d *HotDiff) DropsUsers() bool {
 		readded[u.Tag+"\x00"+u.Email] = struct{}{}
 	}
 	for _, u := range d.RemovedUsers {
+		// A WireGuard session ends with its peer; nothing is left running to drop.
+		if u.Protocol == "wireguard" {
+			continue
+		}
 		if _, ok := readded[u.Tag+"\x00"+u.Email]; !ok {
 			return true
 		}
@@ -171,7 +176,7 @@ func diffInbounds(oldCfg, newCfg *Config, diff *HotDiff) bool {
 			logger.Debug("hot diff: inbound [", oldIb.Tag, "] REALITY configuration changed; a gRPC remove+add does not reliably rebuild the REALITY authenticator, forcing a full restart")
 			return false
 		}
-		if exists && (inboundUsesTproxy(oldIb) || inboundUsesTproxy(newIb)) {
+		if exists && (InboundUsesTproxy(oldIb) || InboundUsesTproxy(newIb)) {
 			logger.Debug("hot diff: inbound [", oldIb.Tag, "] is a TPROXY target; a gRPC add reports success but does not reliably bind a working listener, forcing a full restart instead of a hot swap")
 			return false
 		}
@@ -200,7 +205,7 @@ func diffInbounds(oldCfg, newCfg *Config, diff *HotDiff) bool {
 			diff.TuicRelayChanges = append(diff.TuicRelayChanges, InboundReplacement{Next: newIb})
 			continue
 		}
-		if inboundUsesTproxy(newIb) {
+		if InboundUsesTproxy(newIb) {
 			logger.Debug("hot diff: new inbound [", newIb.Tag, "] is a TPROXY target (e.g. internal/amneziawg's Xray egress bridge); a gRPC add reports success but does not reliably bind a working listener, forcing a full restart instead of a hot add")
 			return false
 		}
@@ -252,18 +257,21 @@ func InboundUserOps(oldIb, newIb *InboundConfig) (*HotDiff, bool) {
 
 var userDiffableProtocols = map[string]struct{}{"vless": {}, "vmess": {}, "trojan": {}, "hysteria": {}, "masque": {}, "shadowsocks": {}}
 
-// diffInboundUsers emits per-user AlterInbound ops when two same-tag inbounds
-// differ only in settings.clients, so the handler (and its listener) survives.
+// diffInboundUsers emits AlterInbound ops for changes to users or WireGuard peers
+// while keeping the existing handler and listener.
 func diffInboundUsers(oldIb, newIb *InboundConfig, diff *HotDiff) bool {
 	if oldIb.Port != newIb.Port || oldIb.Protocol != newIb.Protocol || oldIb.Tag != newIb.Tag {
-		return false
-	}
-	if _, ok := userDiffableProtocols[oldIb.Protocol]; !ok {
 		return false
 	}
 	if !rawEqualNormalized(oldIb.Listen, newIb.Listen) ||
 		!rawEqualNormalized(oldIb.StreamSettings, newIb.StreamSettings) ||
 		!rawEqualNormalized(oldIb.Sniffing, newIb.Sniffing) {
+		return false
+	}
+	if oldIb.Protocol == "wireguard" {
+		return diffWireguardPeers(oldIb, newIb, diff)
+	}
+	if _, ok := userDiffableProtocols[oldIb.Protocol]; !ok {
 		return false
 	}
 	oldClients, oldRest, ok := splitSettingsClients(oldIb.Settings)
@@ -381,9 +389,9 @@ func inboundUsesReality(ib *InboundConfig) bool {
 	return stream.Security == "reality"
 }
 
-// inboundUsesTproxy: a sockopt.tproxy inbound (the tunnel protocol's TProxy
+// InboundUsesTproxy: a sockopt.tproxy inbound (the tunnel protocol's TProxy
 // mode) hot-adds over gRPC "successfully" but binds no listener — restart.
-func inboundUsesTproxy(ib *InboundConfig) bool {
+func InboundUsesTproxy(ib *InboundConfig) bool {
 	if ib == nil || len(ib.StreamSettings) == 0 {
 		return false
 	}

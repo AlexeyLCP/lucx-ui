@@ -1,3 +1,4 @@
+import { useClientWireguardDevices } from '@/hooks/useClientWireguardDevices';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
@@ -32,9 +33,11 @@ import { clustermIni, phobosLink } from '@/lib/wgo/link'; // LUCX-HOOK: wgobfs
 import type { ClientRecord, InboundOption } from '@/hooks/useClients';
 import { formatTunnelConfigMeta } from '@/lib/inbounds/label';
 import {
-  buildWireguardClientConfig,
+  buildWireguardDeviceConfigs,
+  // LUCX-HOOK: AWG .conf helpers
   buildAwgClientConfig,
   findAwgInbounds,
+  // END LUCX-HOOK
   findWireguardInbounds,
   isAwgClient,
   isWireguardClient,
@@ -186,7 +189,7 @@ function SubscriptionQrPresentation({
             showIcon
             title={t('pages.clients.happLinkDisclosure')}
           />
-          <Spin spinning={happLoading}>
+          <Spin aria-live="off" spinning={happLoading}>
             <div style={{ minHeight: happLoading ? 48 : undefined }}>
               {happLink ? (
                 <>
@@ -402,21 +405,31 @@ function ClientQrModalContent({
       .filter((r) => !!r.link);
   }, [client, inboundsById, subSettings.publicHost]);
 
+  const wireguardDevices = useClientWireguardDevices(
+    client?.email,
+    open && plainWgInbounds.length > 0,
+  );
   const wgConfigs = useMemo(() => {
     if (!client || !isWireguardClient(client)) return [];
-    const host = window.location.hostname;
-    const publicHost = subSettings.publicHost ?? '';
-    return plainWgInbounds
-      .flatMap((ib) => {
-        const address = tunnelAllowedIPs?.[ib.id] ?? '';
-        return tunnelConfigEndpoints(ib, hosts, host, publicHost).map((ep) => ({
-          inbound: ib,
-          endpoint: tunnelEndpointLabel(ep),
-          text: buildWireguardClientConfig(client, ib, host, publicHost, address, ep),
-        }));
-      })
-      .filter((c) => !!c.text);
-  }, [client, plainWgInbounds, tunnelAllowedIPs, subSettings.publicHost, hosts]);
+    // LUCX-HOOK: plain kernel-WG inbounds only — obscured ones render phobos panels.
+    return buildWireguardDeviceConfigs(
+      client,
+      plainWgInbounds,
+      wireguardDevices.data,
+      tunnelAllowedIPs,
+      hosts,
+      window.location.hostname,
+      subSettings.publicHost ?? '',
+      true,
+    );
+  }, [
+    client,
+    plainWgInbounds,
+    wireguardDevices.data,
+    tunnelAllowedIPs,
+    subSettings.publicHost,
+    hosts,
+  ]);
 
   const awgInbounds = useMemo(
     () => findAmneziaWGInbounds(client, inboundsById),
@@ -579,7 +592,7 @@ function ClientQrModalContent({
         ),
       });
     });
-    // LUCX-HOOK: wgobfs — one phobos:// panel per preset of an obfuscated kernel-WG inbound.
+    // LUCX-HOOK: wgobfs + wgosocks panels come before the plain .conf panels.
     wgoObfsConfigs.forEach(({ inbound, preset, conf, link, ini }) => {
       const label = (
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -641,7 +654,7 @@ function ClientQrModalContent({
         children: <QrPanel value={link} remark={`${client?.email || ''} — phobos socks5`} />,
       });
     });
-    wgConfigs.forEach(({ inbound, endpoint, text }) => {
+    wgConfigs.forEach(({ inbound, deviceId, endpoint, text }) => {
       const meta = formatTunnelConfigMeta(inbound, client?.email, wgConfigs.length, endpoint);
       const label = (
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -652,9 +665,19 @@ function ClientQrModalContent({
         </span>
       );
       out.push({
-        key: `wg-config-${inbound.id}-${endpoint}`,
+        key: `wg-config-${inbound.id}-${deviceId}-${endpoint}`,
         label,
-        children: <QrPanel value={text} remark={meta.qrRemark} downloadName={meta.fileName} />,
+        children: (
+          <QrPanel
+            value={text}
+            remark={meta.qrRemark}
+            downloadName={
+              deviceId === 'primary'
+                ? meta.fileName
+                : meta.fileName.replace(/\.conf$/, `-${deviceId}.conf`)
+            }
+          />
+        ),
       });
     });
     awgConfigs.forEach(({ inbound, endpoint, text }) => {
@@ -793,10 +816,12 @@ function ClientQrModalContent({
       centered
       onCancel={() => onOpenChange(false)}
     >
-      <Spin spinning={loading}>
+      {/* LUCX-HOOK: aria-live off — screen readers must not announce every stats tick */}
+      <Spin aria-live="off" spinning={loading}>
         {client &&
-          wgInbounds.length > 0 &&
+          plainWgInbounds.length > 0 &&
           !client.privateKey &&
+          !wireguardDevices.data &&
           !/^[A-Za-z0-9+/]{43}=$/.test(client.password || '') && (
             <Alert type="info" showIcon title={t('pages.xray.wireguard.kernelPrivateKeyMissing')} />
           )}

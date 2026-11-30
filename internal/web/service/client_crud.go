@@ -37,8 +37,23 @@ func hasForbiddenClientChar(s string) bool {
 }
 
 func validateClientEmail(email string) error {
+	if email == "." || email == ".." {
+		return common.NewError("client email must not be '.' or '..'")
+	}
 	if hasForbiddenClientChar(email) {
 		return common.NewError("client email contains an invalid character:", email)
+	}
+	return nil
+}
+
+func validateClientsNames(clients []model.Client) error {
+	for _, client := range clients {
+		if err := validateClientEmail(client.Email); err != nil {
+			return err
+		}
+		if err := validateClientSubID(client.SubID); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -86,6 +101,9 @@ func validateClientRenewal(client model.Client) error {
 	if err := validateClientResetDay(client.ResetDay); err != nil {
 		return err
 	}
+	if client.Reset > maxClientResetDays {
+		return common.NewError("client reset must not exceed", maxClientResetDays, "days")
+	}
 	if client.ResetWeekday < 0 || client.ResetWeekday > 7 {
 		return common.NewError("client resetWeekday must be between 0 and 7, got:", client.ResetWeekday)
 	}
@@ -120,18 +138,19 @@ type ClientResetCycle struct {
 	TrafficResetDay int
 	Enable          bool
 	Total           int64
-	Used            int64
+	Up              int64
+	Down            int64
 }
 
 // Depleted reports a client the quota switched off. A reset restores that one;
 // a client disabled below its quota was switched off by hand and stays off.
 func (c ClientResetCycle) Depleted() bool {
-	return c.Total > 0 && c.Used >= c.Total
+	return c.Total > 0 && clampedTrafficAdd(c.Up, c.Down) >= c.Total
 }
 
 func clientResetCycles(tx *gorm.DB) *gorm.DB {
 	return tx.Table("clients c").
-		Select("c.email, c.traffic_reset_day, c.enable, COALESCE(ct.total, 0) AS total, COALESCE(ct.up, 0) + COALESCE(ct.down, 0) AS used").
+		Select("c.email, c.traffic_reset_day, c.enable, COALESCE(ct.total, 0) AS total, COALESCE(ct.up, 0) AS up, COALESCE(ct.down, 0) AS down").
 		Joins("LEFT JOIN client_traffics ct ON ct.email = c.email")
 }
 
@@ -156,6 +175,15 @@ func quotaDisabledEmails(tx *gorm.DB, within []string) ([]string, error) {
 	if err := clientResetCycles(tx).Where("c.enable = ?", false).Scan(&cycles).Error; err != nil {
 		return nil, err
 	}
+	// Cross-panel usage depletes too: a client cut off on pushed usage was the quota's doing.
+	rows := make([]xray.ClientTraffic, len(cycles))
+	for i, c := range cycles {
+		rows[i] = xray.ClientTraffic{Email: c.Email, Up: c.Up, Down: c.Down, Total: c.Total}
+	}
+	overlayGlobalTrafficValues(tx, rows)
+	for i := range cycles {
+		cycles[i].Up, cycles[i].Down = rows[i].Up, rows[i].Down
+	}
 	var in map[string]bool
 	if within != nil {
 		in = make(map[string]bool, len(within))
@@ -178,6 +206,8 @@ func (s *ClientService) Create(inboundSvc *InboundService, payload *ClientCreate
 	if payload == nil {
 		return false, common.NewError("empty payload")
 	}
+	// A repeated id adds nothing but another copy of the client held through the fan-out.
+	payload.InboundIds = uniqueInts(payload.InboundIds)
 	client := payload.Client
 	if strings.TrimSpace(client.Email) == "" {
 		return false, common.NewError("client email is required")
@@ -198,6 +228,10 @@ func (s *ClientService) Create(inboundSvc *InboundService, payload *ClientCreate
 		return false, err
 	}
 	normalizeClientTrafficReset(&client)
+	// Nothing to withdraw on a new client, so a blank spec is no spec.
+	if client.ForwardedPortsSpec() == "" {
+		client.ForwardedPorts = nil
+	}
 	client.ClientHostRuleIds = model.NormalizeClientHostRuleIds(client.ClientHostRuleIds)
 	if len(payload.InboundIds) == 0 {
 		return false, common.NewError("at least one inbound is required")
@@ -292,7 +326,7 @@ func (s *ClientService) Create(inboundSvc *InboundService, payload *ClientCreate
 		} else if !addressesFitAmneziaWGInbound(per.AllowedIPs, inbound) {
 			per.AllowedIPs = nil
 		}
-		if err := validateAmneziaWGClientWrite(inbound, []model.Client{per}); err != nil {
+		if err := validateAmneziaWGClientWrite(inbound, []model.Client{per}, ""); err != nil {
 			return false, fmt.Errorf("inbound %d: %w", inbound.Id, err)
 		}
 		settingsPayload, mErr := json.Marshal(map[string][]model.Client{"clients": {clientWithInboundFlow(per, inbound)}})
@@ -487,6 +521,13 @@ func (s *ClientService) fillProtocolDefaultsAgainstExisting(c *model.Client, ib 
 		return err
 	}
 	switch ib.Protocol {
+	case model.WireGuard:
+		c.WireguardDevices = model.CloneWireguardDevices(c.WireguardDevices)
+		for i := range c.WireguardDevices {
+			if err := defaultWireguardDeviceIdentity(&c.WireguardDevices[i]); err != nil {
+				return err
+			}
+		}
 	case model.VMESS, model.VLESS:
 		if c.ID == "" {
 			c.ID = uuid.NewString()
@@ -556,14 +597,7 @@ func clientWithInboundFlow(c model.Client, ib *model.Inbound) model.Client {
 }
 
 func shadowsocksMethodFromSettings(settings string) string {
-	if settings == "" {
-		return ""
-	}
-	var m map[string]any
-	if err := json.Unmarshal([]byte(settings), &m); err != nil {
-		return ""
-	}
-	method, _ := m["method"].(string)
+	method, _ := settingsField(settings, "method").(string)
 	return method
 }
 
@@ -633,13 +667,14 @@ func normalizeShadowsocksClientKeys(settings string) (string, bool) {
 	if shadowsocksKeyBytes(method) == 0 {
 		return settings, false
 	}
-	var m map[string]any
-	if err := json.Unmarshal([]byte(settings), &m); err != nil {
-		return settings, false
-	}
-	clients, ok := m["clients"].([]any)
-	if !ok {
-		return settings, false
+	return rewriteSettingsClients(settings, func(clients []any) bool {
+		return regenerateMismatchedShadowsocksKeys(method, clients)
+	})
+}
+
+func regenerateMismatchedShadowsocksKeys(method string, clients []any) bool {
+	if shadowsocksKeyBytes(method) == 0 {
+		return false
 	}
 	changed := false
 	for i := range clients {
@@ -651,18 +686,9 @@ func normalizeShadowsocksClientKeys(settings string) (string, bool) {
 			continue
 		}
 		c["password"] = randomShadowsocksClientKey(method)
-		clients[i] = c
 		changed = true
 	}
-	if !changed {
-		return settings, false
-	}
-	m["clients"] = clients
-	bs, err := json.MarshalIndent(m, "", "  ")
-	if err != nil {
-		return settings, false
-	}
-	return string(bs), true
+	return changed
 }
 
 func applyShadowsocksClientMethod(clients []any, settings map[string]any) {
@@ -692,11 +718,19 @@ func applyShadowsocksClientMethod(clients []any, settings map[string]any) {
 }
 
 func (s *ClientService) Update(inboundSvc *InboundService, id int, updated model.Client, limitHwid int, inboundFilter ...int) (bool, error) {
+	return s.update(inboundSvc, id, updated, limitHwid, false, inboundFilter)
+}
+
+// keepInboundFlows: the caller sent no flow, so every inbound keeps its own and an
+// unlinked record keeps its stored one.
+func (s *ClientService) update(inboundSvc *InboundService, id int, updated model.Client, limitHwid int, keepInboundFlows bool, inboundFilter []int) (bool, error) {
+	// LUCX-HOOK: CSQTT member sync fires after every client update path.
 	defer TriggerCsqttMemberSync()
 	existing, err := s.GetByID(id)
 	if err != nil {
 		return false, err
 	}
+	defer watchClientChanges(clientChangeSourcePanel, existing.Email).record()
 	inboundIds, err := s.GetInboundIdsForRecord(id)
 	if err != nil {
 		return false, err
@@ -766,6 +800,13 @@ func (s *ClientService) Update(inboundSvc *InboundService, id int, updated model
 	}
 	normalizeClientTrafficReset(&updated)
 	updated.ClientHostRuleIds = model.NormalizeClientHostRuleIds(updated.ClientHostRuleIds)
+	if groupName := strings.TrimSpace(updated.Group); groupName != "" {
+		group, err := database.EnsureClientGroup(database.GetDB(), groupName)
+		if err != nil {
+			return false, err
+		}
+		updated.Group = group.Name
+	}
 	if updated.SubID == "" {
 		updated.SubID = existing.SubID
 	}
@@ -805,6 +846,12 @@ func (s *ClientService) Update(inboundSvc *InboundService, id int, updated model
 	}
 	// END LUCX-HOOK
 
+	// A client the quota loop switched off comes back on when this update
+	// restores a usable window, as BulkAdjust already does on a renewal (#5619).
+	if !updated.Enable && s.renewalReenables(existing.Email, updated.TotalGB, updated.ExpiryTime) {
+		updated.Enable = true
+	}
+
 	if updated.Email != existing.Email {
 		var collisionCount int64
 		if err := database.GetDB().Model(&model.ClientRecord{}).
@@ -826,6 +873,14 @@ func (s *ClientService) Update(inboundSvc *InboundService, id int, updated model
 		}
 		if subCollision > 0 {
 			return false, common.NewError("Duplicate subId:", updated.SubID)
+		}
+	}
+
+	var inboundFlows map[int]string
+	if keepInboundFlows {
+		updated.Flow = existing.Flow
+		if inboundFlows, err = inboundFlowOverrides(id); err != nil {
+			return false, err
 		}
 	}
 
@@ -857,6 +912,12 @@ func (s *ClientService) Update(inboundSvc *InboundService, id int, updated model
 			return false, err
 		}
 		clientForInbound := updated
+		if inbound.Protocol == model.WireGuard && tunnelCount > 1 {
+			clientForInbound.WireguardDevices = nil
+		}
+		if keepInboundFlows {
+			clientForInbound.Flow = inboundFlows[ibId]
+		}
 		if ips, ok := updated.AllowedIPsByInbound[ibId]; ok {
 			clientForInbound.AllowedIPs = ips
 		} else if tunnelCount > 1 && isTunnelProtocol(inbound.Protocol) {
@@ -877,7 +938,7 @@ func (s *ClientService) Update(inboundSvc *InboundService, id int, updated model
 			// instead.
 			clientForInbound.AllowedIPs = nil
 		}
-		if err := validateAmneziaWGClientWrite(inbound, []model.Client{clientForInbound}); err != nil {
+		if err := validateAmneziaWGClientWrite(inbound, []model.Client{clientForInbound}, existing.Email); err != nil {
 			return false, fmt.Errorf("inbound %d: %w", ibId, err)
 		}
 		settingsPayload, mErr := json.Marshal(map[string][]model.Client{"clients": {clientWithInboundFlow(clientForInbound, inbound)}})
@@ -905,9 +966,16 @@ func (s *ClientService) Update(inboundSvc *InboundService, id int, updated model
 	// UpdateInboundClient renames the record atomically with each inbound's
 	// settings JSON; this direct write only covers records with no inbound left.
 	if updated.Email != existing.Email {
-		if err := database.GetDB().Model(&model.ClientRecord{}).
-			Where("id = ? AND email = ?", id, existing.Email).
-			Update("email", updated.Email).Error; err != nil {
+		// Zero rows when the inbound fan-out above already renamed the record and its history.
+		if err := database.GetDB().Transaction(func(tx *gorm.DB) error {
+			renamed := tx.Model(&model.ClientRecord{}).
+				Where("id = ? AND email = ?", id, existing.Email).
+				Update("email", updated.Email)
+			if renamed.Error != nil || renamed.RowsAffected == 0 {
+				return renamed.Error
+			}
+			return renameClientHistoryTx(tx, existing.Email, updated.Email, clientChangeSourcePanel)
+		}); err != nil {
 			return needRestart, err
 		}
 	}
@@ -930,6 +998,8 @@ func (s *ClientService) Update(inboundSvc *InboundService, id int, updated model
 				"flow":                 merged.Flow,
 				"security":             merged.Security,
 				"client_host_rule_ids": model.EncodeClientHostRuleIds(merged.ClientHostRuleIds),
+				"wg_devices":           encodeWireguardDevices(merged.WireguardDevices),
+				"wg_device_limit":      merged.WgDeviceLimit,
 				"wg_private_key":       merged.PrivateKey,
 				"wg_public_key":        merged.PublicKey,
 				"wg_allowed_ips":       merged.AllowedIPs,
@@ -948,6 +1018,11 @@ func (s *ClientService) Update(inboundSvc *InboundService, id int, updated model
 				"traffic_reset":        merged.TrafficReset,
 				"traffic_reset_day":    merged.TrafficResetDay,
 			}).Error; err != nil {
+			return needRestart, err
+		}
+		// No inbound left, so UpdateInboundClient never syncs the enforcement row the
+		// renewal and auto-disable loops read (#7160).
+		if err := inboundSvc.UpdateClientStat(database.GetDB(), existing.Email, merged.ToClient()); err != nil {
 			return needRestart, err
 		}
 	}
@@ -972,8 +1047,18 @@ func (s *ClientService) Update(inboundSvc *InboundService, id int, updated model
 	// including the empty string that removes the client from its group.
 	if err := database.GetDB().Model(&model.ClientRecord{}).
 		Where("id = ?", id).
-		UpdateColumn("group_name", updated.Group).Error; err != nil {
+		UpdateColumn("group_name", strings.TrimSpace(updated.Group)).Error; err != nil {
 		return needRestart, err
+	}
+
+	// The AmneziaWG forwards too: the record merge keeps a stored spec when the settings
+	// carry none, so a withdrawal is written here; nil (not sent) leaves it alone.
+	if updated.ForwardedPorts != nil {
+		if err := database.GetDB().Model(&model.ClientRecord{}).
+			Where("id = ?", id).
+			UpdateColumn("wg_forwarded_ports", updated.ForwardedPortsSpec()).Error; err != nil {
+			return needRestart, err
+		}
 	}
 
 	// Same shape as the group write above: SyncInbound keeps a stored ad-tag
@@ -1000,11 +1085,12 @@ func (s *ClientService) Update(inboundSvc *InboundService, id int, updated model
 
 	// LUCX-HOOK: the editor always sends forwardedPorts. Sync from inbound
 	// JSON can miss it (kernel AWG used to skip the settings write), so the
-	// clients page reopened with an empty field. Empty still means omit.
-	if updated.ForwardedPorts != "" {
+	// clients page reopened with an empty field. nil = omit (upstream 3.12);
+	// a non-nil value, "" included, is an explicit write ("" withdraws).
+	if updated.ForwardedPorts != nil {
 		if err := database.GetDB().Model(&model.ClientRecord{}).
 			Where("id = ?", id).
-			UpdateColumn("wg_forwarded_ports", updated.ForwardedPorts).Error; err != nil {
+			UpdateColumn("wg_forwarded_ports", *updated.ForwardedPorts).Error; err != nil {
 			return needRestart, err
 		}
 	}
@@ -1203,6 +1289,7 @@ func addressesFitAmneziaWGInbound(addrs []string, ib *model.Inbound) bool {
 // Attach applies the client to every requested inbound: one failing inbound no
 // longer aborts the others, so the error can name several and needRestart holds.
 func (s *ClientService) Attach(inboundSvc *InboundService, id int, inboundIds []int) (bool, error) {
+	inboundIds = uniqueInts(inboundIds)
 	existing, err := s.GetByID(id)
 	if err != nil {
 		return false, err
@@ -1238,6 +1325,10 @@ func (s *ClientService) Attach(inboundSvc *InboundService, id int, inboundIds []
 	// the same address on both.
 	if !s.hasTunnelAttachment(inboundSvc, currentIds) {
 		clientWire.AllowedIPs = nil
+		clientWire.WireguardDevices = model.CloneWireguardDevices(clientWire.WireguardDevices)
+		for i := range clientWire.WireguardDevices {
+			clientWire.WireguardDevices[i].AllowedIPs = nil
+		}
 	}
 
 	adds := make([]*model.Inbound, 0, len(inboundIds))
@@ -1250,6 +1341,22 @@ func (s *ClientService) Attach(inboundSvc *InboundService, id int, inboundIds []
 			return false, fmt.Errorf("inbound %d: %w", ibId, getErr)
 		}
 		copyClient := *clientWire
+		// A forward is a listener on the target inbound's host, set per inbound: carried over, it
+		// would let a node-reported client choose ports on this host.
+		copyClient.ForwardedPorts = nil
+		prepareWireguardDeviceAddresses(&copyClient, inbound)
+		// LUCX-HOOK: same attach guard as BulkAttach — per-tunnel reallocation
+		// applies to finite entries only; a default-route entry overlapping a
+		// held peer address is refused (upstream 3.12).
+		if inbound.Protocol == model.AWG || inbound.Protocol == model.WireGuard || inbound.Protocol == model.AmneziaWG {
+			attachPeers, gErr := inboundSvc.GetClients(inbound)
+			if gErr != nil {
+				return false, fmt.Errorf("inbound %d: %w", inbound.Id, gErr)
+			}
+			if err := refuseWideWireguardAttach(copyClient.AllowedIPs, attachPeers); err != nil {
+				return false, fmt.Errorf("inbound %d: %w", inbound.Id, err)
+			}
+		}
 		if !addressesFitAmneziaWGInbound(copyClient.AllowedIPs, inbound) {
 			copyClient.AllowedIPs = nil
 		}

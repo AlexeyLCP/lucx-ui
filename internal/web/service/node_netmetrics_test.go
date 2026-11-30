@@ -120,8 +120,8 @@ func unavailableMetricsOf(t *testing.T, value any) []string {
 }
 
 const (
-	unavailableStatusBody = `{"success":true,"obj":{"cpu":0,"uptime":0,"unavailableMetrics":["cpu","uptime"],"mem":{"current":1,"total":2},"xray":{"state":"running"}}}`
-	zeroStatusBody        = `{"success":true,"obj":{"cpu":0,"uptime":0,"mem":{"current":1,"total":2},"xray":{"state":"running"}}}`
+	unavailableStatusBody = `{"success":true,"obj":{"cpu":0,"uptime":0,"unavailableMetrics":["cpu","uptime"],"mem":{"current":1,"total":2},"netIO":{"up":0,"down":0},"xray":{"state":"running"}}}`
+	zeroStatusBody        = `{"success":true,"obj":{"cpu":0,"uptime":0,"mem":{"current":1,"total":2},"netIO":{"up":0,"down":0},"xray":{"state":"running"}}}`
 )
 
 func TestProbeKeepsMetricAvailability(t *testing.T) {
@@ -132,6 +132,33 @@ func TestProbeKeepsMetricAvailability(t *testing.T) {
 	}
 	if got := unavailableMetricsOf(t, patch.ToUI(true)); !reflect.DeepEqual(got, []string{"cpu", "uptime"}) {
 		t.Fatalf("probe availability=%v, want cpu+uptime unavailable", got)
+	}
+}
+
+func TestNodeHeartbeatSkipsUnavailableNetworkHistory(t *testing.T) {
+	body := `{"success":true,"obj":{"unavailableMetrics":["netUp","netDown"],"netIO":{"up":0,"down":0}}}`
+	svc, n, setBody := availabilityNodeFixture(t, body)
+	for _, available := range []bool{false, true} {
+		if available {
+			setBody(`{"success":true,"obj":{"netIO":{"up":0,"down":0}}}`)
+		}
+		patch, err := svc.Probe(context.Background(), n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		patch.Status = "online"
+		if err := svc.UpdateHeartbeat(n.Id, patch); err != nil {
+			t.Fatal(err)
+		}
+		for _, metric := range []string{"netUp", "netDown"} {
+			points := nodeMetrics.aggregate(nodeMetricKey(n.Id, metric), 2, 60)
+			if !available && len(points) != 0 {
+				t.Fatalf("unavailable %s history=%v", metric, points)
+			}
+			if available && (len(points) != 1 || points[0]["v"] != float64(0)) {
+				t.Fatalf("valid zero %s history=%v", metric, points)
+			}
+		}
 	}
 }
 
@@ -201,5 +228,29 @@ func TestNodeAvailabilityColumnKeepsLegacyRows(t *testing.T) {
 	}
 	if stored.Name != "legacy" || stored.CpuPct != 0 || stored.UptimeSecs != 0 || len(stored.UnavailableMetrics) != 0 {
 		t.Fatalf("legacy row changed: id=%d availability=%v", stored.Id, stored.UnavailableMetrics)
+	}
+}
+
+func TestProbeDistinguishesMissingNetworkMetricsFromZero(t *testing.T) {
+	svc, n, setBody := availabilityNodeFixture(t, `{"success":true,"obj":{"panelGuid":"legacy"}}`)
+	patch, err := svc.Probe(context.Background(), n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(patch.UnavailableMetrics, []string{"netUp", "netDown"}) {
+		t.Fatalf("legacy metric availability = %v, want missing throughput directions", patch.UnavailableMetrics)
+	}
+	setBody(`{"success":true,"obj":{"panelGuid":"legacy","netIO":{"up":0}}}`)
+	patch, err = svc.Probe(context.Background(), n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if patch.NetUp != 0 || !slices.Equal(patch.UnavailableMetrics, []string{"netDown"}) {
+		t.Fatalf("zero upload or missing download was lost: %+v", patch)
+	}
+	setBody(`{"success":true,"obj":{"panelGuid":"legacy","netIO":{"up":-1,"down":250}}}`)
+	patch, err = svc.Probe(context.Background(), n)
+	if err != nil || patch.NetDown != 250 || !slices.Equal(patch.UnavailableMetrics, []string{"netUp"}) {
+		t.Fatalf("one invalid rate should not hide the valid direction: %+v, %v", patch, err)
 	}
 }

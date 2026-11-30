@@ -29,7 +29,7 @@ bin/
 x-ui/
 dist/
 release/
-node_modules/
+node_modules
 
 # Ignore compiled binaries
 main

@@ -9,7 +9,10 @@ on:
       - "frontend/**"
       - ".nvmrc"
       - "Makefile"
-      - ".github/workflows/**"
+      - "install.sh"
+      - "deploy/test/installer-panel-port.sh" # LUCX-HOOK: upstream added; keep the trigger
+      - ".github/workflows/**" # LUCX-HOOK: lucx CI bits
+  workflow_dispatch:
   push:
     branches:
       - main
@@ -20,8 +23,9 @@ on:
       - "frontend/**"
       - ".nvmrc"
       - "Makefile"
+      - "install.sh"
+      - "deploy/test/installer-panel-port.sh"
       - ".github/workflows/**"
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -40,7 +44,8 @@ jobs:
       - name: Test
         run: |
           go list ./... | grep -v '/frontend/node_modules/' > /tmp/go-packages.txt
-          go test -shuffle=on -count=1 $(cat /tmp/go-packages.txt)
+          mapfile -t go_packages < /tmp/go-packages.txt
+          go test -shuffle=on -count=1 "${go_packages[@]}"
 
   postgres-durable-first:
     runs-on: ubuntu-latest
@@ -72,12 +77,41 @@ jobs:
       - name: PostgreSQL durable-first tests
         run: |
           set -o pipefail
-          go test ./internal/web/service -run 'PostgresCommitFailure|^TestSyncInboundClientsOnPostgres$|^TestSetClientLimitHwidIsSerializedWithSyncInbound$' -count=1 -v | tee /tmp/postgres-durable-first.log
+          go test ./internal/web/service -run 'PostgresCommitFailure|^TestSyncInboundClientsOnPostgres$|^TestSetClientLimitHwidIsSerializedWithSyncInbound$|^TestVlessManagedFallbackConflictPostgres$' -count=1 -v | tee /tmp/postgres-durable-first.log
           # Count passes rather than assert no SKIP: a renamed or deleted test
           # prints "no tests to run" and exits 0, leaving the step green for nothing.
           passed=$(grep -c -- '^--- PASS' /tmp/postgres-durable-first.log || true)
-          if [ "$passed" -lt 4 ]; then
-            echo "expected at least 4 passing durable-first tests, got $passed" >&2
+          if [ "$passed" -lt 5 ]; then
+            echo "expected at least 5 passing durable-first tests, got $passed" >&2
+            exit 1
+          fi
+
+      - name: PostgreSQL inbound add orphan cleanup
+        run: |
+          set -o pipefail
+          go test ./internal/web/service -run '^TestAddInboundClient(BoundedOrphanCleanup|OrphanProbePreservesConcurrentRecreation)Postgres$' -count=1 -v | tee /tmp/postgres-add-orphans.log
+          passed=$(grep -c -- '^--- PASS: TestAddInboundClient' /tmp/postgres-add-orphans.log || true)
+          if [ "$passed" -ne 2 ]; then
+            echo "expected both PostgreSQL inbound add orphan cleanup tests to pass, got $passed" >&2
+            exit 1
+          fi
+
+      - name: PostgreSQL sync orphan recovery
+        run: |
+          set -o pipefail
+          go test ./internal/web/service -run '^Test(SyncOrphanRecoveryScope|LegacySyncOrphanMarksAcrossLinkChanges)Postgres$' -count=1 -v | tee /tmp/postgres-sync-orphans.log
+          passed=$(grep -c -- '^--- PASS' /tmp/postgres-sync-orphans.log || true)
+          if [ "$passed" -ne 2 ]; then
+            echo "expected both PostgreSQL sync orphan recovery tests to pass, got $passed" >&2
+            exit 1
+          fi
+
+      - name: PostgreSQL client traffic lifecycle edits
+        run: |
+          set -o pipefail
+          go test ./internal/web/service -run '^TestClientTrafficLifecyclePostgres$' -count=1 -v | tee /tmp/postgres-client-traffic-lifecycle.log
+          if ! grep -q -- '^--- PASS: TestClientTrafficLifecyclePostgres ' /tmp/postgres-client-traffic-lifecycle.log; then
+            echo "expected the PostgreSQL client traffic lifecycle suite to pass" >&2
             exit 1
           fi
 
@@ -101,6 +135,16 @@ jobs:
             exit 1
           fi
 
+      - name: PostgreSQL Xray traffic retry
+        run: |
+          set -o pipefail
+          go test -p=1 ./internal/web/job ./internal/web/service -run '^TestXrayTraffic(PollRetriesRolledBackSample|BatchSurvivesFullQueueAndWriterRestart|BatchRetriesDeferredCommitFailure)Postgres$' -count=1 -v | tee /tmp/postgres-xray-traffic-retry.log
+          passed=$(grep -c -- '^--- PASS: TestXrayTraffic' /tmp/postgres-xray-traffic-retry.log || true)
+          if [ "$passed" -ne 3 ]; then
+            echo "expected 3 passing PostgreSQL Xray traffic retry tests, got $passed" >&2
+            exit 1
+          fi
+
       - name: PostgreSQL global-traffic heartbeat regressions
         run: |
           set -o pipefail
@@ -111,25 +155,75 @@ jobs:
             exit 1
           fi
 
-      - name: PostgreSQL deferred-commit test
+      - name: PostgreSQL node client reconciliation rollback
         run: |
           set -o pipefail
-          go test ./internal/web/service/outbound -run '^TestAddTrafficReturnsDeferredCommitFailure$' -count=1 -v | tee /tmp/postgres-outbound.log
-          passed=$(grep -c -- '^--- PASS' /tmp/postgres-outbound.log || true)
-          if [ "$passed" -lt 1 ]; then
-            echo "expected at least 1 passing deferred-commit test, got $passed" >&2
+          go test ./internal/web/service -run '^TestNode(ClientReconcileRollback|RefusedFirstAdoptionKeepsNodeSettings)Postgres$' -count=1 -v | tee /tmp/postgres-node-client-rollback.log
+          passed=$(grep -c -- '^--- PASS: TestNode' /tmp/postgres-node-client-rollback.log || true)
+          if [ "$passed" -ne 2 ]; then
+            echo "expected both PostgreSQL node client reconciliation rollback tests to pass, got $passed" >&2
+            exit 1
+          fi
+
+      - name: PostgreSQL client usage history
+        run: |
+          set -o pipefail
+          go test ./internal/web/service -run '^TestClientUsageHistoryPostgres$' -count=1 -v | tee /tmp/postgres-usage-history.log
+          passed=$(grep -c -- '^--- PASS' /tmp/postgres-usage-history.log || true)
+          if [ "$passed" -ne 1 ]; then
+            echo "expected 1 passing PostgreSQL client usage history test, got $passed" >&2
+            exit 1
+          fi
+
+      - name: PostgreSQL attach candidate selection
+        run: |
+          set -o pipefail
+          go test ./internal/web/service -run '^Test(AttachCandidatesSelection|FrozenAttachSelectionFollowsFilter)Postgres$' -count=1 -v | tee /tmp/postgres-attach-selection.log
+          passed=$(grep -c -- '^--- PASS' /tmp/postgres-attach-selection.log || true)
+          if [ "$passed" -ne 2 ]; then
+            echo "expected 2 passing PostgreSQL attach selection tests, got $passed" >&2
+            exit 1
+          fi
+
+      - name: PostgreSQL depletion query regressions
+        run: |
+          set -o pipefail
+          go test ./internal/web/service -run '^TestDepletionQuery(Semantics|FreshnessAndReset|ConcurrentCommit|Renewals)$' -count=1 -v | tee /tmp/postgres-depletion-query.log
+          passed=$(grep -c -- '^--- PASS' /tmp/postgres-depletion-query.log || true)
+          if [ "$passed" -ne 4 ]; then
+            echo "expected 4 passing PostgreSQL depletion tests, got $passed" >&2
+            exit 1
+          fi
+
+      - name: PostgreSQL node snapshot regressions
+        run: |
+          set -o pipefail
+          go test -p=1 ./internal/database ./internal/web/service -run '^(TestSnapshotRevisionsDirectWritesAndRollback|TestNodeSnapshotUnchangedAvoidsSettingsAndDetectsDirectEdits|TestNodeSnapshotMergeSkipsUnchangedStructureAndPreservesDeltas|TestNodeSnapshotReadDoesNotHoldTrafficWriter|TestNodeSnapshotCanceledReadReleasesConnection|TestNodeSnapshotReopenInvalidatesCatalog|TestNodeSnapshotCachedAliasPreservesTraffic|TestNodeSnapshotAliasInvalidCacheFallsBack|TestNodeSnapshotAliasValidatesEntireMapping|TestNodeSnapshotAliasQuotaDisableAndRenewal|TestSnapshotRevisionPostgresTypeDDL|TestSnapshotRevisionMigrationRecreationAndReopen)$' -count=1 -v | tee /tmp/postgres-node-snapshot.log
+          passed=$(grep -c -- '^--- PASS' /tmp/postgres-node-snapshot.log || true)
+          if [ "$passed" -ne 12 ]; then
+            echo "expected 12 passing node snapshot tests, got $passed" >&2
+            exit 1
+          fi
+
+      - name: PostgreSQL node counter reset regressions
+        run: |
+          set -o pipefail
+          go test -p 1 ./internal/web/service ./internal/database -run '^(TestNodeFrozenDip_|TestMigrateNodeClientTrafficDippedWhileFrozenColumn$)' -count=1 -v | tee /tmp/postgres-node-counter-reset.log
+          passed=$(grep -c -- '^--- PASS' /tmp/postgres-node-counter-reset.log || true)
+          if [ "$passed" -ne 4 ]; then
+            echo "expected 3 node counter regressions and 1 migration test to pass, got $passed" >&2
             exit 1
           fi
 
       - name: PostgreSQL schema and migration tests
         run: |
           set -o pipefail
-          go test ./internal/database -run '^(TestHostAutoMigrateCreatesColumns_Postgres|TestMigrate_Postgres|TestClientWeeklyRenewMigration_Postgres|TestMigrate_LegacyBooleanVerifyPeerCertByNameIsBlanked_Postgres|TestClientKeepAlivePostgresMigrationPreservesLegacyScalars|TestPostgresModelSettled_TracksSchemaPresence)$' -count=1 -v | tee /tmp/postgres-schema.log
+          go test ./internal/database -run '^(TestHostAutoMigrateCreatesColumns_Postgres|TestMigrate_Postgres|TestClientWeeklyRenewMigration_Postgres|TestMigrate_LegacyBooleanVerifyPeerCertByNameIsBlanked_Postgres|TestClientKeepAlivePostgresMigrationPreservesLegacyScalars|TestPostgresModelSettled_TracksSchemaPresence|TestEnsureClientGroupRows_Postgres)$' -count=1 -v | tee /tmp/postgres-schema.log
           # All must pass. Counting, not SKIP-matching: renaming a test would
           # otherwise leave this step green while testing nothing.
           passed=$(grep -c -- '^--- PASS' /tmp/postgres-schema.log || true)
-          if [ "$passed" -lt 6 ]; then
-            echo "expected at least 6 passing PostgreSQL schema tests, got $passed" >&2
+          if [ "$passed" -lt 7 ]; then
+            echo "expected at least 7 passing PostgreSQL schema tests, got $passed" >&2
             exit 1
           fi
 
@@ -192,6 +286,15 @@ jobs:
             echo "expected at least 4 passing PostgreSQL migration tests, got $passed" >&2
             exit 1
           fi
+      - name: SQLite import host settings
+        run: |
+          set -o pipefail
+          go test ./internal/web/service -run '^TestImportSQLiteIntoPostgresHostSettings$' -count=1 -v | tee /tmp/postgres-import-host-settings.log
+          passed=$(grep -c -- '^--- PASS: TestImportSQLiteIntoPostgresHostSettings ' /tmp/postgres-import-host-settings.log || true)
+          if [ "$passed" -ne 1 ]; then
+            echo "expected the SQLite import integration test to pass, got $passed" >&2
+            exit 1
+          fi
 
   codegen:
     runs-on: ubuntu-latest
@@ -242,7 +345,8 @@ jobs:
         run: |
           go list ./... | grep -v '/frontend/node_modules/' > /tmp/go-packages.txt
           # internal/web/service runs ~10x slower under -race and overruns the 10m default.
-          go test -race -shuffle=on -count=1 -timeout 25m $(cat /tmp/go-packages.txt)
+          mapfile -t go_packages < /tmp/go-packages.txt
+          go test -race -shuffle=on -count=1 -timeout 25m "${go_packages[@]}"
 
   # A real master and node panel, each its own process, driven through node sync.
   # A SKIP here means the binary was never handed over, so it fails the job.
@@ -254,11 +358,35 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - name: Build legacy node protocol baseline
+        run: |
+          baseline_ref=c621ba9014a6aa21fd7c9ecf45655e44e24ebf13
+          git fetch --no-tags --depth=1 origin "$baseline_ref"
+          baseline_src=$(mktemp -d)
+          git archive "$baseline_ref" Makefile go.mod go.sum main.go internal scripts/install-amneziawg-kernel.sh | tar -x -C "$baseline_src"
+          (cd "$baseline_src" && make dist-stub && go build -o "$RUNNER_TEMP/x-ui-node-baseline" .)
+          echo "XUI_NODE_E2E_OLD_BINARY=$RUNNER_TEMP/x-ui-node-baseline" >> "$GITHUB_ENV"
       - name: Master + node end to end
         run: |
           set -o pipefail
           make node-e2e 2>&1 | tee /tmp/node-e2e.log
           if grep -q -- '--- SKIP' /tmp/node-e2e.log; then echo "node-e2e skipped"; exit 1; fi
+
+  # The core pinned in go.mod as a real child process, driven over its gRPC API.
+  # A skip naming the binary means it was never handed over, so it fails the job.
+  xray-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Real core end to end
+        run: |
+          set -o pipefail
+          make xray-e2e 2>&1 | tee /tmp/xray-e2e.log
+          if grep -q -- '_test.go:[0-9]*: .*XRAY_E2E_BINARY' /tmp/xray-e2e.log; then echo "a real-core test skipped"; exit 1; fi
 
   # Brief native-fuzz smoke on the security-/parser-critical decoders. Count-based
   # -fuzztime (not wall-clock) — a 30s deadline cancelled in-flight workers with
@@ -316,8 +444,10 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y shellcheck
       - name: shellcheck
         run: |
-          shellcheck --severity=style DockerInit.sh DockerEntrypoint.sh deploy/test/smoke-noninteractive.sh
+          shellcheck --severity=style DockerInit.sh DockerEntrypoint.sh deploy/test/smoke-noninteractive.sh deploy/test/installer-panel-port.sh
           shellcheck --severity=error install.sh update.sh x-ui.sh
+      - name: Installer panel port regression tests
+        run: bash deploy/test/installer-panel-port.sh
 
   frontend:
     runs-on: ubuntu-latest
@@ -364,6 +494,15 @@ jobs:
       - name: Build Storybook
         run: npm run build-storybook
         working-directory: frontend
+      - name: Inbound keyboard and accessibility tree
+        working-directory: frontend
+        run: |
+          set -euo pipefail
+          ./node_modules/.bin/vite preview --outDir storybook-static --host 127.0.0.1 --port 6006 > /tmp/inbound-preview.log 2>&1 &
+          preview_pid=$!
+          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
+          curl --retry 30 --retry-connrefused --retry-delay 1 --retry-max-time 45 -fsS http://127.0.0.1:6006/iframe.html > /dev/null
+          node tools/check-inbound-keyboard.mjs http://127.0.0.1:6006
       - name: Audit
         run: npm run audit
         working-directory: frontend

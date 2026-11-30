@@ -72,6 +72,12 @@ const TFA_INITIAL: TfaState = {
   onConfirm: () => {},
 };
 
+async function fetchApiTokenRows(): Promise<ApiTokenRow[] | null> {
+  const msg = (await HttpUtil.get('/panel/api/setting/apiTokens')) as ApiMsg<ApiTokenRow[]>;
+  if (!msg?.success) return null;
+  return Array.isArray(msg.obj) ? msg.obj : [];
+}
+
 export default function SecurityTab({ allSetting, updateSetting, saveSetting }: SecurityTabProps) {
   const { t } = useTranslation();
   const uid = useId();
@@ -147,29 +153,36 @@ export default function SecurityTab({ allSetting, updateSetting, saveSetting }: 
     }
   }
 
-  const fetchApiTokens = useCallback(async () => {
+  const loadApiTokens = useCallback(async () => {
+    setApiTokensLoading(true);
     try {
-      const msg = (await HttpUtil.get('/panel/api/setting/apiTokens')) as ApiMsg<ApiTokenRow[]>;
-      if (msg?.success) setApiTokens(Array.isArray(msg.obj) ? msg.obj : []);
+      const rows = await fetchApiTokenRows();
+      if (rows) setApiTokens(rows);
     } finally {
       setApiTokensLoading(false);
     }
   }, []);
 
-  const loadApiTokens = useCallback(async () => {
-    setApiTokensLoading(true);
-    await fetchApiTokens();
-  }, [fetchApiTokens]);
-
   useEffect(() => {
-    void fetchApiTokens();
-  }, [fetchApiTokens]);
+    let unmounted = false;
+    void (async () => {
+      try {
+        const rows = await fetchApiTokenRows();
+        if (!unmounted && rows) setApiTokens(rows);
+      } finally {
+        if (!unmounted) setApiTokensLoading(false);
+      }
+    })();
+    return () => {
+      unmounted = true;
+    };
+  }, []);
 
   async function copyToken(token: string) {
     if (!token) return;
     const ok = await ClipboardManager.copyText(token);
     if (ok) messageApi.success(t('copySuccess'));
-    else messageApi.error(t('copyFail') ?? 'Copy failed');
+    else messageApi.error(t('copyFail'));
   }
 
   function openCreateModal() {
@@ -375,13 +388,23 @@ export default function SecurityTab({ allSetting, updateSetting, saveSetting }: 
             label: catTabLabel(<ApiOutlined aria-hidden />, t('pages.nodes.apiToken'), isMobile),
             children: (
               <div className="api-token-section">
+                <SettingListItem
+                  paddings="small"
+                  title={t('pages.settings.security.mcpEnable')}
+                  description={t('pages.settings.security.mcpEnableDesc')}
+                >
+                  <Switch
+                    checked={allSetting.mcpEnable}
+                    onChange={(v) => updateSetting({ mcpEnable: v })}
+                  />
+                </SettingListItem>
                 <div className="api-token-header">
                   <p className="api-token-hint">{t('pages.nodes.apiTokenHint')}</p>
                   <Button type="primary" size="small" onClick={openCreateModal}>
                     + {t('pages.settings.security.apiTokenNew') || 'New token'}
                   </Button>
                 </div>
-                <Spin spinning={apiTokensLoading}>
+                <Spin aria-live="off" spinning={apiTokensLoading}>
                   {!apiTokens.length && !apiTokensLoading && (
                     <Empty
                       description={t('pages.settings.security.apiTokenEmpty') || 'No tokens yet'}

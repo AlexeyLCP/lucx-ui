@@ -15,11 +15,13 @@ interface SubPageData {
   subJsonUrl?: string;
   subClashUrl?: string;
   subAwgUrl?: string; // LUCX-HOOK: AmneziaWG subscription URL for the page's AWG row
+  subFormat?: 'raw' | 'json' | 'clash';
   subTitle?: string;
   subSupportUrl?: string;
   subUpdates?: number;
   links?: string[];
   emails?: string[];
+  linkRemarks?: string[];
   datepicker?: 'gregorian' | 'jalalian';
   announce?: string;
   downloadByte?: string | number;

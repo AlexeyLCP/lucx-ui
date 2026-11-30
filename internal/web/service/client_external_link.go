@@ -7,18 +7,19 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
+	outlink "github.com/mhsanaei/3x-ui/v3/internal/util/link"
 
 	"gorm.io/gorm"
 )
 
 // ExternalLinkInput is one row from the client form's Links tab.
 type ExternalLinkInput struct {
-	Kind       string `json:"kind"`
-	Value      string `json:"value"`
-	Remark     string `json:"remark"`
-	Enable     *bool  `json:"enable"`
-	ExpiryTime int64  `json:"expiryTime"`
-	NamePrefix string `json:"namePrefix"`
+	Kind       string `json:"kind,omitempty" example:"link"`
+	Value      string `json:"value" example:"vless://uuid@example.com:443"`
+	Remark     string `json:"remark,omitempty" example:"Backup"`
+	Enable     *bool  `json:"enable,omitempty" example:"true"`
+	ExpiryTime int64  `json:"expiryTime,omitempty" example:"0"`
+	NamePrefix string `json:"namePrefix,omitempty"`
 }
 
 func (s *ClientService) GetExternalLinksForRecord(id int) ([]model.ClientExternalLink, error) {
@@ -51,8 +52,13 @@ func normalizeExternalLinks(inputs []ExternalLinkInput) ([]model.ClientExternalL
 			}
 		case model.ExternalLinkKindLink, "":
 			kind = model.ExternalLinkKindLink
-			if !isShareURI(value) {
-				return nil, common.NewError("external link must be a URI with a scheme (scheme://value): " + value)
+			// LUCX-HOOK (upstream 3.12 hardening): links are validated the way
+			// the core handlers parse them, so one bad value can no longer
+			// wreck the config; supersedes the old any-scheme rule (#145). All
+			// LucX sidecar schemes (openflux, snolc via opaqueShareLink, …)
+			// stay in util/link ParseLink and keep working.
+			if _, err := outlink.ParseLink(value); err != nil {
+				return nil, common.NewError("unsupported or invalid share link: " + value)
 			}
 		default:
 			return nil, common.NewError("unknown external link kind: " + kind)
@@ -80,32 +86,6 @@ func normalizeExternalLinks(inputs []ExternalLinkInput) ([]model.ClientExternalL
 func isHTTPURL(s string) bool {
 	u, err := url.Parse(s)
 	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
-}
-
-// LUCX-HOOK: any scheme is accepted for external client links (issue #145),
-// not only the schemes the panel can parse — client apps know protocols
-// LucX does not (openflux, snolc, ...). Validation stays at "has a scheme
-// and a non-blank payload"; unparsable values degrade gracefully downstream.
-func isShareURI(value string) bool {
-	colon := strings.IndexByte(value, ':')
-	if colon < 1 || !validScheme(value[:colon]) {
-		return false
-	}
-	rest := strings.TrimLeft(value[colon+1:], "/")
-	return strings.TrimSpace(rest) != ""
-}
-
-func validScheme(scheme string) bool {
-	for i := 0; i < len(scheme); i++ {
-		c := scheme[i]
-		switch {
-		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z':
-		case i > 0 && (c >= '0' && c <= '9' || c == '+' || c == '-' || c == '.'):
-		default:
-			return false
-		}
-	}
-	return true
 }
 
 // SetExternalLinksForRecord replaces a client's entire external-link set.
