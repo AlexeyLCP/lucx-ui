@@ -1,5 +1,48 @@
 # LucX-UI — Прогресс
 
+## lucx.386 - olcRTC DTLS/UDP extras, TrustTunnel TLV import + core bumps
+
+Tester feedback batch (28-30.11). Three commits on top of the v3.12.0 sync.
+
+**olcRTC extras** (`internal/lucx/tunnel/olcrtc.go`, inbound form, i18n): the
+pinned ghostlane core v0.15.1 (lucx.373) already accepts the new YAML keys —
+the panel now writes them: `net.ice_local_ip` (pin ICE to one local IPv4,
+multi-IP hosts), `dtls.profile` (`off` | `chrome-linux-138-compat-v1`) and
+`udp.enabled`/`udp.max_flows` (SOCKS5 UDP ASSOCIATE relay). Defaults keep the
+stock behavior, so existing inbounds render byte-identical YAML.
+
+**TrustTunnel 1.3 import + auth key** (`client_outbound.go`,
+`trusttunnel*.go`): the official `tt://?` TLV deep link (DEEP_LINK.md spec
+v2, base64url + RFC9000 varints) is now decoded instead of rejected —
+unknown tags ignored per spec, so the 1.3.0 client's exported links import.
+New `client_random_auth_key` (TLV 0x0F / Throne URI param / client TOML /
+rules.toml): the endpoint validates the full 32-byte client_random against
+the SNI via HKDF+AES. Mutually exclusive with `client_random_prefix`
+(validation refuses both; rules.toml renders the auth-key rule with
+priority).
+
+**Core bumps** (`pack-sidecars.sh`, `build-trusttunnel.sh`, release.yml):
+TrustTunnel endpoint v1.3.0-beta.2 → v1.3.1 (rebuilt with the PROXY v1
+patch, vendored amd64 refreshed), TrustTunnelClient v1.3.0-rc.2 → v1.3.0
+stable, aivpn v1.2.0 → v1.3.1 (RUSTSEC-2026-0592 URL-parser fix,
+wire-compatible), mieru v3.39.0 → v3.40.0 (egress private-IP-check bypass
+fix), MasterDNSVPN main@5f83ee9 → 7198b45b, qWDTT a296c57e → 7345d565
+(subnet patch applies clean), MTProxy f36d8af7 → 96cfd2fa (tarball sha256
+updated). arm64 cores build from the new pins in CI; olcRTC/csqtt/naive
+pins unchanged.
+
+**UI fixes** (ScanguardPage, CleanIpPage): both pages rendered standalone —
+no sidebar, no ConfigProvider — so dark mode drew default light AntD tokens
+on the dark canvas and the headings were invisible. Both now use the
+standard page shell (`ConfigProvider theme` + `AppSidebar` + content-shell,
+registered in page-shell.css incl. warm palette/is-ultra), giving them the
+panel menu and correct theming.
+
+Tests: `go test ./internal/lucx/tunnel/` (new: TestOlcrtcGhostlaneExtras,
+TestTrustTunnelAuthKeyValidate, TestParseTrustTunnelTLVLink,
+TestParseTrustTunnelThroneAuthKey), frontend typecheck + lint + vitest 1804,
+`bin/check-lucx.sh` clean, production build green.
+
 ## unreleased — several routed Naive inbounds behind one Cover (#237)
 
 Not a lucxVersion bump. The eight files from the #237 patch are unchanged
