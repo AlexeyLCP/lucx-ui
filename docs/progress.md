@@ -1,5 +1,20 @@
 # LucX-UI — Прогресс
 
+## unreleased — several routed Naive inbounds behind one Cover (#237)
+
+Not a lucxVersion bump. The eight files from the #237 patch are unchanged
+since 730409f (lucx.374) through lucx.382, so the patch applied with a gofmt
+field alignment and a comment trim. Merging lucx.383 and lucx.384 did not
+touch those files. `coverAttach.naives` renders one `forward_proxy` per
+attached Naive (matcher `@naiveConnect` only when there are two or more).
+Apply, create, edit and enable reject duplicate credentials, a shared Xray
+SOCKS port, a missing bridge, and mixed probe-resistance. One Naive still
+renders a single `forward_proxy` block. A rejected group keeps the Cover
+site and publishes no proxy handlers.
+Tests: `go test ./internal/lucx/tunnel/ ./internal/web/service/`.
+
+
+<<<<<<< HEAD
 # lucx.385 — Upstream sync v3.11.0 → v3.12.0 (merge)
 
 **Upstream:** MHSanaei/3x-ui v3.12.0 — 296 commits, ~950 files. Security hardening (nodes, subs, sessions), Xray-core v26.11.9, built-in MCP server (off by default), multi-device WireGuard (#7143), TUIC limits, client-group host rules (#7064), HWID device bans (#7133), XHTTP download endpoint (#7187), WeCom/webhook (#7086), bounded orphan cleanup (#7228), subscription single-query (#7203).
@@ -41,6 +56,20 @@
 - Issue #145 any-scheme links → upstream ParseLink validation (security).
 - useTheme first-visit light → upstream legacy dark-mode contract.
 
+=======
+## unreleased — several routed Naive inbounds behind one Cover (#237)
+
+Not a lucxVersion bump. The eight files from the #237 patch are unchanged
+since 730409f (lucx.374) through lucx.382, so the patch applied with a gofmt
+field alignment and a comment trim. Merging lucx.383 and lucx.384 did not
+touch those files. `coverAttach.naives` renders one `forward_proxy` per
+attached Naive (matcher `@naiveConnect` only when there are two or more).
+Apply, create, edit and enable reject duplicate credentials, a shared Xray
+SOCKS port, a missing bridge, and mixed probe-resistance. One Naive still
+renders a single `forward_proxy` block. A rejected group keeps the Cover
+site and publishes no proxy handlers.
+Tests: `go test ./internal/lucx/tunnel/ ./internal/web/service/`.
+>>>>>>> pr-240
 
 ## lucx.384 - fix: дизейбл/экспирация anytls-клиента срезает сессию — юзер-сет в fingerprint (стенд-тест Андрей/28.11)
 
