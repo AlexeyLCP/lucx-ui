@@ -131,13 +131,13 @@ if ! have "mtproto-zig-linux-${ARCH}"; then
     rm -rf /tmp/mtproto-zig "$ZIG16_DIR" /tmp/zig16.tar.xz
 fi
 
-# MasterDNSVPN server (masterking32/MasterDnsVPN, Go). PIN main@5f83ee9 —
+# MasterDNSVPN server (masterking32/MasterDnsVPN, Go). PIN main@7198b45b —
 # not unpinned (#127). Panel renders the server TOML + secret; the binary is
 # Go std-lib only (no CGO), plain `go build ./cmd/server`.
 if ! have "masterdns-linux-${ARCH}"; then
     git init -q /tmp/masterdns
     git -C /tmp/masterdns remote add origin https://github.com/masterking32/MasterDnsVPN.git
-    git -C /tmp/masterdns fetch -q --depth 1 origin 5f83ee9a1690a968f9edf495d3a7e00a2043b0bd
+    git -C /tmp/masterdns fetch -q --depth 1 origin 7198b45b86c7def2e226e41bcca3eca8ca2ea502
     git -C /tmp/masterdns checkout -q FETCH_HEAD
     (
         cd /tmp/masterdns
@@ -147,14 +147,15 @@ if ! have "masterdns-linux-${ARCH}"; then
     rm -rf /tmp/masterdns
 fi
 
-# AIVPN server (infosave2007/aivpn, MIT, rust). PIN v1.2.0 (80deb78) — the
-# InitialV2 breaking release; servers and clients must move together. Ships
-# prebuilt: aivpn-server-linux-x86_64 (any glibc x86_64) and
+# AIVPN server (infosave2007/aivpn, MIT, rust). PIN v1.3.1 — wire-compatible
+# with our v1.2.0 configs (1.3.x keeps the 1.3.0 wire format, connection keys
+# and server configuration); bump ships the RUSTSEC-2026-0592 URL-parser fix.
+# Ships prebuilt: aivpn-server-linux-x86_64 (any glibc x86_64) and
 # aivpn-server-linux-aarch64-musl (static).
 if ! have "aivpn-linux-${ARCH}"; then
     case "$ARCH" in
-        amd64) aivpn_url="https://github.com/infosave2007/aivpn/releases/download/v1.2.0/aivpn-server-linux-x86_64" ;;
-        arm64) aivpn_url="https://github.com/infosave2007/aivpn/releases/download/v1.2.0/aivpn-server-linux-aarch64-musl" ;;
+        amd64) aivpn_url="https://github.com/infosave2007/aivpn/releases/download/v1.3.1/aivpn-server-linux-x86_64" ;;
+        arm64) aivpn_url="https://github.com/infosave2007/aivpn/releases/download/v1.3.1/aivpn-server-linux-aarch64-musl" ;;
         *) echo "no aivpn for ${ARCH}" >&2; exit 1 ;;
     esac
     fetch -O "${DEST}/aivpn-linux-${ARCH}" "${aivpn_url}"
@@ -214,11 +215,13 @@ if ! have "csqtt-linux-${ARCH}"; then
     rm -rf /tmp/csqtt
 fi
 
+# qWDTT (SpaceNeuroX/proxy-turn-vk-android, Go). PIN 7345d565 — not unpinned;
+# carries our subnet patch (third_party/patches/qwdtt-subnet.patch).
 rm -f "${DEST}/qwdtt-linux-${ARCH}"
 if ! have "qwdtt-linux-${ARCH}"; then
     git init -q /tmp/qwdtt
     git -C /tmp/qwdtt remote add origin https://github.com/SpaceNeuroX/proxy-turn-vk-android.git
-    git -C /tmp/qwdtt fetch -q --depth 1 origin a296c57eaba69bb9479a24f9157856490890e47d
+    git -C /tmp/qwdtt fetch -q --depth 1 origin 7345d56543fc6c071f799b40f8819c4d61dbc789
     git -C /tmp/qwdtt checkout -q FETCH_HEAD
     git -C /tmp/qwdtt apply "${ROOT}/third_party/patches/qwdtt-subnet.patch"
     (
@@ -230,7 +233,8 @@ if ! have "qwdtt-linux-${ARCH}"; then
 fi
 
 if ! have "mieru-linux-${ARCH}" || ! have "mieru-client-linux-${ARCH}"; then
-    git clone --depth 1 --branch v3.39.0 https://github.com/enfein/mieru.git /tmp/mieru
+    # v3.40.0: fixes an egress private-IP-check bypass and socks5 UDP FQDN.
+    git clone --depth 1 --branch v3.40.0 https://github.com/enfein/mieru.git /tmp/mieru
     (
         cd /tmp/mieru
         GOTOOLCHAIN=auto CGO_ENABLED=0 GOOS=linux GOARCH="${ARCH}" go build -trimpath -ldflags="-s -w" -o "${DEST}/mieru-linux-${ARCH}" ./cmd/mita
@@ -243,17 +247,19 @@ fi
 # LUCX: built from source with the PROXY v1 patch (the stock release can't
 # see client IPs behind the SNI gateway). A vendored copy wins, so refresh
 # third_party/sidecars/linux-<arch>/trusttunnel-linux-<arch>.gz after a rebuild.
+# TrustTunnel endpoint v1.3.1 (client_random_auth_key + subscription URL);
+# TrustTunnelClient v1.3.0 stable (TLV deep-link export, tls_profile).
 if ! have "trusttunnel-linux-${ARCH}"; then
     bash "${ROOT}/bin/build-trusttunnel.sh" "${ARCH}" "${DEST}"
 fi
 
 if ! have "trusttunnel-client-linux-${ARCH}"; then
     case "$ARCH" in
-        amd64) ttc_tgz="trusttunnel_client-v1.3.0-rc.2-linux-x86_64.tar.gz" ;;
-        arm64) ttc_tgz="trusttunnel_client-v1.3.0-rc.2-linux-aarch64.tar.gz" ;;
+        amd64) ttc_tgz="trusttunnel_client-v1.3.0-linux-x86_64.tar.gz" ;;
+        arm64) ttc_tgz="trusttunnel_client-v1.3.0-linux-aarch64.tar.gz" ;;
         *) echo "no trusttunnel-client for ${ARCH}" >&2; exit 1 ;;
     esac
-    fetch -O "/tmp/${ttc_tgz}" "https://github.com/TrustTunnel/TrustTunnelClient/releases/download/v1.3.0-rc.2/${ttc_tgz}"
+    fetch -O "/tmp/${ttc_tgz}" "https://github.com/TrustTunnel/TrustTunnelClient/releases/download/v1.3.0/${ttc_tgz}"
     mkdir -p /tmp/ttclient
     tar -xzf "/tmp/${ttc_tgz}" -C /tmp/ttclient
     ttc_bin=$(find /tmp/ttclient -type f -name trusttunnel_client | head -n1)

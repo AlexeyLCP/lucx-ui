@@ -21,7 +21,7 @@ set -euo pipefail
 
 ARCH="${1:?arch}"
 DEST="${2:?dest dir}"
-TT_REF="v1.3.0-beta.2"
+TT_REF="v1.3.1"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PATCH="${ROOT}/third_party/patches/trusttunnel-proxy-protocol.patch"
 

@@ -291,8 +291,8 @@ jobs:
           if [ "$P" != amd64 ]; then
             exit 0
           fi
-          MTPROXY_SHA=f36d8af769ffaeac36978d38c2c0f6d1104c2137
-          MTPROXY_SUM=919795c416b870670841a21d1930ad97a24c7b84b9eb8c6f9e3de32f2fdf4655
+          MTPROXY_SHA=96cfd2faeeb6f0c98a79b5d2c5f1dc94fdff3806
+          MTPROXY_SUM=7fe4696efbd5b0601b0e3fb823b698369a5a9d5eff83da20db7e4afb19d8483c
           curl -fsSL -o /tmp/MTProxy.tar.gz "https://github.com/TelegramMessenger/MTProxy/archive/${MTPROXY_SHA}.tar.gz"
           echo "${MTPROXY_SUM}  /tmp/MTProxy.tar.gz" | sha256sum -c
           rm -rf /tmp/MTProxy
