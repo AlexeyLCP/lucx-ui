@@ -13,9 +13,11 @@ import {
   Button,
   Card,
   Col,
+  ConfigProvider,
   Descriptions,
   Form,
   Input,
+  Layout,
   Row,
   Space,
   Switch,
@@ -29,6 +31,8 @@ import { z } from 'zod';
 import { keys } from '@/api/queryKeys';
 import { scanguardApi } from '@/api/scanguard';
 import { FormField, rhfZodValidate, useZodForm } from '@/components/form/rhf';
+import { useTheme } from '@/hooks/useTheme';
+import AppSidebar from '@/layouts/AppSidebar';
 import type { ScanguardConfig } from '@/schemas/scanguard';
 
 const toLines = (text: string): string[] =>
@@ -56,6 +60,7 @@ const splitLines = (list: string[]): string => list.join('\n');
 
 export default function ScanguardPage() {
   const { t } = useTranslation();
+  const { isDark, isUltra, antdThemeConfig } = useTheme();
   const queryClient = useQueryClient();
   const [messageApi, messageContextHolder] = message.useMessage();
 
@@ -106,110 +111,122 @@ export default function ScanguardPage() {
 
   const firewall = status?.firewall;
   const entries = (firewall?.v4Entries ?? 0) + (firewall?.v6Entries ?? 0);
+  const pageClass = `scanguard-page ${isDark ? 'is-dark' : ''} ${isUltra ? 'is-ultra' : ''}`.trim();
 
   return (
-    <div style={{ padding: 24 }} data-testid="scanguard-page">
-      {messageContextHolder}
-      <Typography.Title level={4}>{t('pages.scanguard.title')}</Typography.Title>
-      <Typography.Paragraph type="secondary">{t('pages.scanguard.subtitle')}</Typography.Paragraph>
-      <Row gutter={16}>
-        <Col xs={24} md={10}>
-          <Card title={t('pages.scanguard.status.title')} loading={!statusMsg}>
-            {!firewall?.ipsetAvailable && (
-              <Alert
-                type="warning"
-                showIcon
-                style={{ marginBottom: 12 }}
-                message={t('pages.scanguard.status.ipsetMissing')}
-              />
-            )}
-            {status?.lastError && (
-              <Alert
-                type="error"
-                showIcon
-                style={{ marginBottom: 12 }}
-                message={status.lastError}
-              />
-            )}
-            <Descriptions column={1} size="small">
-              <Descriptions.Item label={t('pages.scanguard.status.state')}>
-                <Badge
-                  status={status?.enabled ? 'success' : 'default'}
-                  text={
-                    status?.enabled
-                      ? t('pages.scanguard.status.enabled')
-                      : t('pages.scanguard.status.disabled')
-                  }
-                />
-              </Descriptions.Item>
-              <Descriptions.Item label={t('pages.scanguard.status.entries')}>
-                {entries}
-              </Descriptions.Item>
-              <Descriptions.Item label={t('pages.scanguard.status.rules')}>
-                {firewall?.rulesV4
-                  ? t('pages.scanguard.status.rulesOk')
-                  : t('pages.scanguard.status.rulesMissing')}
-              </Descriptions.Item>
-              <Descriptions.Item label={t('pages.scanguard.status.backend')}>
-                {firewall?.backend || '—'}
-              </Descriptions.Item>
-              <Descriptions.Item label={t('pages.scanguard.status.lastUpdated')}>
-                {status?.lastUpdated || t('pages.scanguard.status.never')}
-              </Descriptions.Item>
-            </Descriptions>
-          </Card>
-        </Col>
-        <Col xs={24} md={14}>
-          <Card title={t('pages.scanguard.form.title')}>
-            <FormProvider {...form}>
-              <Form layout="vertical" onFinish={onSave}>
-                <FormField
-                  name="enabled"
-                  control={form.control}
-                  label={t('pages.scanguard.form.enabled')}
-                >
-                  <Switch />
-                </FormField>
-                <FormField
-                  name="sourcesText"
-                  control={form.control}
-                  label={t('pages.scanguard.form.sources')}
-                  tooltip={t('pages.scanguard.form.sourcesTip')}
-                  required
-                  rules={{ validate: rhfZodValidate(httpListSchema) }}
-                >
-                  <Input.TextArea rows={5} placeholder="https://…" />
-                </FormField>
-                <FormField
-                  name="whitelistText"
-                  control={form.control}
-                  label={t('pages.scanguard.form.whitelist')}
-                  tooltip={t('pages.scanguard.form.whitelistTip')}
-                >
-                  <Input.TextArea rows={3} placeholder="203.0.113.0/24" />
-                </FormField>
-                <Space style={{ marginTop: 8 }}>
-                  <Button
-                    type="primary"
-                    icon={<SaveOutlined aria-hidden />}
-                    htmlType="submit"
-                    disabled={busy}
-                  >
-                    {t('pages.scanguard.form.save')}
-                  </Button>
-                  <Button
-                    icon={<ReloadOutlined aria-hidden />}
-                    onClick={() => void onRefresh()}
-                    disabled={busy || !status?.enabled}
-                  >
-                    {t('pages.scanguard.form.refresh')}
-                  </Button>
-                </Space>
-              </Form>
-            </FormProvider>
-          </Card>
-        </Col>
-      </Row>
-    </div>
+    <ConfigProvider theme={antdThemeConfig}>
+      <Layout className={pageClass}>
+        <AppSidebar />
+        <Layout className="content-shell">
+          <Layout.Content className="content-area">
+            <div data-testid="scanguard-page">
+              {messageContextHolder}
+              <Typography.Title level={4}>{t('pages.scanguard.title')}</Typography.Title>
+              <Typography.Paragraph type="secondary">
+                {t('pages.scanguard.subtitle')}
+              </Typography.Paragraph>
+              <Row gutter={16}>
+                <Col xs={24} md={10}>
+                  <Card title={t('pages.scanguard.status.title')} loading={!statusMsg}>
+                    {!firewall?.ipsetAvailable && (
+                      <Alert
+                        type="warning"
+                        showIcon
+                        style={{ marginBottom: 12 }}
+                        message={t('pages.scanguard.status.ipsetMissing')}
+                      />
+                    )}
+                    {status?.lastError && (
+                      <Alert
+                        type="error"
+                        showIcon
+                        style={{ marginBottom: 12 }}
+                        message={status.lastError}
+                      />
+                    )}
+                    <Descriptions column={1} size="small">
+                      <Descriptions.Item label={t('pages.scanguard.status.state')}>
+                        <Badge
+                          status={status?.enabled ? 'success' : 'default'}
+                          text={
+                            status?.enabled
+                              ? t('pages.scanguard.status.enabled')
+                              : t('pages.scanguard.status.disabled')
+                          }
+                        />
+                      </Descriptions.Item>
+                      <Descriptions.Item label={t('pages.scanguard.status.entries')}>
+                        {entries}
+                      </Descriptions.Item>
+                      <Descriptions.Item label={t('pages.scanguard.status.rules')}>
+                        {firewall?.rulesV4
+                          ? t('pages.scanguard.status.rulesOk')
+                          : t('pages.scanguard.status.rulesMissing')}
+                      </Descriptions.Item>
+                      <Descriptions.Item label={t('pages.scanguard.status.backend')}>
+                        {firewall?.backend || '—'}
+                      </Descriptions.Item>
+                      <Descriptions.Item label={t('pages.scanguard.status.lastUpdated')}>
+                        {status?.lastUpdated || t('pages.scanguard.status.never')}
+                      </Descriptions.Item>
+                    </Descriptions>
+                  </Card>
+                </Col>
+                <Col xs={24} md={14}>
+                  <Card title={t('pages.scanguard.form.title')}>
+                    <FormProvider {...form}>
+                      <Form layout="vertical" onFinish={onSave}>
+                        <FormField
+                          name="enabled"
+                          control={form.control}
+                          label={t('pages.scanguard.form.enabled')}
+                        >
+                          <Switch />
+                        </FormField>
+                        <FormField
+                          name="sourcesText"
+                          control={form.control}
+                          label={t('pages.scanguard.form.sources')}
+                          tooltip={t('pages.scanguard.form.sourcesTip')}
+                          required
+                          rules={{ validate: rhfZodValidate(httpListSchema) }}
+                        >
+                          <Input.TextArea rows={5} placeholder="https://…" />
+                        </FormField>
+                        <FormField
+                          name="whitelistText"
+                          control={form.control}
+                          label={t('pages.scanguard.form.whitelist')}
+                          tooltip={t('pages.scanguard.form.whitelistTip')}
+                        >
+                          <Input.TextArea rows={3} placeholder="203.0.113.0/24" />
+                        </FormField>
+                        <Space style={{ marginTop: 8 }}>
+                          <Button
+                            type="primary"
+                            icon={<SaveOutlined aria-hidden />}
+                            htmlType="submit"
+                            disabled={busy}
+                          >
+                            {t('pages.scanguard.form.save')}
+                          </Button>
+                          <Button
+                            icon={<ReloadOutlined aria-hidden />}
+                            onClick={() => void onRefresh()}
+                            disabled={busy || !status?.enabled}
+                          >
+                            {t('pages.scanguard.form.refresh')}
+                          </Button>
+                        </Space>
+                      </Form>
+                    </FormProvider>
+                  </Card>
+                </Col>
+              </Row>
+            </div>
+          </Layout.Content>
+        </Layout>
+      </Layout>
+    </ConfigProvider>
   );
 }
