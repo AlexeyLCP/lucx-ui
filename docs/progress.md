@@ -1,5 +1,47 @@
 # LucX-UI — Прогресс
 
+# lucx.385 — Upstream sync v3.11.0 → v3.12.0 (merge)
+
+**Upstream:** MHSanaei/3x-ui v3.12.0 — 296 commits, ~950 files. Security hardening (nodes, subs, sessions), Xray-core v26.11.9, built-in MCP server (off by default), multi-device WireGuard (#7143), TUIC limits, client-group host rules (#7064), HWID device bans (#7133), XHTTP download endpoint (#7187), WeCom/webhook (#7086), bounded orphan cleanup (#7228), subscription single-query (#7203).
+
+## Merge
+
+`git merge --no-commit --no-ff origin/main` from v3.11.0 base. ~1700 files changed. LUCX-HOOK: 211 → 210 origin files; drops accounted (x-ui.sh web-base-path hook superseded by upstream menu — 58→56; inbound-link.ts marker consolidation — same code).
+
+## LucX overlay work in the merge
+
+| Where | What |
+|---|---|
+| `client_bulk.go`, `client_crud.go`, `client_wireguard.go` | `refuseWideWireguardAttach` — upstream's default-route/overlap refusal runs BEFORE our per-tunnel clear (kernel AWG/WG/AmneziaWG, Attach + BulkAttach); fork's fresh-address policy kept for finite entries |
+| `client_inbound_apply.go` | bounded orphan compaction (upstream #7228) inside the serialized tx; tx window = OLD settings entries only, new clients appended after; share-only sidecars pass nil (compaction no-ops); replaces our unbounded pre-tx `compactOrphans` |
+| `sub/client_ip.go` | `subscriptionClientIP` reads trustedProxyCIDRs only when a forwarded header is present — restores upstream's one-settings-query-per-subscription invariant (#7203) |
+| `service/sub_balancer_problems.go` | `jsonIncapableProtocols` + all LucX sidecar protocols (parity test) |
+| `service/port_conflict.go` | rebuilt broken auto-merge: Mieru `settingsField("portBindings")` case restored as its own switch case |
+| `service/xray_bind_conflict.go` + `bind_addrinuse_windows.go/_other.go` | Windows bind reports WSAEADDRINUSE (10048) — per-platform errno helper (Linux CI unaffected) |
+| `service/gateway.go` | `inboundLabel(*model.Inbound)` renamed `gatewayInboundLabel` (upstream added a 3-arg `inboundLabel` in port_conflict.go) |
+| `service/client_wireguard.go` | upstream `keepAliveStr(seconds int)` adopted; fork WG default keepalive (25s) kept; `model.WireguardAllowedIPs` + `validateWireguardDevices` in |
+| `hooks/useTheme.tsx` | upstream theme engine (mode/system/cycleTheme) adopted; fork palette rides it; first-visit light default dropped (upstream legacy-flag contract wins) |
+| `InboundFormModal.tsx` | protocol picker moved to `NativeSelect` (upstream a11y contract: option role = value); tproxy-zig split kept (value/onChange shim); protocolLabel dropped from form options (a11y test requires raw names) |
+| `client_external_link.go` | upstream 3.12 hardening: links must parse via `util/link.ParseLink`; issue #145 any-scheme rule superseded; scheme test updated |
+| `update.sh`, `x-ui.sh`, `install.sh` | upstream script-in-tarball install + menu base-path reset adopted; fork URLs/sidecar sha256/AWG-after-update/acme-migrate kept; `setup_fail2ban` single-call (upstream moved it after migrate) |
+| `i18n` | 14 locales regenerated identically (3856 leaf keys); `port` key restored (legacy raw `t('port')` on TunnelsPage); plugins* keys placed to match CoresTab (`cores.*` buttons, `inbounds.form` title/desc) |
+| `frontend/package.json` | upstream dep bumps (i18next 27, antd 6.7, vite 8.4, oxlint 1.95, jsdom 31…); `@noble/ciphers` kept (WARP); lock reconciled |
+
+## Tests
+
+- Go: `go vet ./...` clean; `go test ./internal/...` green (service package full run green; solo Windows flakes are TempDir/port-related, not regressions).
+- Frontend: typecheck, lint clean; unit 1804/1804; components 661/661; `npm run build` ok.
+- Generated: `npm run gen` (88 schemas + openapi.json 370 paths).
+- Pile-3 walk: `internal/awg/`, `internal/lucx/`, `bin/` — 0 upstream name collisions.
+
+## Overlay losses accepted
+
+- x-ui.sh custom-base-path hook → upstream menu (#6994) covers it.
+- inbound-link.ts inline LUCX-HOOK comments → block marker (code unchanged).
+- Issue #145 any-scheme links → upstream ParseLink validation (security).
+- useTheme first-visit light → upstream legacy dark-mode contract.
+
+
 ## lucx.384 - fix: дизейбл/экспирация anytls-клиента срезает сессию — юзер-сет в fingerprint (стенд-тест Андрей/28.11)
 
 Гипотеза тестера подтвердилась, но не там, где мы искали: аудит цепочки

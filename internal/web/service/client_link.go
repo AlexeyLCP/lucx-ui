@@ -1,9 +1,11 @@
 package service
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -65,8 +67,19 @@ func applyClientRecordMerge(row *model.ClientRecord, incoming *model.ClientRecor
 		row.PreSharedKey = incoming.PreSharedKey
 	}
 	// END LUCX-HOOK
+	if incoming.WireguardDevices != nil {
+		row.WireguardDevices = model.CloneWireguardDevices(incoming.WireguardDevices)
+	}
+	if incoming.WgDeviceLimit > 0 {
+		row.WgDeviceLimit = incoming.WgDeviceLimit
+	}
 	if incoming.KeepAlive != "" {
 		row.KeepAlive = incoming.KeepAlive
+	}
+	// Guarded like Group: only an AmneziaWG entry is sure to carry the spec, and the record
+	// is shared with every other inbound of the client.
+	if incoming.ForwardedPorts != "" {
+		row.ForwardedPorts = incoming.ForwardedPorts
 	}
 	row.SubID = incoming.SubID
 	row.LimitIP = incoming.LimitIP
@@ -102,6 +115,24 @@ func (s *ClientService) SyncInbound(tx *gorm.DB, inboundId int, clients []model.
 	return s.syncInboundClients(tx, inboundId, clients, nil, true)
 }
 
+// withClientSyncSavepoint lets a caller continue only after a failed sync is undone.
+// Savepoint errors are fatal to the outer transaction, including release failures.
+func withClientSyncSavepoint(tx *gorm.DB, sync func() error) (rejected, fatal error) {
+	if err := tx.Exec("SAVEPOINT xui_client_sync").Error; err != nil {
+		return nil, fmt.Errorf("savepoint for client sync: %w", err)
+	}
+	rejected = sync()
+	if rejected != nil {
+		if err := tx.Exec("ROLLBACK TO SAVEPOINT xui_client_sync").Error; err != nil {
+			return nil, errors.Join(rejected, fmt.Errorf("roll back client sync: %w", err))
+		}
+	}
+	if err := tx.Exec("RELEASE SAVEPOINT xui_client_sync").Error; err != nil {
+		return nil, errors.Join(rejected, fmt.Errorf("release client sync savepoint: %w", err))
+	}
+	return rejected, nil
+}
+
 // ApplyInboundClientDelta persists only the clients an edit actually changed
 // plus the emails it detached, leaving every other link on the inbound alone —
 // the whole point being that a one-client edit must not rewrite the inbound's
@@ -118,8 +149,26 @@ func (s *ClientService) syncInboundClients(tx *gorm.DB, inboundId int, clients [
 		tx = database.GetDB()
 	}
 
+	groupNames := make(map[string]string)
+	for i := range clients {
+		name := strings.TrimSpace(clients[i].Group)
+		if name == "" {
+			continue
+		}
+		canonical, ok := groupNames[name]
+		if !ok {
+			group, err := database.EnsureClientGroup(tx, name)
+			if err != nil {
+				return err
+			}
+			canonical = group.Name
+			groupNames[name] = canonical
+		}
+		clients[i].Group = canonical
+	}
+
 	var inbound model.Inbound
-	if err := tx.Select("protocol").Where("id = ?", inboundId).Take(&inbound).Error; err != nil {
+	if err := tx.Select("protocol", "node_id").Where("id = ?", inboundId).Take(&inbound).Error; err != nil {
 		return err
 	}
 	if err := s.validateProtocolClients(tx, inbound.Protocol, inboundId, clients, detachEmails, prune); err != nil {
@@ -154,16 +203,22 @@ func (s *ClientService) syncInboundClients(tx *gorm.DB, inboundId int, clients [
 		}
 	}
 
+	// LUCX-HOOK: kernel AWG (model.AWG) rides the same tunnel rules (lucx.299).
 	isTunnel := inbound.Protocol == model.WireGuard || inbound.Protocol == model.AmneziaWG || inbound.Protocol == model.AWG
-	var onLowerTunnel map[int]struct{}
+	var onLowerTunnel, onLowerWireguard map[int]struct{}
 	if isTunnel && len(existing) > 0 {
 		ids := make([]int, 0, len(existing))
 		for _, row := range existing {
 			ids = append(ids, row.Id)
 		}
 		var err error
-		if onLowerTunnel, err = clientsOnLowerTunnel(tx, inboundId, ids); err != nil {
+		if onLowerTunnel, err = clientsOnLowerTunnel(tx, inboundId, inbound.NodeID, ids, []model.Protocol{model.WireGuard, model.AmneziaWG, model.AWG}); err != nil {
 			return err
+		}
+		if inbound.Protocol == model.WireGuard {
+			if onLowerWireguard, err = clientsOnLowerTunnel(tx, inboundId, inbound.NodeID, ids, []model.Protocol{model.WireGuard}); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -193,7 +248,8 @@ func (s *ClientService) syncInboundClients(tx *gorm.DB, inboundId int, clients [
 		before := *row
 		applyClientRecordMerge(row, incoming)
 		_, outranked := onLowerTunnel[row.Id]
-		keepLinkOwnedFields(row, &before, isTunnel && !outranked)
+		_, wireguardOutranked := onLowerWireguard[row.Id]
+		keepLinkOwnedFields(row, &before, isTunnel && !outranked, inbound.Protocol == model.WireGuard && !wireguardOutranked)
 		preservedUpdatedAt := max(incoming.UpdatedAt, row.UpdatedAt)
 		row.UpdatedAt = preservedUpdatedAt
 
@@ -204,12 +260,9 @@ func (s *ClientService) syncInboundClients(tx *gorm.DB, inboundId int, clients [
 		if reflect.DeepEqual(*row, before) {
 			continue
 		}
-		if err := tx.Save(row).Error; err != nil {
-			return err
-		}
-		if err := tx.Model(&model.ClientRecord{}).
-			Where("id = ?", row.Id).
-			UpdateColumn("updated_at", preservedUpdatedAt).Error; err != nil {
+		// Keep GORM's save hooks and serializers while writing the agreed timestamp once.
+		save := tx.Session(&gorm.Session{NowFunc: func() time.Time { return time.UnixMilli(preservedUpdatedAt) }})
+		if err := save.Save(row).Error; err != nil {
 			return err
 		}
 	}
@@ -224,9 +277,6 @@ func (s *ClientService) syncInboundClients(tx *gorm.DB, inboundId int, clients [
 		if err := tx.CreateInBatches(toCreate, 200).Error; err != nil {
 			return err
 		}
-		// Whichever API re-created the client, a delete tombstone left standing makes
-		// the next node merge prune it and ReapSyncOrphans delete it.
-		liftTombstonesOnCommit(tx, toCreate)
 		disabledIDs := make([]int, 0)
 		for i, rec := range toCreate {
 			idByEmail[rec.Email] = rec.Id
@@ -299,6 +349,18 @@ func (s *ClientService) syncInboundClients(tx *gorm.DB, inboundId int, clients [
 		}
 	}
 
+	var marked []int
+	for _, row := range existing {
+		if row.SyncOrphanedAt > 0 {
+			marked = append(marked, row.Id)
+		}
+	}
+	if err := clearSyncOrphanMarks(tx, marked); err != nil {
+		return err
+	}
+
+	// A failed validation can roll back the row while the outer transaction commits.
+	liftTombstonesOnCommit(tx, toCreate)
 	return nil
 }
 
@@ -364,6 +426,10 @@ func (s *ClientService) reconcileInboundLinks(tx *gorm.DB, inboundId int, wanted
 		})
 	}
 
+	// A restored, still-attached client must lose its legacy mark before it loses its link.
+	if err := clearSyncOrphanMarks(tx, toDelete); err != nil {
+		return nil, err
+	}
 	for _, batch := range chunkInts(toDelete, sqlInChunk) {
 		if err := tx.Where("inbound_id = ? AND client_id IN ?", inboundId, batch).
 			Delete(&model.ClientInbound{}).Error; err != nil {
@@ -402,8 +468,12 @@ func (s *ClientService) reconcileInboundLinks(tx *gorm.DB, inboundId int, wanted
 
 // keepLinkOwnedFields undoes the merge of the record fields one inbound cannot decide
 // alone, or syncing a client's inbounds in turn rewrites the record back and forth.
-func keepLinkOwnedFields(row, before *model.ClientRecord, ownsTunnelPeer bool) {
+func keepLinkOwnedFields(row, before *model.ClientRecord, ownsTunnelPeer, ownsWireguardDevices bool) {
 	row.Flow = before.Flow
+	if !ownsWireguardDevices {
+		row.WireguardDevices = model.CloneWireguardDevices(before.WireguardDevices)
+		row.WgDeviceLimit = before.WgDeviceLimit
+	}
 	if ownsTunnelPeer {
 		return
 	}
@@ -426,16 +496,21 @@ func keepLinkOwnedFields(row, before *model.ClientRecord, ownsTunnelPeer bool) {
 	row.KeepAlive = before.KeepAlive
 }
 
-// clientsOnLowerTunnel returns the clients also attached to a WireGuard/AmneziaWG
-// inbound with a lower id than inboundId: that tunnel owns their record's peer fields.
-func clientsOnLowerTunnel(tx *gorm.DB, inboundId int, clientIds []int) (map[int]struct{}, error) {
+// clientsOnLowerTunnel returns the clients also attached to a higher-ranked WireGuard/AmneziaWG
+// inbound, which owns their record's peer fields: a master-local one first, then the lowest id.
+func clientsOnLowerTunnel(tx *gorm.DB, inboundId int, nodeID *int, clientIds []int, protocols []model.Protocol) (map[int]struct{}, error) {
+	outranks := "inbounds.node_id IS NULL AND client_inbounds.inbound_id < ?"
+	if nodeID != nil {
+		outranks = "(inbounds.node_id IS NULL OR client_inbounds.inbound_id < ?)"
+	}
 	out := make(map[int]struct{})
 	for _, batch := range chunkInts(clientIds, sqlInChunk) {
 		var ids []int
 		if err := tx.Table("client_inbounds").
 			Joins("JOIN inbounds ON inbounds.id = client_inbounds.inbound_id").
-			Where("client_inbounds.client_id IN ? AND client_inbounds.inbound_id < ? AND inbounds.protocol IN ?",
-				batch, inboundId, []model.Protocol{model.WireGuard, model.AmneziaWG, model.AWG}).
+			Where("client_inbounds.client_id IN ? AND inbounds.protocol IN ?",
+				batch, protocols).
+			Where(outranks, inboundId).
 			Distinct().Pluck("client_inbounds.client_id", &ids).Error; err != nil {
 			return nil, err
 		}
@@ -485,7 +560,11 @@ func settleRecordFlows(tx *gorm.DB, clientIds []int) error {
 
 func (s *ClientService) DetachInbound(tx *gorm.DB, inboundId int) error {
 	if tx == nil {
-		tx = database.GetDB()
+		return runSerializedTx(func(tx *gorm.DB) error { return s.DetachInbound(tx, inboundId) })
+	}
+	linked := tx.Model(&model.ClientInbound{}).Select("client_id").Where("inbound_id = ?", inboundId)
+	if err := clearAttachedSyncOrphanMarks(tx.Model(&model.ClientRecord{}).Where("id IN (?)", linked)); err != nil {
+		return err
 	}
 	return tx.Where("inbound_id = ?", inboundId).Delete(&model.ClientInbound{}).Error
 }

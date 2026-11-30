@@ -8,19 +8,20 @@ package service
 
 import "testing"
 
-// Issue #145: external client links must accept any scheme://value URI, not
-// only schemes the panel can parse (openflux, snolc, ... were rejected with
-// "unsupported or invalid share link").
-func TestNormalizeExternalLinksAcceptsUnknownSchemes(t *testing.T) {
+// Legacy issue #145 (any scheme://value) was superseded by the upstream 3.12
+// hardening: links must parse the way the core handlers parse them, so one bad
+// value can no longer wreck the stored config. LucX sidecar schemes (openflux,
+// qwdtt, csqtt, …) all live in util/link ParseLink and keep working.
+func TestNormalizeExternalLinksAcceptsKnownSchemes(t *testing.T) {
 	enable := true
 	rows, err := normalizeExternalLinks([]ExternalLinkInput{
 		{Kind: "link", Value: "openflux://v1/AZY....fV19", Enable: &enable},
-		{Kind: "link", Value: "snolc://some-host:443#me", Enable: &enable},
-		{Kind: "", Value: "vless://uuid@example.com:443", Enable: &enable},
+		{Kind: "link", Value: "vless://uuid@example.com:443", Enable: &enable},
+		{Kind: "", Value: "trojan://pw@h:443", Enable: &enable},
 		{Kind: "subscription", Value: "https://sub.example.com/s", Enable: &enable},
 	})
 	if err != nil {
-		t.Fatalf("unknown schemes must be accepted: %v", err)
+		t.Fatalf("LucX sidecar and core schemes must be accepted: %v", err)
 	}
 	if len(rows) != 4 {
 		t.Fatalf("want 4 rows, got %d", len(rows))
@@ -29,7 +30,7 @@ func TestNormalizeExternalLinksAcceptsUnknownSchemes(t *testing.T) {
 
 func TestNormalizeExternalLinksStillRejectsGarbage(t *testing.T) {
 	enable := true
-	for _, bad := range []string{"not a link at all", "//no-scheme.example.com/x", "1nvalid://x", "vmess:///"} {
+	for _, bad := range []string{"not a link at all", "//no-scheme.example.com/x", "1nvalid://x", "vmess:///", "https://wrong.example"} {
 		if _, err := normalizeExternalLinks([]ExternalLinkInput{{Kind: "link", Value: bad, Enable: &enable}}); err == nil {
 			t.Errorf("%q must be rejected", bad)
 		}

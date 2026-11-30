@@ -613,7 +613,7 @@ export default function MaskingPage() {
         <AppSidebar />
         <Layout className="content-shell">
           <Layout.Content id="content-layout" className="content-area">
-            <Spin spinning={!ready} delay={200} size="large">
+            <Spin aria-live="off" spinning={!ready} delay={200} size="large">
               {ready ? body : <div className="loading-spacer" />}
             </Spin>
           </Layout.Content>

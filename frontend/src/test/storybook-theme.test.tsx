@@ -15,19 +15,23 @@ function StorybookTheme({ theme }: { theme: 'light' | 'dark' }) {
 }
 
 function ThemeToggle() {
-  const { toggleTheme } = useTheme();
-  return <button onClick={toggleTheme}>toggle</button>;
+  const { cycleTheme } = useTheme();
+  return <button onClick={cycleTheme}>toggle</button>;
 }
 
 afterEach(() => {
   document.body.className = '';
   document.documentElement.removeAttribute('data-theme');
   document.documentElement.style.colorScheme = '';
+  // The provider seeds itself from storage at mount, so a toggle in one test
+  // would otherwise be inherited by the next.
+  localStorage.clear();
 });
 
 // Without color-scheme the browser paints native scrollbars light inside dark
 // modals, e.g. the Edit Client body.
 test('native scrollbars follow the panel theme', () => {
+  localStorage.setItem('theme-mode', 'light');
   const { getByRole } = render(
     <ThemeProvider>
       <ThemeToggle />
@@ -78,8 +82,8 @@ test('preserves unrelated body classes when applying the panel theme', () => {
   );
 
   expect(document.body.classList.contains('panel-fixture')).toBe(true);
-  expect(document.body.classList.contains('light')).toBe(true);
-  expect(document.body.classList.contains('dark')).toBe(false);
+  expect(document.body.classList.contains('dark')).toBe(true);
+  expect(document.body.classList.contains('light')).toBe(false);
   expect(message.classList.contains('message-fixture')).toBe(true);
-  expect(message.classList.contains('light')).toBe(true);
+  expect(message.classList.contains('dark')).toBe(true);
 });

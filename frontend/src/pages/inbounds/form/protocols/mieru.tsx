@@ -10,6 +10,7 @@ import { Button, Col, Collapse, Input, InputNumber, Row, Select, Switch } from '
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useFieldArray, useFormContext, useWatch } from 'react-hook-form';
 
+import { selectTagRender } from '@/components/form';
 import { FormField } from '@/components/form/rhf';
 import { useOutboundTags } from '@/api/queries/useOutboundTags';
 import { mieruPreset, type MieruPresetName } from '@/lib/mieru/presets';
@@ -183,7 +184,12 @@ function MieruAdvancedFields() {
         label={t('pages.inbounds.form.mieruTpNonceHex')}
         tooltip={t('pages.inbounds.form.mieruTpNonceHexHint')}
       >
-        <Select mode="tags" tokenSeparators={[',', ' ']} placeholder="00010203" />
+        <Select
+          mode="tags"
+          tagRender={selectTagRender}
+          tokenSeparators={[',', ' ']}
+          placeholder="00010203"
+        />
       </FormField>
       <Row gutter={8}>
         <Col span={12}>

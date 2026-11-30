@@ -83,7 +83,7 @@ func TestKeepLinkOwnedFields_BlankBeforeIsNotOwnership(t *testing.T) {
 
 	// A fully claimed record keeps every field, Flow included.
 	row := mint
-	keepLinkOwnedFields(&row, &stored, false)
+	keepLinkOwnedFields(&row, &stored, false, false)
 	if !reflect.DeepEqual(row, stored) {
 		t.Fatalf("claimed field was overwritten: %+v", row)
 	}
@@ -91,7 +91,7 @@ func TestKeepLinkOwnedFields_BlankBeforeIsNotOwnership(t *testing.T) {
 	// A blank before claims nothing, so the mint survives the restore.
 	row = mint
 	claim := model.ClientRecord{Flow: "flow-kept", PrivateKey: "kept-priv"}
-	keepLinkOwnedFields(&row, &claim, false)
+	keepLinkOwnedFields(&row, &claim, false, false)
 	if row.PrivateKey != "kept-priv" || row.Flow != "flow-kept" {
 		t.Fatalf("claimed field must win: %+v", row)
 	}
@@ -101,7 +101,7 @@ func TestKeepLinkOwnedFields_BlankBeforeIsNotOwnership(t *testing.T) {
 
 	// A blank record synced against a blank before stays all blank.
 	blank := model.ClientRecord{}
-	keepLinkOwnedFields(&blank, &model.ClientRecord{}, false)
+	keepLinkOwnedFields(&blank, &model.ClientRecord{}, false, false)
 	if !reflect.DeepEqual(blank, model.ClientRecord{}) {
 		t.Fatalf("blank-before restore rewrote fields: %+v", blank)
 	}

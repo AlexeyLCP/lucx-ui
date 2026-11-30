@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/netip"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
@@ -78,16 +80,14 @@ func keepAlivePtrOf(v model.KeepAliveValue) *model.KeepAliveValue {
 	return keepAliveOfPtr(v)
 }
 
-func keepAliveStr(v *model.KeepAliveValue) string {
-	value := model.KeepAliveValue("")
-	if v != nil {
-		value = *v
-	}
-	value = model.KeepAliveValue(strings.TrimSpace(value.String()))
-	if value == "" || value == "0" || value == "0-0" {
+// keepAliveStr renders the shared keepalive for the core's account builder:
+// plain numeric seconds; <=0 (unset, or an AmneziaWG range the core cannot use)
+// renders "".
+func keepAliveStr(seconds int) string {
+	if seconds <= 0 {
 		return ""
 	}
-	return value.String()
+	return strconv.Itoa(seconds)
 }
 
 func wireguardHostAddr(s string) netip.Addr {
@@ -151,16 +151,15 @@ func allocateWireguardAddress(used []string, base string, allowWidening bool) (s
 			wide = append(wide, p)
 		}
 	}
-	isTaken := func(a netip.Addr) bool {
-		if _, ok := taken[a]; ok {
-			return true
-		}
+	// wideClaimOf returns a wide claim holding a, so the scan can step over the whole claim:
+	// a node may report one spanning the scope, and walking it is 2^64 steps in IPv6.
+	wideClaimOf := func(a netip.Addr) (netip.Prefix, bool) {
 		for _, p := range wide {
 			if p.Contains(a) {
-				return true
+				return p, true
 			}
 		}
-		return false
+		return netip.Prefix{}, false
 	}
 	scopes := []netip.Prefix{prefix}
 	if allowWidening && prefix.Addr().Is4() && prefix.Bits() > wireguardPoolFloorBits {
@@ -170,14 +169,29 @@ func allocateWireguardAddress(used []string, base string, allowWidening bool) (s
 	}
 	for _, scope := range scopes {
 		addr := scope.Masked().Addr().Next().Next()
-		for scope.Contains(addr) {
-			if !isTaken(addr) {
-				return addr.String() + "/" + hostBits, nil
+		for addr.IsValid() && scope.Contains(addr) {
+			if _, ok := taken[addr]; ok {
+				addr = addr.Next()
+				continue
 			}
-			addr = addr.Next()
+			if claim, ok := wideClaimOf(addr); ok {
+				addr = lastPrefixAddr(claim).Next()
+				continue
+			}
+			return addr.String() + "/" + hostBits, nil
 		}
 	}
 	return "", common.NewError("wireguard: no free address available in", scopes[len(scopes)-1].String())
+}
+
+// lastPrefixAddr is the highest address of p.
+func lastPrefixAddr(p netip.Prefix) netip.Addr {
+	bytes := p.Masked().Addr().AsSlice()
+	for bit := p.Bits(); bit < len(bytes)*8; bit++ {
+		bytes[bit/8] |= 0x80 >> (bit % 8)
+	}
+	addr, _ := netip.AddrFromSlice(bytes)
+	return addr
 }
 
 // normalizeWireguardAllowedIPs validates user-supplied allowedIPs entries and
@@ -208,9 +222,9 @@ func normalizeWireguardAllowedIPs(values []string) ([]string, error) {
 	return out, nil
 }
 
-// wireguardClaimedPrefix is the masked range an allowedIPs entry claims, as xray
-// reads it. A /0 default route claims no tunnel address, as legacy peers carry it.
-func wireguardClaimedPrefix(s string) (netip.Prefix, bool) {
+// parseWireguardAllowedIP reads an allowedIPs entry unmasked, a bare address as
+// a single host.
+func parseWireguardAllowedIP(s string) (netip.Prefix, bool) {
 	s = strings.TrimSpace(s)
 	p, err := netip.ParsePrefix(s)
 	if err != nil {
@@ -220,14 +234,35 @@ func wireguardClaimedPrefix(s string) (netip.Prefix, bool) {
 		}
 		p = netip.PrefixFrom(a, a.BitLen())
 	}
-	if p.Bits() == 0 {
+	return p, true
+}
+
+// isWireguardDefaultRoute reports whether an allowedIPs entry carries a /0 mask.
+func isWireguardDefaultRoute(s string) bool {
+	p, ok := parseWireguardAllowedIP(s)
+	return ok && p.Bits() == 0
+}
+
+// wireguardClaimedPrefix is the range a stored allowedIPs entry keeps other clients
+// out of. Only a 0.0.0.0/0 or ::/0 default route claims nothing (legacy peers carry it).
+func wireguardClaimedPrefix(s string) (netip.Prefix, bool) {
+	p, ok := parseWireguardAllowedIP(s)
+	if !ok {
 		return netip.Prefix{}, false
+	}
+	if p.Bits() == 0 {
+		if p.Addr().IsUnspecified() {
+			return netip.Prefix{}, false
+		}
+		// The host bits are stored with it and read back as the peer's tunnel
+		// address (amneziawg.FirstIPv4 / FirstIPv6), so they are what it claims.
+		return netip.PrefixFrom(p.Addr(), p.Addr().BitLen()), true
 	}
 	return p.Masked(), true
 }
 
-// wireguardAllowedIPsOverlap returns the first entry whose range overlaps a used
-// one, and that used entry; xray routes and attributes by containment, not equality.
+// wireguardAllowedIPsOverlap returns the first entry whose whole range (a /0 holds its entire
+// family) overlaps a used one, and that entry; xray routes by containment, not equality.
 func wireguardAllowedIPsOverlap(entries, used []string) (entry, taken string) {
 	usedPrefixes := make([]netip.Prefix, len(used))
 	usedOK := make([]bool, len(used))
@@ -235,10 +270,11 @@ func wireguardAllowedIPsOverlap(entries, used []string) (entry, taken string) {
 		usedPrefixes[i], usedOK[i] = wireguardClaimedPrefix(u)
 	}
 	for _, e := range entries {
-		ep, ok := wireguardClaimedPrefix(e)
+		ep, ok := parseWireguardAllowedIP(e)
 		if !ok {
 			continue
 		}
+		ep = ep.Masked()
 		for i, up := range usedPrefixes {
 			if usedOK[i] && ep.Overlaps(up) {
 				return e, used[i]
@@ -246,6 +282,29 @@ func wireguardAllowedIPsOverlap(entries, used []string) (entry, taken string) {
 		}
 	}
 	return "", ""
+}
+
+// withoutKeptDefaultRoutes drops the /0 entries stored already holds: an edit that
+// echoes a legacy peer's default route claims nothing new and must stay possible.
+func withoutKeptDefaultRoutes(entries, stored []string) []string {
+	return slices.DeleteFunc(slices.Clone(entries), func(e string) bool {
+		return isWireguardDefaultRoute(e) && slices.Contains(stored, e)
+	})
+}
+
+// LUCX-HOOK: refuseWideWireguardAttach rejects a default-route allowedIPs entry
+// that overlaps an address a peer of the TARGET inbound already holds (upstream
+// 3.12): a /0 with host bits reads back as that host's tunnel address. The
+// fork's per-tunnel reallocation then applies to finite entries only.
+func refuseWideWireguardAttach(entries []string, existing []model.Client) error {
+	used := make([]string, 0, len(existing))
+	for _, c := range existing {
+		used = append(used, model.WireguardAllowedIPs(c)...)
+	}
+	if entry, taken := wireguardAllowedIPsOverlap(entries, used); entry != "" {
+		return common.NewError("wireguard: allowedIPs entry", entry, "overlaps", taken, "used by another client")
+	}
+	return nil
 }
 
 // defaultWireguardClients fills in blank WireGuard credentials for newly added
@@ -283,7 +342,7 @@ func defaultWireguardClients(settingsJSON string, existing, clients []model.Clie
 	}
 	// END LUCX-HOOK
 	for i := range existing {
-		used = append(used, existing[i].AllowedIPs...)
+		used = append(used, model.WireguardAllowedIPs(existing[i])...)
 	}
 	base := explicitWireguardSubnetBase(settingsJSON)
 	if base == "" {
@@ -332,7 +391,12 @@ func defaultWireguardClients(settingsJSON string, existing, clients []model.Clie
 			}
 			c.AllowedIPs = normalized
 		}
-		used = append(used, c.AllowedIPs...)
+		// LUCX-HOOK: fork keeps a default keepalive on WG clients (25s) when omitted.
+		others := append(append([]model.Client(nil), existing...), clients[:i]...)
+		if err := validateWireguardDevices(settingsJSON, others, c, crossInboundUsed); err != nil {
+			return err
+		}
+		used = append(used, model.WireguardAllowedIPs(*c)...)
 		if keepAliveOf(c.KeepAlive) == "" {
 			c.KeepAlive = keepAliveOfPtr("25")
 		}
@@ -342,6 +406,8 @@ func defaultWireguardClients(settingsJSON string, existing, clients []model.Clie
 				m["privateKey"] = c.PrivateKey
 				m["publicKey"] = c.PublicKey
 				m["allowedIPs"] = c.AllowedIPs
+				m["wireguardDevices"] = c.WireguardDevices
+				m["wgDeviceLimit"] = c.WgDeviceLimit
 				if c.PreSharedKey != "" {
 					m["preSharedKey"] = c.PreSharedKey
 				}

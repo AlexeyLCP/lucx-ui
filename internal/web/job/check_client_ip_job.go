@@ -17,9 +17,12 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
+	"github.com/mhsanaei/3x-ui/v3/internal/mtproto"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
 	"github.com/mhsanaei/3x-ui/v3/internal/xray"
 
+	xnet "github.com/xtls/xray-core/common/net"
+	"github.com/xtls/xray-core/infra/conf"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -37,6 +40,7 @@ type onlineUsersSource interface {
 type CheckClientIpJob struct {
 	bannedSeen  map[string]int64
 	onlineUsers onlineUsersSource
+	mtprotoIPs  func() map[string]map[string]int64
 	allowlist   ipLimitAllowlist
 	lastIpPrune int64
 }
@@ -50,29 +54,24 @@ const ipPruneIntervalSeconds = int64(5 * 60)
 
 // NewCheckClientIpJob creates a new client IP monitoring job instance.
 func NewCheckClientIpJob() *CheckClientIpJob {
-	return &CheckClientIpJob{onlineUsers: &service.XrayService{}}
+	return &CheckClientIpJob{
+		onlineUsers: &service.XrayService{},
+		mtprotoIPs:  mtproto.GetManager().ClientIPs,
+	}
 }
 
 func (j *CheckClientIpJob) Run() {
 	j.pruneStaleIpRows()
 	observed, apiMode := j.collectFromOnlineAPI()
-	// Kernel-mode AmneziaWG peers never reach Xray, so its online users cannot
-	// see them; their connect locations come from the kernel interface instead.
-	kernelIPs := amneziawgkern.GetCollector().ClientIPs()
-	if len(kernelIPs) > 0 {
-		if observed == nil {
-			observed = make(map[string]map[string]int64, len(kernelIPs))
+	// Kernel-mode AmneziaWG peers and MTProto clients never reach Xray, so its online
+	// users cannot see them; the kernel interface and the mtg sidecars report their own.
+	sidecarSeen := false
+	for _, ips := range []map[string]map[string]int64{amneziawgkern.GetCollector().ClientIPs(), j.mtprotoIPs()} {
+		if len(ips) == 0 {
+			continue
 		}
-		for email, ips := range kernelIPs {
-			if _, ok := observed[email]; !ok {
-				observed[email] = make(map[string]int64, len(ips))
-			}
-			for ip, ts := range ips {
-				if prev, seen := observed[email][ip]; !seen || ts > prev {
-					observed[email][ip] = ts
-				}
-			}
-		}
+		sidecarSeen = true
+		observed = mergeObservedIPs(observed, ips)
 	}
 	// LUCX-HOOK: clients with "Never log IPs" are not tracked, so the IP
 	// limit can't apply to them; any row they still have is dropped.
@@ -83,7 +82,7 @@ func (j *CheckClientIpJob) Run() {
 		}
 	}
 	// END LUCX-HOOK
-	if !apiMode && len(kernelIPs) == 0 {
+	if !apiMode && !sidecarSeen {
 		// xray is down or predates the online-stats API. There is no access-log
 		// fallback anymore, so there is nothing to do this run.
 		logger.Debug("[LimitIP] online-stats API unavailable this run; skipping")
@@ -106,6 +105,24 @@ func (j *CheckClientIpJob) Run() {
 		j.allowlist = j.loadAllowlist()
 	}
 	j.processObserved(observed, enforce, true)
+}
+
+// mergeObservedIPs folds src (email -> ip -> last-seen) into dst, newest sighting winning.
+func mergeObservedIPs(dst, src map[string]map[string]int64) map[string]map[string]int64 {
+	if dst == nil {
+		dst = make(map[string]map[string]int64, len(src))
+	}
+	for email, ips := range src {
+		if _, ok := dst[email]; !ok {
+			dst[email] = make(map[string]int64, len(ips))
+		}
+		for ip, ts := range ips {
+			if prev, seen := dst[email][ip]; !seen || ts > prev {
+				dst[email][ip] = ts
+			}
+		}
+	}
+	return dst
 }
 
 // resolveEnforce decides whether limits can actually be enforced this run: a
@@ -154,15 +171,11 @@ func (j *CheckClientIpJob) collectFromOnlineAPI() (map[string]map[string]int64, 
 	return observed, true
 }
 
-// hasLimitIp reports whether any client carries an IP limit. It probes the
-// normalized clients table (limit_ip is synced there by SyncInbound and the
-// legacy seeder), replacing the old `settings LIKE '%limitIp%'` scan that
-// loaded and JSON-parsed every inbound's settings blob on each 10s run.
+// hasLimitIp stops at the first positive limit in the normalized clients table.
 func (j *CheckClientIpJob) hasLimitIp() bool {
-	db := database.GetDB()
-	var probe int64
-	err := db.Model(&model.ClientRecord{}).Where("limit_ip > 0").Limit(1).Count(&probe).Error
-	return err == nil && probe > 0
+	var exists bool
+	err := database.GetDB().Raw("SELECT EXISTS (SELECT 1 FROM clients WHERE limit_ip > 0)").Scan(&exists).Error
+	return err == nil && exists
 }
 
 // loadAllowlist reads the operator's trusted addresses once per scan; a bad
@@ -608,8 +621,8 @@ type pendingBan struct {
 	keptLive   int
 }
 
-// publishBans returns the clients whose lines reached the log. bannedSeen
-// advances only for those, so a failed write leaves the address retryable.
+// publishBans returns the clients whose lines reached the log or were withheld as
+// unproven. bannedSeen advances only for those, so a failed write stays retryable.
 func (j *CheckClientIpJob) publishBans(bans []pendingBan) []pendingBan {
 	published := make([]pendingBan, 0, len(bans))
 	var logIpFile *os.File
@@ -625,6 +638,14 @@ func (j *CheckClientIpJob) publishBans(bans []pendingBan) []pendingBan {
 		actionable := j.selectAdvancedSinceLastBan(b.email, b.candidates)
 		if len(actionable) == 0 {
 			j.recordBannedSeen(b.email, b.candidates, nil)
+			continue
+		}
+		// The caller still disconnects the client; only a firewall ban needs an
+		// address the sender has proven to own.
+		if j.sourceCanBeForged(b.email, b.inbound) {
+			j.recordBannedSeen(b.email, b.candidates, actionable)
+			logger.Warningf("[LIMIT_IP] Client %s: %d old IPs not queued for fail2ban, an inbound of the client accepts datagrams whose source can be forged", b.email, len(actionable))
+			published = append(published, b)
 			continue
 		}
 		if logIpFile == nil {
@@ -644,6 +665,57 @@ func (j *CheckClientIpJob) publishBans(bans []pendingBan) []pendingBan {
 		published = append(published, b)
 	}
 	return published
+}
+
+// sourceCanBeForged checks every enabled inbound the client is attached to: the
+// online list is per email, and node syncs merge node observations into the row.
+func (j *CheckClientIpJob) sourceCanBeForged(email string, resolved *model.Inbound) bool {
+	var inbounds []*model.Inbound
+	err := database.GetDB().Model(&model.Inbound{}).
+		Joins("JOIN client_inbounds ON client_inbounds.inbound_id = inbounds.id").
+		Joins("JOIN clients ON clients.id = client_inbounds.client_id").
+		Where("clients.email = ? AND inbounds.enable = ?", email, true).
+		Find(&inbounds).Error
+	if err != nil {
+		j.checkError(err)
+		return true
+	}
+	// A client not yet in the relation was resolved by getInboundByEmail's fallback.
+	if len(inbounds) == 0 && resolved != nil {
+		inbounds = append(inbounds, resolved)
+	}
+	for _, inbound := range inbounds {
+		if acceptsUnverifiedSources(inbound) {
+			return true
+		}
+	}
+	return false
+}
+
+// acceptsUnverifiedSources: Shadowsocks authenticates each UDP datagram on its own
+// and mKCP takes the request with the first ones, so the core never answers first.
+func acceptsUnverifiedSources(inbound *model.Inbound) bool {
+	var stream struct {
+		Method  string `json:"method"`
+		Network string `json:"network"`
+	}
+	_ = json.Unmarshal([]byte(inbound.StreamSettings), &stream)
+	// The core reads method as the newer name of network and prefers it.
+	if stream.Method != "" {
+		stream.Network = stream.Method
+	}
+	switch strings.ToLower(stream.Network) {
+	case "kcp", "mkcp":
+		return true
+	}
+	if inbound.Protocol != model.Shadowsocks {
+		return false
+	}
+	var settings struct {
+		Network *conf.NetworkList `json:"network"`
+	}
+	_ = json.Unmarshal([]byte(inbound.Settings), &settings)
+	return xnet.HasNetwork(settings.Network.Build(), xnet.Network_UDP)
 }
 
 // writeBanLines emits one line per address; the wording is load-bearing, since
@@ -768,11 +840,43 @@ func (j *CheckClientIpJob) disconnectClientTemporarily(inbound *model.Inbound, c
 	// only widens the window in which new handshakes fail.
 	time.Sleep(100 * time.Millisecond)
 
+	// clientConfig is the scan's snapshot: a disable or delete committed since then
+	// found no user to remove (or restarted the core) and will not come back for it.
+	if !j.clientStillServed(inbound.Id, clientEmail) {
+		logger.Infof("[LIMIT_IP] Not restoring %s: disabled or removed during its temporary disconnect", clientEmail)
+		return
+	}
+
 	// Re-add user to allow new connections
 	err = xrayAPI.AddUser(protocol, inbound.Tag, clientConfig)
 	if err != nil {
 		logger.Warningf("[LIMIT_IP] Failed to re-add user %s: %v", clientEmail, err)
+		return
 	}
+
+	// Asked again: a commit can land between the check and the re-add. Writers touch
+	// the core only after they commit, so one this check misses removes the user itself.
+	if !j.clientStillServed(inbound.Id, clientEmail) {
+		logger.Infof("[LIMIT_IP] Removing %s again: disabled or removed during its temporary disconnect", clientEmail)
+		if err := xrayAPI.RemoveUser(inbound.Tag, clientEmail); err != nil {
+			logger.Warningf("[LIMIT_IP] Failed to remove user %s again: %v", clientEmail, err)
+		}
+	}
+}
+
+// clientStillServed is GetXrayConfig's rule for handing a client to the core: linked to
+// the enabled inbound, enabled, not depleted per client_traffics. A failed read is "no".
+func (j *CheckClientIpJob) clientStillServed(inboundId int, clientEmail string) bool {
+	var served int64
+	err := database.GetDB().Table("client_inbounds").
+		Joins("JOIN clients ON clients.id = client_inbounds.client_id").
+		Joins("JOIN inbounds ON inbounds.id = client_inbounds.inbound_id").
+		Where("client_inbounds.inbound_id = ? AND inbounds.enable = ?", inboundId, true).
+		Where("clients.email = ? AND clients.enable = ?", clientEmail, true).
+		Where("NOT EXISTS (SELECT 1 FROM client_traffics WHERE client_traffics.email = clients.email AND client_traffics.enable = ?)", false).
+		Count(&served).Error
+	j.checkError(err)
+	return err == nil && served > 0
 }
 
 // resolveXrayAPIPort returns the API inbound port from running config, then template config, then default.

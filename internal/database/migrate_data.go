@@ -51,6 +51,7 @@ func migrationModels() []any {
 		&model.ClientHwid{},
 		&model.ClientExternalLink{},
 		&model.ClientGroup{},
+		&model.HostGroupClientGroup{},
 		&model.InboundFallback{},
 		&model.Host{},
 		&model.HostTombstone{},
@@ -63,6 +64,9 @@ func migrationModels() []any {
 		&model.CsqttMember{},
 		&model.TuicTrafficReceipt{},
 		&model.ClientWarpAccount{},
+		&model.XrayTrafficReceipt{},
+		&model.ClientTrafficWindow{},
+		&model.ClientChangeLog{},
 	}
 }
 

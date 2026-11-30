@@ -1,8 +1,21 @@
-import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import type { ReactNode } from 'react';
 import { theme as antdTheme } from 'antd';
 import type { ThemeConfig } from 'antd';
 
+export type ThemeMode = 'light' | 'dark' | 'system';
+
+const STORAGE_MODE = 'theme-mode';
+// Written alongside `theme-mode` because older panel builds and third-party
+// scripts still read the boolean.
 const STORAGE_DARK = 'dark-mode';
 const STORAGE_ULTRA = 'isUltraDarkThemeEnabled';
 // LUCX-HOOK: color palette switch (default blue / warm sand-graphite)
@@ -10,6 +23,7 @@ const STORAGE_PALETTE = 'lucx-theme-palette';
 
 export type ThemePalette = 'default' | 'warm';
 // END LUCX-HOOK
+const SCHEME_QUERY = '(prefers-color-scheme: dark)';
 
 function readBool(key: string, fallback: boolean): boolean {
   const raw = localStorage.getItem(key);
@@ -17,21 +31,72 @@ function readBool(key: string, fallback: boolean): boolean {
   return raw === 'true';
 }
 
-// LUCX-HOOK: palette persistence; warm (sand/graphite) is the new default.
-// First visit (no palette key yet) also defaults to light so Sand shows,
-// not Graphite. Existing users already have dark-mode saved.
+// LUCX-HOOK: palette persistence; warm (sand/graphite) rides the upstream
+// theme engine. The default dark/light mode itself follows upstream's legacy
+// dark-mode flag (their theme-system test pins that contract).
 function readPalette(): ThemePalette {
   const raw = localStorage.getItem(STORAGE_PALETTE);
   return raw === 'default' ? 'default' : 'warm';
 }
-function readInitialDark(): boolean {
-  const darkRaw = localStorage.getItem(STORAGE_DARK);
-  if (darkRaw !== null) return darkRaw === 'true';
-  if (localStorage.getItem(STORAGE_PALETTE) === null) return false;
-  return true;
-}
 // END LUCX-HOOK
 
+function systemPrefersDark(): boolean {
+  try {
+    return window.matchMedia(SCHEME_QUERY).matches;
+  } catch {
+    return false;
+  }
+}
+
+function subscribeSystemScheme(onChange: () => void): () => void {
+  const mql = window.matchMedia(SCHEME_QUERY);
+  mql.addEventListener('change', onChange);
+  return () => mql.removeEventListener('change', onChange);
+}
+
+/** Reads a stored preference, falling back to the legacy boolean panels wrote. */
+function parseStoredMode(raw: string | null, legacyDark: boolean): ThemeMode {
+  if (raw === 'light' || raw === 'dark' || raw === 'system') return raw;
+  return legacyDark ? 'dark' : 'light';
+}
+
+function readMode(): ThemeMode {
+  try {
+    return parseStoredMode(localStorage.getItem(STORAGE_MODE), readBool(STORAGE_DARK, true));
+  } catch {
+    return 'dark';
+  }
+}
+
+function readUltra(): boolean {
+  try {
+    return readBool(STORAGE_ULTRA, false);
+  } catch {
+    return false;
+  }
+}
+
+function resolveDark(mode: ThemeMode, systemDark: boolean): boolean {
+  return mode === 'system' ? systemDark : mode === 'dark';
+}
+
+/** Ultra dark rides on dark, so leaving system always lands on light. */
+function nextTheme(mode: ThemeMode, isUltra: boolean): { mode: ThemeMode; ultra: boolean } {
+  if (mode === 'light') return { mode: 'dark', ultra: false };
+  if (mode === 'dark') {
+    return isUltra ? { mode: 'system', ultra: false } : { mode: 'dark', ultra: true };
+  }
+  return { mode: 'light', ultra: false };
+}
+
+/** i18n key naming the current mode, used for the toggle's label and tooltip. */
+export function themeModeKey(mode: ThemeMode, isUltra: boolean): string {
+  if (mode === 'system') return 'menu.themeSystem';
+  if (mode === 'light') return 'menu.themeLight';
+  return isUltra ? 'menu.themeUltraDark' : 'menu.themeDark';
+}
+
+// LUCX-HOOK: palette attribute rides the DOM application in every theme apply
 function applyDom(isDark: boolean, isUltra: boolean, palette: ThemePalette) {
   document.body.classList.remove('dark', 'light');
   document.body.classList.add(isDark ? 'dark' : 'light');
@@ -53,12 +118,13 @@ function applyDom(isDark: boolean, isUltra: boolean, palette: ThemePalette) {
 }
 
 // module load so the document is in the right theme before React mounts.
-const initialUltra = readBool(STORAGE_ULTRA, false);
+const initialMode = readMode();
+const initialUltra = readUltra();
 // LUCX-HOOK: palette applied before mount, same as dark/ultra
 const initialPalette = readPalette();
-const initialDark = readInitialDark();
-applyDom(initialDark, initialUltra, initialPalette);
 // END LUCX-HOOK
+const initialDark = resolveDark(initialMode, systemPrefersDark());
+applyDom(initialDark, initialUltra && initialDark, initialPalette);
 
 const DARK_TOKENS = {
   colorBgBase: '#1a1b1f',
@@ -302,10 +368,14 @@ export function pauseAnimationsUntilLeave(elementId: string): void {
 }
 
 interface ThemeContextValue {
+  /** The stored preference: light, dark, or follow the OS. */
+  mode: ThemeMode;
+  /** Resolved appearance — `system` collapsed against the OS scheme. */
   isDark: boolean;
+  /** Ultra dark is a variant of dark and never applies to light. */
   isUltra: boolean;
-  toggleTheme: () => void;
-  toggleUltra: () => void;
+  /** Walks light → dark → ultra dark → system → light. */
+  cycleTheme: () => void;
   // LUCX-HOOK: color palette (default blue / warm sand-graphite)
   palette: ThemePalette;
   togglePalette: () => void;
@@ -316,23 +386,34 @@ interface ThemeContextValue {
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [isDark, setIsDark] = useState<boolean>(initialDark);
-  const [isUltra, setIsUltra] = useState<boolean>(initialUltra);
-  // LUCX-HOOK: palette state
+  // Read at mount so a preference written by another tab or a test is honoured.
+  const [mode, setModeState] = useState<ThemeMode>(readMode);
+  const [ultraRequested, setUltraRequested] = useState<boolean>(readUltra);
+  // LUCX-HOOK: palette state, seeded from the pre-mount value
   const [palette, setPalette] = useState<ThemePalette>(initialPalette);
   // END LUCX-HOOK
+  // Tracks the OS scheme live so `system` mode follows the user flipping their
+  // desktop appearance without a reload.
+  const systemDark = useSyncExternalStore(subscribeSystemScheme, systemPrefersDark, () => false);
+
+  const isDark = resolveDark(mode, systemDark);
+  const isUltra = ultraRequested && isDark;
 
   useLayoutEffect(() => {
     applyDom(isDark, isUltra, palette);
+    localStorage.setItem(STORAGE_MODE, mode);
     localStorage.setItem(STORAGE_DARK, String(isDark));
     localStorage.setItem(STORAGE_ULTRA, String(isUltra));
     // LUCX-HOOK: persist palette
     localStorage.setItem(STORAGE_PALETTE, palette);
     // END LUCX-HOOK
-  }, [isDark, isUltra, palette]);
+  }, [mode, isDark, isUltra, palette]);
 
-  const toggleTheme = useCallback(() => setIsDark((v) => !v), []);
-  const toggleUltra = useCallback(() => setIsUltra((v) => !v), []);
+  const cycleTheme = useCallback(() => {
+    const next = nextTheme(mode, isUltra);
+    setModeState(next.mode);
+    setUltraRequested(next.ultra);
+  }, [mode, isUltra]);
   // LUCX-HOOK: cycle between the two palettes
   const togglePalette = useCallback(
     () => setPalette((p) => (p === 'default' ? 'warm' : 'default')),
@@ -346,8 +427,18 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<ThemeContextValue>(
-    () => ({ isDark, isUltra, toggleTheme, toggleUltra, palette, togglePalette, antdThemeConfig }),
-    [isDark, isUltra, toggleTheme, toggleUltra, palette, togglePalette, antdThemeConfig],
+    () => ({
+      mode,
+      isDark,
+      isUltra,
+      cycleTheme,
+      // LUCX-HOOK: palette exposed alongside the mode cycle
+      palette,
+      togglePalette,
+      // END LUCX-HOOK
+      antdThemeConfig,
+    }),
+    [mode, isDark, isUltra, cycleTheme, palette, togglePalette, antdThemeConfig],
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

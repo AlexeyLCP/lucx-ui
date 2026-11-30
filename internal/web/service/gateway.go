@@ -192,7 +192,7 @@ func (s *InboundService) GatewayApply(gatewayID int, req GatewayApplyRequest) er
 			!bindsOverlap(inboundBindAddr(o), binds) {
 			continue
 		}
-		return common.NewErrorf("gateway: inbound %q still occupies TCP :%d — select it or move it off", inboundLabel(o), o.Port)
+		return common.NewErrorf("gateway: inbound %q still occupies TCP :%d — select it or move it off", gatewayInboundLabel(o), o.Port)
 	}
 	if err := panelOccupiesGateway(gw.Port, binds); err != nil {
 		return err
@@ -598,7 +598,9 @@ func panelHTTPBinds(binds []string) []string {
 	return tunnel.CleanBinds(out)
 }
 
-func inboundLabel(ib *model.Inbound) string {
+// gatewayInboundLabel keeps gateway error text self-contained; upstream's
+// inboundLabel(remark, tag, id) in port_conflict.go handles the panel-wide one.
+func gatewayInboundLabel(ib *model.Inbound) string {
 	if ib == nil {
 		return ""
 	}
@@ -827,7 +829,7 @@ func applyNaiveMoves(byID map[int]*model.Inbound, moves []tunnel.NaiveMove) erro
 		ncfg, _ := tunnel.ConfigFromInbound(ib)
 		if ncfg.UseAcme {
 			if err := tunnel.ValidateCertFiles(cert, key, ncfg.Domain); err != nil {
-				return common.NewErrorf("gateway: %q uses Auto TLS which needs port 443 — set cert/key (panel cert doesn't cover %q)", inboundLabel(ib), ncfg.Domain)
+				return common.NewErrorf("gateway: %q uses Auto TLS which needs port 443 — set cert/key (panel cert doesn't cover %q)", gatewayInboundLabel(ib), ncfg.Domain)
 			}
 			tunnel.SetNaiveCert(ib, cert, key)
 		}
