@@ -2368,10 +2368,10 @@ func (s *InboundService) UpdateInbound(inbound *model.Inbound) (*model.Inbound, 
 			}
 
 			if changed || !encoded {
+				// LUCX-HOOK: upstream re-parses clients here to feed SyncInbound;
+				// the fork's guarded SyncInbound below re-reads the clients from
+				// oldInbound.Settings (share-only #196), so no extra parse here.
 				if inbound.Settings, err = encodeSettings(fields); err != nil {
-					return err
-				}
-				if newClients, err = ParseInboundSettingsClients(inbound.Settings); err != nil {
 					return err
 				}
 			}
