@@ -548,14 +548,43 @@ func TestGenerateClientRandomPrefix(t *testing.T) {
 }
 
 func TestRenderTrustTunnelRules(t *testing.T) {
-	if RenderTrustTunnelRules("") != "" {
+	if RenderTrustTunnelRules("", "") != "" {
 		t.Fatal("empty prefix → empty rules")
 	}
-	got := RenderTrustTunnelRules("aabbccdd/ffffffff")
+	got := RenderTrustTunnelRules("aabbccdd/ffffffff", "")
 	for _, want := range []string{"[[rule]]", `client_random_prefix = "aabbccdd/ffffffff"`, `action = "allow"`} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("rules missing %q:\n%s", want, got)
 		}
+	}
+	got = RenderTrustTunnelRules("", "0011223344556677")
+	for _, want := range []string{"[[rule]]", `client_random_auth_key = "0011223344556677"`, `action = "allow"`} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("auth-key rules missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "client_random_prefix") {
+		t.Fatalf("auth-key rule must not carry a prefix:\n%s", got)
+	}
+	if RenderTrustTunnelRules("", "zz") != "" {
+		t.Fatal("non-hex auth key must render no rule")
+	}
+}
+
+func TestTrustTunnelAuthKeyValidate(t *testing.T) {
+	cfg := DefaultTrustTunnelConfig()
+	cfg.Hostname = "vpn.example.com"
+	cfg.ClientRandomAuthKey = "00112233"
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("auth key alone must validate: %v", err)
+	}
+	cfg.ClientRandomPrefix = "deadbeef/ffffffff"
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("prefix + auth key must fail validation")
+	}
+	cfg.ClientRandomAuthKey = "abc"
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("odd-length auth key must fail validation")
 	}
 }
 

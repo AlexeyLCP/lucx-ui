@@ -36,6 +36,15 @@ type OlcrtcConfig struct {
 	Transport string `json:"transport"`
 	DNS       string `json:"dns"`
 
+	// Ghostlane-fork extras (core v0.15.1, #157): pin ICE to one local IPv4
+	// (net.ice_local_ip), swap the DTLS ClientHello profile (dtls.profile)
+	// and opt into the SOCKS5 UDP ASSOCIATE relay (udp.enabled/max_flows).
+	// Empty/false keeps the stock behavior of the previous cores.
+	ICELocalIP  string `json:"iceLocalIp,omitempty"`
+	DTLSProfile string `json:"dtlsProfile,omitempty"`
+	UDPEnabled  bool   `json:"udpEnabled,omitempty"`
+	UDPMaxFlows int    `json:"udpMaxFlows,omitempty"`
+
 	VP8Fps   int `json:"vp8Fps"`
 	VP8Batch int `json:"vp8Batch"`
 
@@ -185,6 +194,19 @@ func (c OlcrtcConfig) Validate() error {
 	if key := strings.TrimSpace(c.CryptoKey); key != "" && !validCryptoKey(key) {
 		return errors.New("olcrtc: crypto key must be 64 hex chars (openssl rand -hex 32)")
 	}
+	switch c.DTLSProfile {
+	case "", "off", "chrome-linux-138-compat-v1":
+	default:
+		return errors.New("olcrtc: dtls profile must be off | chrome-linux-138-compat-v1")
+	}
+	if ip := strings.TrimSpace(c.ICELocalIP); ip != "" {
+		if parsed := net.ParseIP(ip); parsed == nil || parsed.To4() == nil {
+			return errors.New("olcrtc: ice local ip must be a single IPv4 address")
+		}
+	}
+	if c.UDPMaxFlows < 0 || c.UDPMaxFlows > 65535 {
+		return errors.New("olcrtc: udp max flows must be 0..65535 (0 = engine default 1024)")
+	}
 	return nil
 }
 
@@ -249,6 +271,20 @@ func (c OlcrtcConfig) RenderYAML(dataDir string) string {
 	b.WriteString("  transport: " + yamlString(c.Transport) + "\n")
 	if dns := strings.TrimSpace(c.DNS); dns != "" {
 		b.WriteString("  dns: " + yamlString(dns) + "\n")
+	}
+	if ip := strings.TrimSpace(c.ICELocalIP); ip != "" {
+		b.WriteString("  ice_local_ip: " + yamlString(ip) + "\n")
+	}
+	if prof := c.DTLSProfile; prof != "" && prof != "off" {
+		b.WriteString("dtls:\n")
+		b.WriteString("  profile: " + yamlString(prof) + "\n")
+	}
+	if c.UDPEnabled {
+		b.WriteString("udp:\n")
+		b.WriteString("  enabled: true\n")
+		if c.UDPMaxFlows > 0 {
+			b.WriteString("  max_flows: " + strconv.Itoa(c.UDPMaxFlows) + "\n")
+		}
 	}
 	switch c.Transport {
 	case "vp8channel":

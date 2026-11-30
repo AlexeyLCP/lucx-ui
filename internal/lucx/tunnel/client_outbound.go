@@ -7,8 +7,10 @@
 package tunnel
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/url"
 	"os"
@@ -35,6 +37,7 @@ type SidecarSettings struct {
 	SNI               string             `json:"sni,omitempty"`
 	ALPN              string             `json:"alpn,omitempty"`
 	Prefix            string             `json:"clientRandomPrefix,omitempty"`
+	AuthKey           string             `json:"clientRandomAuthKey,omitempty"`
 	MTU               int                `json:"mtu,omitempty"`
 	Multiplexing      string             `json:"multiplexing,omitempty"`
 	HandshakeMode     string             `json:"handshakeMode,omitempty"`
@@ -223,9 +226,97 @@ func parseMieruLink(raw string) (SidecarSettings, error) {
 	return s, nil
 }
 
+// ttReadVarint reads one RFC 9000 §16 variable-length integer (deep-link tags
+// and TLV lengths), returning the value and the bytes consumed.
+func ttReadVarint(b []byte, pos int) (uint64, int, error) {
+	if pos >= len(b) {
+		return 0, 0, io.ErrUnexpectedEOF
+	}
+	first := b[pos]
+	size := 1 << (first >> 6)
+	if pos+size > len(b) {
+		return 0, 0, io.ErrUnexpectedEOF
+	}
+	v := uint64(first & 0x3f)
+	for i := 1; i < size; i++ {
+		v = v<<8 | uint64(b[pos+i])
+	}
+	return v, size, nil
+}
+
+// decodeTrustTunnelTLV parses the official tt://? deep link (upstream
+// DEEP_LINK.md, spec version 2): base64url-encoded TLV entries with RFC 9000
+// varint tags/lengths. Unknown tags MUST be ignored per the spec, so future
+// link versions import without a panel update.
+func decodeTrustTunnelTLV(raw string) (SidecarSettings, error) {
+	payload, err := base64.RawURLEncoding.DecodeString(strings.TrimSpace(strings.TrimPrefix(raw, "tt://?")))
+	if err != nil {
+		return SidecarSettings{}, fmt.Errorf("sidecar: trusttunnel deep-link payload: %w", err)
+	}
+	s := SidecarSettings{Link: raw}
+	pos := 0
+	for pos < len(payload) {
+		tag, n, err := ttReadVarint(payload, pos)
+		if err != nil {
+			return SidecarSettings{}, fmt.Errorf("sidecar: trusttunnel deep-link tag: %w", err)
+		}
+		length, n2, err := ttReadVarint(payload, pos+n)
+		if err != nil {
+			return SidecarSettings{}, fmt.Errorf("sidecar: trusttunnel deep-link length: %w", err)
+		}
+		pos += n + n2
+		if length > uint64(len(payload)-pos) {
+			return SidecarSettings{}, fmt.Errorf("sidecar: trusttunnel deep-link truncated tag 0x%02x", tag)
+		}
+		val := payload[pos : pos+int(length)]
+		pos += int(length)
+		switch tag {
+		case 0x01: // hostname (SNI)
+			s.SNI = strings.TrimSpace(string(val))
+		case 0x02: // addresses, one "address:port" per entry; first wins
+			if s.Host == "" {
+				addr := strings.TrimSpace(string(val))
+				if h, p, err := net.SplitHostPort(addr); err == nil {
+					port, _ := strconv.Atoi(p)
+					if port <= 0 {
+						port = 443
+					}
+					s.Host, s.Port = h, port
+				} else {
+					s.Host = addr
+				}
+			}
+		case 0x05: // username
+			s.User = strings.TrimSpace(string(val))
+		case 0x06: // password
+			s.Pass = string(val)
+		case 0x09: // upstream_protocol: 0x01 http2, 0x02 http3
+			if len(val) == 1 && val[0] == 0x02 {
+				s.ALPN = "h3"
+			} else {
+				s.ALPN = "h2"
+			}
+		case 0x0B: // client_random_prefix "prefix[/mask]"
+			s.Prefix = strings.TrimSpace(string(val))
+		case 0x0F: // client_random_auth_key (hex)
+			s.AuthKey = strings.TrimSpace(string(val))
+		}
+	}
+	if s.Host == "" {
+		return SidecarSettings{}, fmt.Errorf("sidecar: trusttunnel deep-link missing address")
+	}
+	if s.User == "" {
+		return SidecarSettings{}, fmt.Errorf("sidecar: trusttunnel deep-link missing user")
+	}
+	if sni := strings.TrimSpace(s.SNI); sni == "" {
+		s.SNI = s.Host
+	}
+	return s, nil
+}
+
 func parseTrustTunnelLink(raw string) (SidecarSettings, error) {
 	if strings.HasPrefix(raw, "tt://?") {
-		return SidecarSettings{}, fmt.Errorf("sidecar: official tt://? TLV deep-link is not imported — paste a Throne tt://user:pass@host:port URI")
+		return decodeTrustTunnelTLV(raw)
 	}
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -255,15 +346,17 @@ func parseTrustTunnelLink(raw string) (SidecarSettings, error) {
 	}
 	alpn := q.Get("alpn")
 	prefix := q.Get("client_random_prefix")
+	authKey := q.Get("client_random_auth_key")
 	return SidecarSettings{
-		Link:   raw,
-		Host:   host,
-		Port:   port,
-		User:   user,
-		Pass:   pass,
-		SNI:    sni,
-		ALPN:   alpn,
-		Prefix: prefix,
+		Link:    raw,
+		Host:    host,
+		Port:    port,
+		User:    user,
+		Pass:    pass,
+		SNI:     sni,
+		ALPN:    alpn,
+		Prefix:  prefix,
+		AuthKey: authKey,
 	}, nil
 }
 
@@ -381,6 +474,9 @@ func renderTrustTunnelClientTOML(s SidecarSettings) (string, error) {
 	fmt.Fprintf(&b, "password = %q\n", s.Pass)
 	if p := strings.TrimSpace(s.Prefix); p != "" {
 		fmt.Fprintf(&b, "client_random = %q\n", p)
+	}
+	if k := strings.TrimSpace(s.AuthKey); k != "" {
+		fmt.Fprintf(&b, "client_random_auth_key = %q\n", k)
 	}
 	b.WriteString("skip_verification = false\n")
 	fmt.Fprintf(&b, "upstream_protocol = %q\n\n", proto)

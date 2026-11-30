@@ -22,6 +22,9 @@ export const TrustTunnelInboundSettingsSchema = z.object({
   metricsPort: z.number().int().min(0).max(65535).optional(),
   listenPreset: z.enum(['stock', 'fast']).default('fast'),
   clientRandomPrefix: z.string().default(''),
+  // TrustTunnel 1.3 key-derived client_random auth; alternative to
+  // clientRandomPrefix (the endpoint refuses both, the auth key wins).
+  clientRandomAuthKey: z.string().default(''),
   // lucx.342: site reverse-proxy target and the auth-failure answer must
   // survive the zod round-trip — absent here they are silently stripped on
   // both editor load and submit (tester report /// fragile, 17.11.2026).

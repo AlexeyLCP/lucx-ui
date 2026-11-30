@@ -83,6 +83,14 @@ type TrustTunnelConfig struct {
 	// the client tt:// deep link (TLV 0x0B). Empty → generated on Merge when
 	// the inbound is first saved (normalize path).
 	ClientRandomPrefix string `json:"clientRandomPrefix"`
+
+	// ClientRandomAuthKey is the TrustTunnel 1.3 key-derived client_random
+	// auth (even-length hex; the endpoint validates the full 32-byte random
+	// against the SNI via HKDF+AES). Alternative to ClientRandomPrefix —
+	// rules.toml TLV 0x0F / client TOML client_random_auth_key (core
+	// v1.3.1). The endpoint's rule engine prioritizes the auth key, so the
+	// panel refuses setting both.
+	ClientRandomAuthKey string `json:"clientRandomAuthKey"`
 }
 
 const (
@@ -200,9 +208,21 @@ func isHexBytes(s string) bool {
 	return true
 }
 
-// RenderRulesToml builds rules.toml. A non-empty client_random_prefix becomes
-// an allow rule (first match wins; default is allow-all when no rules match).
-func RenderTrustTunnelRules(clientRandomPrefix string) string {
+// RenderRulesToml builds rules.toml. A non-empty client_random_prefix or
+// client_random_auth_key becomes an allow rule (first match wins; default is
+// allow-all when no rules match). The auth key takes priority upstream, and
+// Validate refuses setting both.
+func RenderTrustTunnelRules(clientRandomPrefix, clientRandomAuthKey string) string {
+	if k := strings.TrimSpace(clientRandomAuthKey); k != "" {
+		if !isHexBytes(k) || len(k)%2 != 0 {
+			return ""
+		}
+		var b strings.Builder
+		b.WriteString("[[rule]]\n")
+		b.WriteString("client_random_auth_key = " + tomlString(k) + "\n")
+		b.WriteString("action = \"allow\"\n")
+		return b.String()
+	}
 	p := strings.TrimSpace(clientRandomPrefix)
 	if p == "" || !ValidClientRandomPrefix(p) {
 		return ""
@@ -247,6 +267,14 @@ func (c TrustTunnelConfig) Validate() error {
 	}
 	if p := strings.TrimSpace(c.ClientRandomPrefix); p != "" && !ValidClientRandomPrefix(p) {
 		return fmt.Errorf("trusttunnel: client random prefix must be hex or hex/mask")
+	}
+	if k := strings.TrimSpace(c.ClientRandomAuthKey); k != "" {
+		if len(k)%2 != 0 || !isHexBytes(k) {
+			return fmt.Errorf("trusttunnel: client random auth key must be even-length hex")
+		}
+		if strings.TrimSpace(c.ClientRandomPrefix) != "" {
+			return fmt.Errorf("trusttunnel: set either client random prefix or auth key, not both")
+		}
 	}
 	return nil
 }
@@ -532,6 +560,9 @@ func (c TrustTunnelConfig) ClientDeepLink(address string, pair AuthPair, remark 
 	if p := strings.TrimSpace(c.ClientRandomPrefix); ValidClientRandomPrefix(p) {
 		payload = append(payload, ttTLV(0x0B, []byte(p))...)
 	}
+	if k := strings.TrimSpace(c.ClientRandomAuthKey); k != "" {
+		payload = append(payload, ttTLV(0x0F, []byte(k))...)
+	}
 	// Always write upstream_protocol. Omitting it is spec-default HTTP/2, but
 	// NekoBox treats a missing tag on tt://? as QUIC.
 	payload = append(payload, ttTLV(0x09, tlsVarint(uint64(c.shareProto())))...)
@@ -580,6 +611,9 @@ func (c TrustTunnelConfig) ClientURI(address string, pair AuthPair, remark strin
 	q = append(q, "alpn="+alpn)
 	if p := strings.TrimSpace(c.ClientRandomPrefix); ValidClientRandomPrefix(p) {
 		q = append(q, "client_random_prefix="+p)
+	}
+	if k := strings.TrimSpace(c.ClientRandomAuthKey); k != "" {
+		q = append(q, "client_random_auth_key="+k)
 	}
 	u := url.URL{
 		Scheme:   "tt",

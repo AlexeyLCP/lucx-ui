@@ -71,6 +71,10 @@ export const OlcrtcConfigSchema = z.object({
     .enum(['datachannel', 'vp8channel', 'seichannel', 'videochannel'])
     .default('datachannel'),
   dns: z.string().default('8.8.8.8:53'),
+  iceLocalIp: z.string().default(''),
+  dtlsProfile: z.enum(['', 'off', 'chrome-linux-138-compat-v1']).default(''),
+  udpEnabled: z.boolean().default(false),
+  udpMaxFlows: z.number().int().min(0).max(65535).default(0),
   vp8Fps: z.number().int().min(1).max(120).default(60),
   vp8Batch: z.number().int().min(1).max(64).default(64),
   seiFps: z.number().int().min(1).max(120).default(30),

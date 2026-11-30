@@ -7,6 +7,7 @@
 package tunnel
 
 import (
+	"encoding/base64"
 	"strings"
 	"testing"
 )
@@ -61,10 +62,71 @@ func TestParseTrustTunnelLink(t *testing.T) {
 	}
 }
 
-func TestParseTrustTunnelTLVRejected(t *testing.T) {
-	_, _, err := ParseSidecarLink("tt://?AAAA")
-	if err == nil {
-		t.Fatal("TLV deep-link must be rejected")
+// The official tt://? TLV deep link (DEEP_LINK.md v2) must import, including
+// the 0x0F client_random_auth_key tag; unknown tags are ignored per spec.
+func TestParseTrustTunnelTLVLink(t *testing.T) {
+	var payload []byte
+	tlv := func(tag byte, val string) {
+		payload = append(payload, tag)
+		payload = append(payload, byte(len(val))) // tags/lengths fit one varint byte
+		payload = append(payload, val...)
+	}
+	tlv(0x00, "\x01")                            // version 1
+	tlv(0x01, "vpn.example.com")                 // hostname (SNI)
+	tlv(0x02, "198.51.100.7:8443")               // address:port
+	tlv(0x05, "alice")                           // username
+	tlv(0x06, "s3cret")                          // password
+	tlv(0x0B, "deadbeef/ffffffff")               // prefix
+	tlv(0x0F, "0011223344556677")                // client_random_auth_key
+	payload = append(payload, 0x20, 2, 'x', 'y') // unknown tag: ignore
+	payload = append(payload, 0x10, 1, 0x03)     // tls_profile byte: ignore
+	link := "tt://?" + base64.RawURLEncoding.EncodeToString(payload)
+
+	protocol, s, err := ParseSidecarLink(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if protocol != SidecarProtocolTrustTunnel {
+		t.Fatalf("protocol = %q", protocol)
+	}
+	if s.Host != "198.51.100.7" || s.Port != 8443 {
+		t.Fatalf("address = %s:%d", s.Host, s.Port)
+	}
+	if s.SNI != "vpn.example.com" || s.User != "alice" || s.Pass != "s3cret" {
+		t.Fatalf("identity fields = %+v", s)
+	}
+	if s.Prefix != "deadbeef/ffffffff" {
+		t.Fatalf("prefix = %q", s.Prefix)
+	}
+	if s.AuthKey != "0011223344556677" {
+		t.Fatalf("auth key = %q", s.AuthKey)
+	}
+
+	// The decoded settings render the 1.3 client TOML auth key line.
+	// SocksPort is assigned by the panel row, not the link.
+	s.SocksPort = 39001
+	toml, err := RenderSidecarConfig(SidecarProtocolTrustTunnel, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(toml, `client_random_auth_key = "0011223344556677"`) {
+		t.Fatalf("client TOML missing auth key:\n%s", toml)
+	}
+
+	// Garbage payload still errors cleanly.
+	if _, _, err := ParseSidecarLink("tt://?AAAA"); err == nil {
+		t.Fatal("malformed TLV payload must be rejected")
+	}
+}
+
+func TestParseTrustTunnelThroneAuthKey(t *testing.T) {
+	_, s, err := ParseSidecarLink("tt://alice:s3cret@198.51.100.7:443" +
+		"?security=tls&sni=vpn.example.com&alpn=h2&client_random_auth_key=00112233")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.AuthKey != "00112233" {
+		t.Fatalf("auth key = %q", s.AuthKey)
 	}
 }
 

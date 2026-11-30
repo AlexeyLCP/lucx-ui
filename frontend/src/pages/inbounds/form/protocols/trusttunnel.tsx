@@ -211,6 +211,19 @@ export default function TrustTunnelFields() {
               </Space.Compact>
             ),
           },
+          {
+            key: 'authkey',
+            label: t('pages.inbounds.form.trustTunnelAuthKey'),
+            children: (
+              <FormField
+                name={['settings', 'clientRandomAuthKey']}
+                label={t('pages.inbounds.form.trustTunnelAuthKeyField')}
+                tooltip={t('pages.inbounds.form.trustTunnelAuthKeyHint')}
+              >
+                <Input placeholder="openssl rand -hex 32" />
+              </FormField>
+            ),
+          },
         ]}
       />
     </>

@@ -139,6 +139,52 @@ func TestOlcrtcRenderYAML(t *testing.T) {
 	}
 }
 
+// The ghostlane-fork extras must render the exact schema of core v0.15.1 and
+// default to the stock handshake/gathering/relay-off behavior.
+func TestOlcrtcGhostlaneExtras(t *testing.T) {
+	cfg := DefaultOlcrtcConfig()
+	cfg.RoomID = "https://meet.example.org/r"
+	got := cfg.RenderYAML("")
+	for _, banned := range []string{"ice_local_ip", "dtls:", "udp:"} {
+		if strings.Contains(got, banned) {
+			t.Errorf("default config must not render %s:\n%s", banned, got)
+		}
+	}
+
+	cfg.ICELocalIP = "10.20.30.40"
+	cfg.DTLSProfile = "chrome-linux-138-compat-v1"
+	cfg.UDPEnabled = true
+	cfg.UDPMaxFlows = 512
+	got = cfg.RenderYAML("")
+	for _, want := range []string{
+		`ice_local_ip: "10.20.30.40"`,
+		`profile: "chrome-linux-138-compat-v1"`,
+		"udp:",
+		"enabled: true",
+		"max_flows: 512",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("extras YAML missing %q:\n%s", want, got)
+		}
+	}
+
+	if err := (OlcrtcConfig{Provider: "jitsi", Transport: "datachannel", DNS: "8.8.8.8:53", DTLSProfile: "bogus"}).Validate(); err == nil {
+		t.Error("bogus dtls profile must fail validation")
+	}
+	if err := (OlcrtcConfig{Provider: "jitsi", Transport: "datachannel", DNS: "8.8.8.8:53", ICELocalIP: "not-an-ip"}).Validate(); err == nil {
+		t.Error("non-IPv4 ice local ip must fail validation")
+	}
+	if err := (OlcrtcConfig{Provider: "jitsi", Transport: "datachannel", DNS: "8.8.8.8:53", UDPMaxFlows: -1}).Validate(); err == nil {
+		t.Error("negative udp max flows must fail validation")
+	}
+	off := DefaultOlcrtcConfig()
+	off.RoomID = "https://meet.example.org/r"
+	off.DTLSProfile = "off"
+	if err := off.Validate(); err != nil {
+		t.Errorf("dtls off must validate: %v", err)
+	}
+}
+
 func TestOlcrtcTransportMatrix(t *testing.T) {
 	ok := func(provider, transport string) {
 		t.Helper()

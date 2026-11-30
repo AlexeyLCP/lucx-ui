@@ -19,6 +19,7 @@ export const SidecarOutboundSettingsSchema = z
     sni: z.string().optional().default(''),
     alpn: z.string().optional().default(''),
     clientRandomPrefix: z.string().optional().default(''),
+    clientRandomAuthKey: z.string().optional().default(''),
     mtu: z.number().int().optional().default(0),
     multiplexing: z.string().optional().default(''),
     handshakeMode: z.string().optional().default(''),
