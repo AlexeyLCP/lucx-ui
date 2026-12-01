@@ -1,5 +1,25 @@
 # LucX-UI — Прогресс
 
+## lucx.387 - fix: amneziawg/awg схемы в whitelist внешних подписок (Андрей 01.12: v3.12 дропал AWG-конфы из внешних подписок)
+
+Репорт после v3.12-мержа (.385/.386): «пропали внешние подписки awg», UA
+INCY и другие реальные UA ничего не возвращали, откат мастера на .384
+возвращал, слейвы .386 не влияли. Корень: v3.12 заменил декод тела внешней
+подписки («любая строка с ://») белым списком `serverShareLinkSchemes`
+(534afe13, «untrusted input») — и из списка выпали `amneziawg://`
+(формат IN CY-экспорта панели, docs.incy.cc/subscription-format) и
+`awg://`; whitelist фильтрует ДО link.ParseLink (там vpn://-кейс есть), так
+что amneziawg://-строки дропались целиком для всех UA. Фикс: обе схемы
+добавлены в whitelist (`external_subscription.go`), deeplink/URL-фильтр
+апстрима сохранён; пин `TestDecodeSubscriptionBody_CarriesAwgSchemes`
+(amneziawg/awg/vpn/vless проходят, mailto/https дропаются).
+Hook-аудит после v3.12-мержа: LUCX-HOOK-каунты по всем файлам совпали с
+v3.11.0-lucx.384 (сравнение файл|каунт), pile-2 выборочно: install-awg-module
+после fail2ban, NeverLogIPs/jsonlenient, enforceHwid device IP
+(subscriptionClientIP), amneziaWGConfigText S3/S4, lucx-протоколы в
+getInboundsBySubId — на месте. Отдельный API-баг добавления anytls-инбаунда
+с клиентами (secure-client-ID default-ветка) — отложен.
+
 ## lucx.386 - olcRTC DTLS/UDP extras, TrustTunnel TLV import + core bumps
 
 Tester feedback batch (28-30.11). Three commits on top of the v3.12.0 sync.
