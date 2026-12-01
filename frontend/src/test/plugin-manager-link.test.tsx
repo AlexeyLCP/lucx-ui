@@ -47,9 +47,12 @@ describe('plugin install by link', () => {
     await user.click(await screen.findByRole('button', { name: 'Check' }));
     await waitFor(() => expect(screen.getByText('hello')).toBeTruthy());
     expect(postMock.mock.calls[0][0]).toContain('/install/url/preview');
+    expect(postMock.mock.calls[0][1]).toEqual({ url: 'github.com/owner/repo' });
+    expect(postMock.mock.calls[0][2]).toEqual({ headers: { 'Content-Type': 'application/json' } });
     await user.click(await screen.findByRole('button', { name: 'Install' }));
     await waitFor(() => expect(postMock).toHaveBeenCalledTimes(2));
     expect(postMock.mock.calls[1][0]).toContain('/install/url');
     expect(postMock.mock.calls[1][1]).toEqual({ url: 'github.com/owner/repo' });
+    expect(postMock.mock.calls[1][2]).toEqual({ headers: { 'Content-Type': 'application/json' } });
   });
 });

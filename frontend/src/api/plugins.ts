@@ -1,5 +1,7 @@
 import { HttpUtil, type Msg } from '@/utils';
 
+const JSON_HEADERS = { headers: { 'Content-Type': 'application/json' } };
+
 export type PluginManifest = {
   id: string;
   name: string;
@@ -43,9 +45,9 @@ export const pluginsApi = {
     return HttpUtil.post('/panel/api/plugins/install', fd);
   },
   previewFromLink: (url: string): Promise<Msg<PluginManifest>> =>
-    HttpUtil.post('/panel/api/plugins/install/url/preview', { url }),
+    HttpUtil.post('/panel/api/plugins/install/url/preview', { url }, JSON_HEADERS),
   installFromLink: (url: string): Promise<Msg<PluginManifest>> =>
-    HttpUtil.post('/panel/api/plugins/install/url', { url }),
+    HttpUtil.post('/panel/api/plugins/install/url', { url }, JSON_HEADERS),
   start: (id: string) => HttpUtil.post(`/panel/api/plugins/${encodeURIComponent(id)}/start`, {}),
   stop: (id: string) => HttpUtil.post(`/panel/api/plugins/${encodeURIComponent(id)}/stop`, {}),
   restart: (id: string) =>
