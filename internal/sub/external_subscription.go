@@ -250,6 +250,11 @@ func (e *subError) Error() string { return e.msg }
 // parser reads, what the panel itself writes, and common third-party server schemes.
 var serverShareLinkSchemes = []string{
 	"vmess", "vless", "trojan", "ss", "ssr", "hysteria", "hysteria2", "hy2", "tuic", "wireguard", "wg",
+	// LUCX-HOOK: the panel's own AWG exports — the INCY body is an
+	// amneziawg:// line (docs.incy.cc/subscription-format) and plain awg:// is
+	// the legacy scheme; the v3.12 whitelist dropped both, so external
+	// subscriptions stopped carrying awg configs (tester report 01.12.2026).
+	"amneziawg", "awg",
 	"vpn", "socks", "socks5", "anytls", "juicity", "naive+https", "tg",
 }
 
