@@ -1,5 +1,22 @@
 # LucX-UI — Прогресс
 
+## lucx.389 (аудит) - пост-мерж-сверка LucX-правок против апстрима v3.12
+
+Вопрос Алексея («какие коммиты потеряли при догонке»). Метод: (1) HOOK-каунты
+`git grep -c LUCX-HOOK` пофайлово совпали с v3.11.0-lucx.384 (85 файлов);
+(2) pile-2 выборочно по каталогу 08-hooks — install-awg-module после fail2ban,
+LUCX_BIND_IP/ACME в x-ui.sh, NeverLogIPs/jsonlenient, enforceHwid device IP,
+amneziaWGConfigText S3/S4, lucx-протоколы в getInboundsBySubId, AWG-линки в
+GetLink, favicon lucx.svg + manifest, TrustTunnel-патч, pack-sidecars,
+host-tune, keenetic-обёртка, salutejazz-маски, gatewayHidesSub — всё в HEAD;
+(3) дельта-сравнение каждого файла против свежего origin/main на .384 и на
+HEAD: «нулевые» диффы у LucX-only файлов (amneziawgnet, i18n-dead-keys тест)
+оказались поглощением апстримом — v3.12 сам включил wireguard/multiple-devices
+стек, amneziawgnet и часть наших тестов, так что это не потеря. Единственный
+удалённый файл (outbound_commit_postgres_test.go) — апстрим сам заменил
+(xray_traffic_commit_postgres_test.go на месте). Итог: содержательных потерь
+нет; регресс был только в external-subscriptions, починен в lucx.387/.388.
+
 ## lucx.388 - fix: opaque sidecar/tunnel схемы в парсере и форме внешних ссылок (Соколов/Tuna 02.12: dnst:// отвергался, mieru не рендерился)
 
 Второй слой регресса v3.12 на внешних подписках, после lucx.387: v3.12
