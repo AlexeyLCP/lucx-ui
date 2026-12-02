@@ -1,5 +1,20 @@
 # LucX-UI — Прогресс
 
+## lucx.388 - fix: opaque sidecar/tunnel схемы в парсере и форме внешних ссылок (Соколов/Tuna 02.12: dnst:// отвергался, mieru не рендерился)
+
+Второй слой регресса v3.12 на внешних подписках, после lucx.387: v3.12
+завёл строгую валидацию и парсинг внешних ссылок — фронт-валидатор формы
+клиента (`ExternalShareLinkValueSchema` → `parseOutboundLink`) и Go
+`link.ParseLink` (`internal/util/link/outbound.go`) не знали схем
+собственных sidecar/tunnel-протоколов: `mierus://`/`mireu://`, `dnst://`
+(экспорт mieru v3.40), `tt://` (TrustTunnel), `anytls://`, `naive://`.
+Форма отвечала «Введите поддерживаемую ссылку подключения» (скрин Tuna),
+парсер дропал их из сохранённых ссылок при рендере (Соколов: «mieru из
+внешних подписок не читаются»). Фикс: opaqueShareLink-кейсы в
+ParseLink + схемы в `serverShareLinkSchemes` + opaque-список во
+фронт-парсере (согласован с Go). Пины: декод-тест расширен dnst/mierus/tt,
+фронт-тест dispatcher'а — opaque принимаются, socks5 по-прежнему null.
+
 ## lucx.387 - fix: amneziawg/awg схемы в whitelist внешних подписок (Андрей 01.12: v3.12 дропал AWG-конфы из внешних подписок)
 
 Репорт после v3.12-мержа (.385/.386): «пропали внешние подписки awg», UA
