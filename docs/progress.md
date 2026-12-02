@@ -1,5 +1,39 @@
 # LucX-UI — Прогресс
 
+## lucx.390 - fix: оптимизация AWG-установщика — без firmware в мета-пути, без git/qrencode/bc/unzip/gnupg (отчёт Mr. Zaic, Ubuntu 24.04)
+
+Чистая Ubuntu 24.04 с предустановленным `linux-headers-generic`: установка AWG
+качала 792 MB (34 пакета) — `linux-image-generic` с жёстким Depends на
+`linux-firmware` (~700 MB), `linux-modules-extra`, микрокоды. Блок мета-апгрейда
+ядра (`bin/install-awg-module.sh`) выполнялся безусловно при
+`AWG_NEED_MODULE=1`, ДО проверки headers, а для DKMS нужны только headers.
+
+Фикс в `bin/install-awg-module.sh` (наша часть, апстрим не тронут):
+1. Семантика lucx.58/145 сохранена: ядро трогается только когда нужна
+   пересборка модуля (`AWG_NEED_MODULE=1`) и у работающего ядра нет headers;
+   при совпадении пина — early-exit до любого apt.
+2. Мета-путь (headers для текущего ядра недоступны): сначала headers meta
+   (маленький), затем ТОЧЕЧНЫЙ `linux-image-<krel>` под версию, на которую
+   смотрят headers (нет Depends на linux-firmware). Полный мета
+   (`linux-image-generic`) — только fallback, если точечный image недоступен.
+   Экономия ~500-650 MB даже в случае, когда апгрейд ядра действительно нужен.
+3. Список зависимостей: убраны `git` (исходники идут tarball'ом через
+   git_clone_sha, git-бинарь не вызывается), `qrencode`, `bc`, `unzip`,
+   `gnupg` (ничего в скрипте/панели их не зовёт; gnupg для postgres-пути
+   ставит сам install.sh). Оставлены net-tools (апстрим x-ui.sh использует
+   netstat, когда есть), curl, python3, ca-certificates.
+4. Headers-only fallback остался путём для `--no-kernel-upgrade` (Cores).
+5. Сборка DKMS для всех ядер с headers оставлена (переживание ребута в новое
+   ядро — осознанно, ~1 мин).
+6. Снят конфликт sysctl: `99-lucx-host-tune.conf` (32 MB) применялся позже
+   `99-awg-performance.conf` (64 MB) и тихо затирал rmem/wmem_max — значения
+   выровнены на 64 MB в `bin/lucx-host-tune.sh`.
+
+Итог на стенде из отчёта: headers есть → мета-блок скипается целиком (0 MB
+вместо 792 MB); на хосте без headers — ~150 MB (headers meta + точечный image)
+вместо 792 MB. `bash -n` на обоих скриптах; SB-гейт-тест
+(`TestInstallAwgModuleScriptHasSecureBootGate`) зелёный.
+
 ## lucx.389 (аудит) - пост-мерж-сверка LucX-правок против апстрима v3.12
 
 Вопрос Алексея («какие коммиты потеряли при догонке»). Метод: (1) HOOK-каунты
