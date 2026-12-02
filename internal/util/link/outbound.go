@@ -200,6 +200,22 @@ func parseLinkByScheme(link string, inflateBudget *int) (*ParseResult, error) {
 		return opaqueShareLink(link, "openflux")
 	case strings.HasPrefix(link, "vpn://"):
 		return parseAmneziaVPN(link, inflateBudget)
+	// LUCX-HOOK: the panel's own sidecar + tunnel schemes. External
+	// subscriptions carry them raw (client parses), but the v3.12 whitelist
+	// and this parser dropped them: mieru v3.40 exports dnst:// (tester
+	// report 02.12), mierus:// is our share scheme, tt:// is TrustTunnel,
+	// anytls:// and naive+https:// are client-facing schemes of shipped
+	// protocols.
+	case strings.HasPrefix(link, "mierus://"), strings.HasPrefix(link, "mieru://"):
+		return opaqueShareLink(link, "mieru")
+	case strings.HasPrefix(link, "dnst://"):
+		return opaqueShareLink(link, "dnst")
+	case strings.HasPrefix(link, "tt://"):
+		return opaqueShareLink(link, "trusttunnel")
+	case strings.HasPrefix(link, "anytls://"):
+		return opaqueShareLink(link, "anytls")
+	case strings.HasPrefix(link, "naive+https://"), strings.HasPrefix(link, "naive://"):
+		return opaqueShareLink(link, "naive")
 	default:
 		return nil, fmt.Errorf("unsupported link scheme")
 	}

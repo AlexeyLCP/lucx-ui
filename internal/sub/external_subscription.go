@@ -255,6 +255,11 @@ var serverShareLinkSchemes = []string{
 	// the legacy scheme; the v3.12 whitelist dropped both, so external
 	// subscriptions stopped carrying awg configs (tester report 01.12.2026).
 	"amneziawg", "awg",
+	// LUCX-HOOK: sidecar/tunnel schemes the panel ships or accepts — mieru
+	// v3.40 exports dnst://, mierus:// is our share scheme, tt:// is
+	// TrustTunnel (tester report 02.12: mieru links dropped from external
+	// subscriptions).
+	"mierus", "mieru", "dnst", "tt",
 	"vpn", "socks", "socks5", "anytls", "juicity", "naive+https", "tg",
 }
 

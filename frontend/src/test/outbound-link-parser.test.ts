@@ -1084,6 +1084,18 @@ describe('parseOutboundLink dispatcher', () => {
     ).toBe('wireguard');
   });
 
+  it("accepts the panel's own opaque sidecar/tunnel schemes (02.12 report: the form rejected a valid dnst:// external link)", async () => {
+    for (const link of [
+      'dnst://eyJiYWNrZW5kIjp7InR5cGUiOiJ0Y3AifX0=',
+      'mierus://baozi:manlianpenfen@1.2.3.4?mtu=1400',
+      'tt://trusttunnel-payload',
+      'olcrtc://meet-url-payload',
+      'anytls://pass@host:443?sni=example.com',
+    ]) {
+      expect((await parseOutboundLink(link))?.protocol).toBeTruthy();
+    }
+  });
+
   it('returns null for an unknown scheme', async () => {
     expect(await parseOutboundLink('socks5://user:pass@host:1080')).toBeNull();
   });

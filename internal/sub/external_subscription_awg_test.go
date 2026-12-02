@@ -18,6 +18,10 @@ func TestDecodeSubscriptionBody_CarriesAwgSchemes(t *testing.T) {
 		"awg://cPriv@node.example:51820/?sni=x",
 		"vpn://amneziavpn-qt-payload",
 		"vless://uuid@node.example:443?type=tcp#node-vless",
+		// mieru v3.40 client export and our own share scheme (02.12 report).
+		"dnst://eyJiYWNrZW5kIjp7InR5cGUiOiJ0Y3AifX0=",
+		"mierus://baozi:manlianpenfen@1.2.3.4?mtu=1400",
+		"tt://trusttunnel-payload",
 		// App deeplinks and plain URLs stay dropped (upstream intent).
 		"mailto:admin@example.com",
 		"https://example.com/not-a-server-link",
@@ -30,6 +34,9 @@ func TestDecodeSubscriptionBody_CarriesAwgSchemes(t *testing.T) {
 		"awg://cPriv@node.example:51820",
 		"vpn://amneziavpn-qt-payload",
 		"vless://uuid@node.example:443",
+		"dnst://eyJiYWNrZW5kIjp7InR5cGUiOiJ0Y3AifX0=",
+		"mierus://baozi:manlianpenfen@1.2.3.4",
+		"tt://trusttunnel-payload",
 	} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("decodeSubscriptionBody dropped %q (got %d lines: %q)", want, len(got), joined)

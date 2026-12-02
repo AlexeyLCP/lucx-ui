@@ -1002,6 +1002,12 @@ export async function parseAmneziaVPNLink(link: string): Promise<Raw | null> {
 export async function parseOutboundLink(link: string): Promise<Raw | null> {
   const trimmed = link.trim();
   if (!trimmed) return null;
+  // Opaque sidecar/tunnel schemes (our own share links + mieru v3.40's
+  // dnst:// export): the client parses them, the form only needs acceptance.
+  // Mirrors Go's link.ParseLink opaque cases — dropping them made the client
+  // form reject valid external links ("unsupported").
+  const opaque = OPAQUE_LINK_SCHEMES.find((s) => trimmed.startsWith(`${s}://`));
+  if (opaque) return { protocol: opaque, settings: { link: trimmed } };
   const outbound =
     parseVmessLink(trimmed) ??
     parseVlessLink(trimmed) ??
@@ -1013,6 +1019,22 @@ export async function parseOutboundLink(link: string): Promise<Raw | null> {
   if (outbound) dropHostLocalKeys(outbound);
   return outbound;
 }
+
+// Opaque schemes that the panel itself writes and parses on the Go side.
+export const OPAQUE_LINK_SCHEMES = [
+  'olcrtc',
+  'qwdtt',
+  'wdtt',
+  'csqtt',
+  'openflux',
+  'mierus',
+  'mieru',
+  'dnst',
+  'tt',
+  'anytls',
+  'naive+https',
+  'naive',
+] as const;
 
 // Keys that redirect the core's dial or name files on the importing host; extra=, fm= and
 // vmess JSON copy provider objects verbatim, and the core binds keys case-folded.
