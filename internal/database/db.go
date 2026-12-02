@@ -3775,6 +3775,8 @@ func BeginBackgroundDB() func() {
 // returns. Tests use it to quiesce async sync goroutines before asserting.
 func DrainBackgroundDB() {
 	backgroundDB.Lock()
+	//nolint:staticcheck // SA2001 is the point: Lock/Unlock here is a barrier
+	// that waits for every BeginBackgroundDB reader to drain, not a section.
 	backgroundDB.Unlock()
 }
 
