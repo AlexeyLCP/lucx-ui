@@ -1002,12 +1002,17 @@ export async function parseAmneziaVPNLink(link: string): Promise<Raw | null> {
 export async function parseOutboundLink(link: string): Promise<Raw | null> {
   const trimmed = link.trim();
   if (!trimmed) return null;
-  // Opaque sidecar/tunnel schemes (our own share links + mieru v3.40's
-  // dnst:// export): the client parses them, the form only needs acceptance.
-  // Mirrors Go's link.ParseLink opaque cases — dropping them made the client
-  // form reject valid external links ("unsupported").
+  // Opaque sidecar/tunnel schemes (our own share links + third-party tunnels):
+  // the client parses them, the form only needs acceptance and non-empty body.
   const opaque = OPAQUE_LINK_SCHEMES.find((s) => trimmed.startsWith(`${s}://`));
-  if (opaque) return { protocol: opaque, settings: { link: trimmed } };
+  if (opaque) {
+    if (!trimmed.slice(opaque.length + 3).trim()) return null;
+    return { protocol: opaque, settings: { link: trimmed } };
+  }
+  if (trimmed.startsWith('throne://add/')) {
+    if (!trimmed.slice('throne://add/'.length).trim()) return null;
+    return { protocol: 'throne', settings: { link: trimmed } };
+  }
   const outbound =
     parseVmessLink(trimmed) ??
     parseVlessLink(trimmed) ??
@@ -1020,20 +1025,57 @@ export async function parseOutboundLink(link: string): Promise<Raw | null> {
   return outbound;
 }
 
-// Opaque schemes that the panel itself writes and parses on the Go side.
+// Opaque schemes that the panel itself writes or accepts on the Go side.
 export const OPAQUE_LINK_SCHEMES = [
   'olcrtc',
+  'snolc',
   'qwdtt',
   'wdtt',
   'csqtt',
+  'mrtt',
+  'freeturn',
+  'turnable',
   'openflux',
   'mierus',
   'mieru',
   'dnst',
+  'vaydns',
+  'dnstt',
+  'slipnet',
+  'slipstream',
+  'masterdns',
+  'stormdns',
+  'cottendns',
+  'soar',
   'tt',
+  'trusttunnel',
   'anytls',
+  'tuic',
+  'awg',
+  'amneziawg',
+  'phobos',
+  'aivpn',
+  'tproxy',
   'naive+https',
+  'naive+quic',
   'naive',
+  'hysteria',
+  'ssr',
+  'juicity',
+  'shadowtls',
+  'snell',
+  'ssh',
+  'masque',
+  'sstp',
+  'brook',
+  'gost',
+  'tg',
+  'mtproto',
+  'wireturn',
+  'wt',
+  'yptun',
+  'rawline',
+  'json',
 ] as const;
 
 // Keys that redirect the core's dial or name files on the importing host; extra=, fm= and

@@ -57,7 +57,7 @@ func normalizeExternalLinks(inputs []ExternalLinkInput) ([]model.ClientExternalL
 			// wreck the config; supersedes the old any-scheme rule (#145). All
 			// LucX sidecar schemes (openflux, snolc via opaqueShareLink, …)
 			// stay in util/link ParseLink and keep working.
-			if _, err := outlink.ParseLink(value); err != nil {
+			if _, err := outlink.ParseLink(value); err != nil && !isClientDirectiveLink(value) {
 				return nil, common.NewError("unsupported or invalid share link: " + value)
 			}
 		default:
@@ -86,6 +86,21 @@ func normalizeExternalLinks(inputs []ExternalLinkInput) ([]model.ClientExternalL
 func isHTTPURL(s string) bool {
 	u, err := url.Parse(s)
 	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+}
+
+// isClientDirectiveLink accepts operator-pasted client routing/profile links
+// (Happ, Incy, Throne, v2rayNG/v2rayN) for raw /sub without turning them into proxy outbounds.
+func isClientDirectiveLink(s string) bool {
+	scheme, rest, found := strings.Cut(s, "://")
+	if !found || strings.TrimSpace(rest) == "" {
+		return false
+	}
+	switch strings.ToLower(scheme) {
+	case "happ", "incy", "throne", "v2rayng", "v2rayn":
+		return true
+	default:
+		return false
+	}
 }
 
 // SetExternalLinksForRecord replaces a client's entire external-link set.

@@ -536,6 +536,73 @@ func TestParseLink_Openflux(t *testing.T) {
 	}
 }
 
+func TestParseLink_LucxSidecarAndPanelSchemes(t *testing.T) {
+	cases := []struct {
+		raw       string
+		wantProto string
+	}{
+		{"mierus://u:p@example.com:8443?profile=m&port=8443&protocol=TCP#Mieru", "mieru"},
+		{"mieru://u:p@example.com:8443#Mieru", "mieru"},
+		{"tt://?AAECAwQ", "trusttunnel"},
+		{"trusttunnel://u:p@example.com:443#TT", "trusttunnel"},
+		{"naive://u:p@example.com:443#Naive", "naive"},
+		{"naive+https://u:p@example.com:443#Naive", "naive"},
+		{"naive+quic://u:p@example.com:443#NaiveQ", "naive"},
+		{"anytls://pass@example.com:443/?sni=example.com#AnyTLS", "anytls"},
+		{"tuic://uuid:pass@example.com:443?sni=example.com#TUIC", "tuic"},
+		{"awg://key@example.com:51820#AWG", "amneziawg"},
+		{"amneziawg://Y29uZg#AWG", "amneziawg"},
+		{"snolc://peer?cred@https://meet.jit.si/r#k", "olcrtc"},
+		{"mrtt://AAABAAEAAQ", "mrtt"},
+		{"freeturn://AAABAAEAAQ", "freeturn"},
+		{"turnable://u:c@vk.com/vless#T", "turnable"},
+		{"dnst://t.example.com/vaydns/socks?pk=abc#VayDNS", "dnst"},
+		{"vaydns://t.example.com?pk=abc#Vay", "vaydns"},
+		{"dnstt://t.example.com?pk=abc#DNSTT", "dnstt"},
+		{"slipnet://AAABAAEAAQ", "slipstream"},
+		{"masterdns://v1/dG9tbA", "masterdns"},
+		{"stormdns://AAABAAEAAQ", "stormdns"},
+		{"cottendns://AAABAAEAAQ", "cottendns"},
+		{"soar://AAABAAEAAQ", "soar"},
+		{"phobos://Y29uZg#Phobos", "phobos"},
+		{"aivpn://opaque-key", "aivpn"},
+		{"tg://proxy?server=1.2.3.4&port=443&secret=dd00#TG", "mtproto"},
+		{"tproxy://cfg", "tproxy"},
+		{"hysteria://example.com:443?auth=pw#Hy1", "hysteria"},
+		{"ssr://YWJj", "ssr"},
+		{"juicity://u:p@example.com:443#J", "juicity"},
+		{"shadowtls://pw@example.com:443#STLS", "shadowtls"},
+		{"snell://pw@example.com:443#Snell", "snell"},
+		{"ssh://u:p@example.com:22#SSH", "ssh"},
+		{"masque://u:p@example.com:443#Masque", "masque"},
+		{"sstp://u:p@example.com:443#SSTP", "sstp"},
+		{"socks5h://u:p@example.com:1080#Socks", "socks"},
+		{"wireturn://eyJwcm9maWxlcyI6W119", "wireturn"},
+		{"wt://eyJwcm9maWxlcyI6W119", "wireturn"},
+		{"yptun://opaque", "yptun"},
+		{"rawline://opaque", "rawline"},
+		{"json://#eyJ0eXBlIjoidmxlc3MifQ", "json"},
+		{"throne://add/eyJ0eXBlIjoidmxlc3MifQ", "throne"},
+	}
+	for _, tc := range cases {
+		res, err := ParseLink(tc.raw)
+		if err != nil {
+			t.Fatalf("ParseLink(%q): %v", tc.raw, err)
+		}
+		if res.Outbound["protocol"] != tc.wantProto {
+			t.Fatalf("ParseLink(%q) protocol = %v, want %q", tc.raw, res.Outbound["protocol"], tc.wantProto)
+		}
+		if res.Identity != tc.raw {
+			t.Fatalf("ParseLink(%q) identity = %q", tc.raw, res.Identity)
+		}
+	}
+	for _, empty := range []string{"mierus://", "olcrtc://", "tt://   ", "openflux://", "awg://", "dnst://", "throne://add/", "throne://route/abc"} {
+		if res, err := ParseLink(empty); err == nil || res != nil {
+			t.Fatalf("ParseLink(%q) = (%v, %v), want error", empty, res, err)
+		}
+	}
+}
+
 // A panel older than the 26.9.9 core shares its hop range as quicParams.udpHop inside fm=,
 // which the core ignores; imported verbatim, the outbound would never hop.
 func TestParseLink_UpgradesLegacyUDPHopFinalMask(t *testing.T) {

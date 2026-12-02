@@ -198,30 +198,101 @@ func parseLinkByScheme(link string, inflateBudget *int) (*ParseResult, error) {
 	// links were dropped from the JSON subscription.
 	case strings.HasPrefix(link, "openflux://"):
 		return opaqueShareLink(link, "openflux")
-	case strings.HasPrefix(link, "vpn://"):
-		return parseAmneziaVPN(link, inflateBudget)
-	// LUCX-HOOK: the panel's own sidecar + tunnel schemes. External
-	// subscriptions carry them raw (client parses), but the v3.12 whitelist
-	// and this parser dropped them: mieru v3.40 exports dnst:// (tester
-	// report 02.12), mierus:// is our share scheme, tt:// is TrustTunnel,
-	// anytls:// and naive+https:// are client-facing schemes of shipped
-	// protocols.
+	// LUCX-HOOK: accept remaining LucX sidecar, DNS-tunnel, TURN/WebRTC and
+	// standard proxy share-link schemes so external links validate consistently.
 	case strings.HasPrefix(link, "mierus://"), strings.HasPrefix(link, "mieru://"):
 		return opaqueShareLink(link, "mieru")
-	case strings.HasPrefix(link, "dnst://"):
-		return opaqueShareLink(link, "dnst")
-	case strings.HasPrefix(link, "tt://"):
+	case strings.HasPrefix(link, "tt://"), strings.HasPrefix(link, "trusttunnel://"):
 		return opaqueShareLink(link, "trusttunnel")
+	case strings.HasPrefix(link, "naive://"), strings.HasPrefix(link, "naive+https://"), strings.HasPrefix(link, "naive+quic://"):
+		return opaqueShareLink(link, "naive")
 	case strings.HasPrefix(link, "anytls://"):
 		return opaqueShareLink(link, "anytls")
-	case strings.HasPrefix(link, "naive+https://"), strings.HasPrefix(link, "naive://"):
-		return opaqueShareLink(link, "naive")
+	case strings.HasPrefix(link, "tuic://"):
+		return opaqueShareLink(link, "tuic")
+	case strings.HasPrefix(link, "awg://"), strings.HasPrefix(link, "amneziawg://"):
+		return opaqueShareLink(link, "amneziawg")
+	case strings.HasPrefix(link, "snolc://"):
+		return opaqueShareLink(link, "olcrtc")
+	case strings.HasPrefix(link, "mrtt://"):
+		return opaqueShareLink(link, "mrtt")
+	case strings.HasPrefix(link, "freeturn://"):
+		return opaqueShareLink(link, "freeturn")
+	case strings.HasPrefix(link, "turnable://"):
+		return opaqueShareLink(link, "turnable")
+	case strings.HasPrefix(link, "dnst://"):
+		return opaqueShareLink(link, "dnst")
+	case strings.HasPrefix(link, "vaydns://"):
+		return opaqueShareLink(link, "vaydns")
+	case strings.HasPrefix(link, "dnstt://"):
+		return opaqueShareLink(link, "dnstt")
+	case strings.HasPrefix(link, "slipnet://"), strings.HasPrefix(link, "slipstream://"):
+		return opaqueShareLink(link, "slipstream")
+	case strings.HasPrefix(link, "masterdns://"):
+		return opaqueShareLink(link, "masterdns")
+	case strings.HasPrefix(link, "stormdns://"):
+		return opaqueShareLink(link, "stormdns")
+	case strings.HasPrefix(link, "cottendns://"):
+		return opaqueShareLink(link, "cottendns")
+	case strings.HasPrefix(link, "soar://"):
+		return opaqueShareLink(link, "soar")
+	case strings.HasPrefix(link, "phobos://"):
+		return opaqueShareLink(link, "phobos")
+	case strings.HasPrefix(link, "aivpn://"):
+		return opaqueShareLink(link, "aivpn")
+	case strings.HasPrefix(link, "tg://"), strings.HasPrefix(link, "mtproto://"):
+		return opaqueShareLink(link, "mtproto")
+	case strings.HasPrefix(link, "tproxy://"):
+		return opaqueShareLink(link, "tproxy")
+	case strings.HasPrefix(link, "hysteria://"):
+		return opaqueShareLink(link, "hysteria")
+	case strings.HasPrefix(link, "ssr://"):
+		return opaqueShareLink(link, "ssr")
+	case strings.HasPrefix(link, "juicity://"):
+		return opaqueShareLink(link, "juicity")
+	case strings.HasPrefix(link, "shadowtls://"):
+		return opaqueShareLink(link, "shadowtls")
+	case strings.HasPrefix(link, "snell://"):
+		return opaqueShareLink(link, "snell")
+	case strings.HasPrefix(link, "ssh://"):
+		return opaqueShareLink(link, "ssh")
+	case strings.HasPrefix(link, "masque://"):
+		return opaqueShareLink(link, "masque")
+	case strings.HasPrefix(link, "sstp://"):
+		return opaqueShareLink(link, "sstp")
+	case strings.HasPrefix(link, "brook://"):
+		return opaqueShareLink(link, "brook")
+	case strings.HasPrefix(link, "gost://"):
+		return opaqueShareLink(link, "gost")
+	case strings.HasPrefix(link, "socks://"), strings.HasPrefix(link, "socks4://"),
+		strings.HasPrefix(link, "socks4a://"), strings.HasPrefix(link, "socks5://"),
+		strings.HasPrefix(link, "socks5h://"):
+		return opaqueShareLink(link, "socks")
+	case strings.HasPrefix(link, "wireturn://"), strings.HasPrefix(link, "wt://"):
+		return opaqueShareLink(link, "wireturn")
+	case strings.HasPrefix(link, "yptun://"):
+		return opaqueShareLink(link, "yptun")
+	case strings.HasPrefix(link, "rawline://"):
+		return opaqueShareLink(link, "rawline")
+	case strings.HasPrefix(link, "json://"):
+		return opaqueShareLink(link, "json")
+	case strings.HasPrefix(link, "throne://add/"):
+		if strings.TrimSpace(strings.TrimPrefix(link, "throne://add/")) == "" {
+			return nil, fmt.Errorf("empty throne link")
+		}
+		return opaqueShareLink(link, "throne")
+	case strings.HasPrefix(link, "vpn://"):
+		return parseAmneziaVPN(link, inflateBudget)
 	default:
 		return nil, fmt.Errorf("unsupported link scheme")
 	}
 }
 
 func opaqueShareLink(raw, proto string) (*ParseResult, error) {
+	_, body, ok := strings.Cut(raw, "://")
+	if !ok || strings.TrimSpace(body) == "" {
+		return nil, fmt.Errorf("empty %s link", proto)
+	}
 	return &ParseResult{
 		Outbound: Outbound{"protocol": proto, "settings": map[string]any{"link": raw}},
 		Identity: raw,
