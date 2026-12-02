@@ -76,13 +76,15 @@ func pluginInstall(c *gin.Context) {
 	jsonObj(c, m, nil)
 }
 
+// Both json and form tags: ShouldBind picks the binder by Content-Type so JSON
+// and form-urlencoded callers (like default HttpUtil.post) both bind url.
 type pluginLinkForm struct {
-	URL string `json:"url"`
+	URL string `json:"url" form:"url"`
 }
 
 func pluginPreviewFromLink(c *gin.Context) {
 	form := &pluginLinkForm{}
-	if err := c.ShouldBindJSON(form); err != nil {
+	if err := c.ShouldBind(form); err != nil {
 		jsonMsg(c, "plugin link required", err)
 		return
 	}
@@ -96,7 +98,7 @@ func pluginPreviewFromLink(c *gin.Context) {
 
 func pluginInstallFromLink(c *gin.Context) {
 	form := &pluginLinkForm{}
-	if err := c.ShouldBindJSON(form); err != nil {
+	if err := c.ShouldBind(form); err != nil {
 		jsonMsg(c, "plugin link required", err)
 		return
 	}
