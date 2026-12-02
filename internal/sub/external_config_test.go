@@ -234,3 +234,120 @@ func TestDecodeSubscriptionBodyKeepsOnlyServerShareLinks(t *testing.T) {
 		t.Fatalf("decoded links = %q, want %q", got, want)
 	}
 }
+
+func TestDecodeSubscriptionBodyKeepsLucxShareLinks(t *testing.T) {
+	want := []string{
+		"mierus://u:p@example.com:8443?profile=m&port=8443&protocol=TCP#Mieru",
+		"mieru://u:p@example.com:8443#MieruLegacy",
+		"olcrtc://peer?cred@https://meet.jit.si/room#KEY",
+		"snolc://peer?cred@https://meet.jit.si/room#KEY",
+		"tt://?AAECAwQ",
+		"trusttunnel://u:p@example.com:443#TT",
+		"qwdtt://config?name=Home&peer=1.2.3.4%3A56000&pass=x",
+		"wdtt://1.2.3.4:56000:56001:9000:pass:abc",
+		"csqtt://AAABAAEAAQABAAEAAQABAAEAAQABAAEA",
+		"mrtt://AAABAAEAAQABAAEAAQABAAEAAQABAAEA",
+		"freeturn://AAABAAEAAQABAAEAAQABAAEAAQABAAEA",
+		"turnable://uuid:call@vk.com/vless#Turnable",
+		"openflux://v1/Eg0IAxgCIAAoATgBQABKAQQBTAJAAQ",
+		"dnst://t.example.com/vaydns/socks?pk=abc#VayDNS",
+		"vaydns://t.example.com?pk=abc#Vay",
+		"slipnet://AAABAAEAAQ",
+		"masterdns://v1/dG9tbA",
+		"stormdns://AAABAAEAAQ",
+		"cottendns://AAABAAEAAQ",
+		"soar://AAABAAEAAQ",
+		"phobos://Y29uZg#user",
+		"awg://key@example.com:51820#awg",
+		"amneziawg://Y29uZg#amnezia",
+		"aivpn://opaque-key",
+		"naive+quic://u:p@example.com:443#NaiveQ",
+		"masque://u:p@example.com:443#Masque",
+		"shadowtls://pw@example.com:443#STLS",
+		"snell://pw@example.com:443#Snell",
+		"ssh://u:p@example.com:22#SSH",
+		"socks5h://u:p@example.com:1080#Socks",
+		"wireturn://eyJwcm9maWxlcyI6W119",
+		"wt://eyJwcm9maWxlcyI6W119",
+		"yptun://opaque",
+		"rawline://opaque",
+		"json://#eyJ0eXBlIjoidmxlc3MifQ",
+		"throne://add/eyJ0eXBlIjoidmxlc3MifQ",
+	}
+	blocked := []string{
+		"https://provider.example/page",
+		"happ://routing/add/x",
+		"incy://autorouting/onadd/x",
+		"throne://route/eyJydWxlcyI6W119",
+		"throne://add/",
+		"v2rayng://install-sub?url=https://p.example/sub",
+		"mierus://",
+	}
+	lines := append(blocked, want...)
+	got := decodeSubscriptionBody([]byte(strings.Join(lines, "\n")))
+	if !slices.Equal(got, want) {
+		t.Fatalf("decoded links = %q, want %q", got, want)
+	}
+}
+
+func TestApplyRemarkToLinkPreservesOpaqueSidecarPayloads(t *testing.T) {
+	unchanged := []string{
+		"OLCRTC://peer?cred@https://meet.jit.si/room#KEY",
+		"snolc://peer?cred@https://meet.jit.si/room#KEY",
+		"mrtt://AAABAAEAAQABAAEAAQABAAEAAQABAAEA",
+		"freeturn://AAABAAEAAQABAAEAAQABAAEAAQABAAEA",
+		"tt://?AAECAwQ",
+		"masterdns://v1/dG9tbA",
+		"stormdns://AAABAAEAAQ",
+		"cottendns://AAABAAEAAQ",
+		"soar://AAABAAEAAQ",
+		"slipnet://AAABAAEAAQ",
+		"aivpn://opaque-key",
+		"dnst://eyJ0cmFuc3BvcnQiOiJ2YXlkbnMifQ",
+		"json://#eyJ0eXBlIjoidmxlc3MifQ",
+		"throne://add/eyJ0eXBlIjoidmxlc3MifQ",
+		"throne://route/eyJydWxlcyI6W119",
+		"wireturn://eyJwcm9maWxlcyI6W119",
+		"wt://eyJwcm9maWxlcyI6W119",
+		"yptun://opaque",
+		"rawline://opaque",
+		"happ://routing/onadd/eyJydWxlcyI6W119",
+		"incy://autorouting/onadd/https://p.example/r.json",
+		"v2rayng://install-sub?url=https://p.example/sub",
+	}
+	for _, raw := range unchanged {
+		if got := applyRemarkToLink(raw, "[Ext] Node"); got != raw {
+			t.Fatalf("applyRemarkToLink(%q) = %q, want untouched", raw, got)
+		}
+	}
+	renameable := []struct {
+		raw  string
+		want string
+	}{
+		{
+			raw:  "mierus://u:p@example.com:8443?port=8443&protocol=TCP#old",
+			want: "mierus://u:p@example.com:8443?port=8443&protocol=TCP#%5BExt%5D%20Node",
+		},
+		{
+			raw:  "phobos://Y29uZg#old",
+			want: "phobos://Y29uZg#%5BExt%5D%20Node",
+		},
+		{
+			raw:  "tt://u:p@example.com:443#old",
+			want: "tt://u:p@example.com:443#%5BExt%5D%20Node",
+		},
+		{
+			raw:  "awg://key@example.com:51820#old",
+			want: "awg://key@example.com:51820#%5BExt%5D%20Node",
+		},
+		{
+			raw:  "dnst://t.example.com/vaydns/socks?pk=abc#old",
+			want: "dnst://t.example.com/vaydns/socks?pk=abc#%5BExt%5D%20Node",
+		},
+	}
+	for _, tc := range renameable {
+		if got := applyRemarkToLink(tc.raw, "[Ext] Node"); got != tc.want {
+			t.Fatalf("applyRemarkToLink(%q) = %q, want %q", tc.raw, got, tc.want)
+		}
+	}
+}

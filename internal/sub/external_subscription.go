@@ -259,8 +259,26 @@ var serverShareLinkSchemes = []string{
 	// v3.40 exports dnst://, mierus:// is our share scheme, tt:// is
 	// TrustTunnel (tester report 02.12: mieru links dropped from external
 	// subscriptions).
-	"mierus", "mieru", "dnst", "tt",
-	"vpn", "socks", "socks5", "anytls", "juicity", "naive+https", "tg",
+	"mierus", "mieru", "dnst", "tt", "trusttunnel",
+	"vpn", "socks", "socks4", "socks4a", "socks5", "socks5h",
+	"anytls", "juicity", "shadowtls", "snell", "ssh", "masque", "sstp", "brook", "gost",
+	"naive", "naive+https", "naive+quic", "tg", "mtproto",
+	// LUCX-HOOK: remaining LucX sidecar, DNS-tunnel, TURN/WebRTC and client profile container schemes.
+	"olcrtc", "snolc", "qwdtt", "wdtt", "csqtt", "mrtt", "freeturn", "turnable", "openflux",
+	"vaydns", "dnstt", "slipnet", "slipstream", "masterdns", "stormdns", "cottendns", "soar",
+	"phobos", "aivpn", "tproxy", "wireturn", "wt", "yptun", "rawline", "json",
+}
+
+func isAllowedServerShareLink(ln string) bool {
+	scheme, rest, found := strings.Cut(ln, "://")
+	if !found || strings.TrimSpace(rest) == "" {
+		return false
+	}
+	if slices.ContainsFunc(serverShareLinkSchemes, func(s string) bool { return strings.EqualFold(s, scheme) }) {
+		return true
+	}
+	// LUCX-HOOK: throne://add/<base64> carries a server profile, unlike throne://route/ directives.
+	return strings.EqualFold(scheme, "throne") && len(rest) > 4 && strings.EqualFold(rest[:4], "add/") && strings.TrimSpace(rest[4:]) != ""
 }
 
 // decodeSubscriptionBody handles the common base64-encoded newline list as well as a
@@ -281,8 +299,7 @@ func decodeSubscriptionBody(body []byte) []string {
 		if ln == "" || strings.HasPrefix(ln, "#") {
 			continue
 		}
-		scheme, _, found := strings.Cut(ln, "://")
-		if found && slices.ContainsFunc(serverShareLinkSchemes, func(s string) bool { return strings.EqualFold(s, scheme) }) {
+		if isAllowedServerShareLink(ln) {
 			out = append(out, ln)
 		}
 	}

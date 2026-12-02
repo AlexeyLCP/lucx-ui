@@ -126,17 +126,32 @@ func applySubNameMacro(link, name string) string {
 }
 
 // LUCX-HOOK (issue #136): schemes whose URI carries a mandatory or encrypted
-// payload in the fragment/body — rewriting the #fragment with a remark
-// corrupts the link, so renaming is skipped for them.
+// payload in the fragment/body must not have their #fragment rewritten.
 func linkRenameable(rawLink string) bool {
+	lower := strings.ToLower(rawLink)
 	switch {
-	case strings.HasPrefix(rawLink, "olcrtc://"): // fragment = crypto key
-		return false
-	case strings.HasPrefix(rawLink, "csqtt://"), strings.HasPrefix(rawLink, "qwdtt://"),
-		strings.HasPrefix(rawLink, "wdtt://"), strings.HasPrefix(rawLink, "openflux://"):
+	case strings.HasPrefix(lower, "olcrtc://"), strings.HasPrefix(lower, "snolc://"):
+		return false // fragment = crypto key
+	case strings.HasPrefix(lower, "csqtt://"), strings.HasPrefix(lower, "qwdtt://"),
+		strings.HasPrefix(lower, "wdtt://"), strings.HasPrefix(lower, "openflux://"),
+		strings.HasPrefix(lower, "mrtt://"), strings.HasPrefix(lower, "freeturn://"):
 		return false // body/query are the core's encrypted config
-	case strings.HasPrefix(rawLink, "tproxy://"):
-		return false
+	case strings.HasPrefix(lower, "tt://?"), strings.HasPrefix(lower, "masterdns://"),
+		strings.HasPrefix(lower, "stormdns://"), strings.HasPrefix(lower, "cottendns://"),
+		strings.HasPrefix(lower, "soar://"), strings.HasPrefix(lower, "slipnet://"),
+		strings.HasPrefix(lower, "aivpn://"):
+		return false // base64url TLV / TOML / opaque key payload
+	case strings.HasPrefix(lower, "json://"), strings.HasPrefix(lower, "throne://"),
+		strings.HasPrefix(lower, "wireturn://"), strings.HasPrefix(lower, "wt://"),
+		strings.HasPrefix(lower, "yptun://"), strings.HasPrefix(lower, "rawline://"):
+		return false // profile container (json:// uses #fragment for payload)
+	case strings.HasPrefix(lower, "happ://"), strings.HasPrefix(lower, "incy://"),
+		strings.HasPrefix(lower, "v2rayng://"), strings.HasPrefix(lower, "v2rayn://"),
+		strings.HasPrefix(lower, "tproxy://"):
+		return false // client routing/import directive
+	case strings.HasPrefix(lower, "dnst://"):
+		// Human-readable dnst://<host>/<transport>/<backend>#tag supports #tag; bare base64 does not.
+		return strings.Contains(lower[len("dnst://"):], "/")
 	default:
 		return true
 	}

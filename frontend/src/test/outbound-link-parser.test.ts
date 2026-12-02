@@ -1091,8 +1091,23 @@ describe('parseOutboundLink dispatcher', () => {
       'tt://trusttunnel-payload',
       'olcrtc://meet-url-payload',
       'anytls://pass@host:443?sni=example.com',
+      'awg://key@host:51820#awg',
+      'amneziawg://Y29uZg#awg',
+      'tuic://uuid:pass@host:443#tuic',
+      'masterdns://v1/dG9tbA',
+      'phobos://Y29uZg#p',
+      'aivpn://opaque-key',
+      'mrtt://AAABAAEAAQ',
+      'freeturn://AAABAAEAAQ',
+      'wireturn://eyJwcm9maWxlcyI6W119',
+      'yptun://opaque',
+      'rawline://opaque',
+      'throne://add/eyJ0eXBlIjoidmxlc3MifQ',
     ]) {
       expect((await parseOutboundLink(link))?.protocol).toBeTruthy();
+    }
+    for (const empty of ['mierus://', 'dnst://   ', 'throne://add/', 'throne://route/abc']) {
+      expect(await parseOutboundLink(empty)).toBeNull();
     }
   });
 
