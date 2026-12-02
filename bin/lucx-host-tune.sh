@@ -27,9 +27,12 @@ SYSCTL_CONF="/etc/sysctl.d/99-lucx-host-tune.conf"
 
 # QUIC engines (Hysteria2, TUIC, quic-go) print a loud warning and throttle
 # below ~7 MiB buffers; the kernel defaults (212k) are far under that.
+# rmem/wmem_max match bin/install-awg-module.sh's 99-awg-performance.conf
+# (64 MB): sysctl.d files apply in lexical order, so two files writing the
+# same key with different values silently fight — keep them identical.
 sysctls=(
-    "net.core.rmem_max = 33554432"
-    "net.core.wmem_max = 33554432"
+    "net.core.rmem_max = 67108864"
+    "net.core.wmem_max = 67108864"
     "net.ipv4.udp_rmem_min = 16384"
     "net.ipv4.udp_wmem_min = 16384"
     "net.ipv4.tcp_fastopen = 3"
