@@ -2,6 +2,13 @@
 
 ## lucx.390 — смержены PR #254 и #255 (Aitamij, ревью 02.12)
 
+Плюс фикс флейка race CI (упал на main после мержа PR): DATA RACE в
+`internal/web/service/client_add_orphan_test.go` — тест затирал счётчик
+`*reads = addOrphanReads{}` на фоне асинхронного `TriggerCsqttMemberSync`
+(наш LUCX-хук). Фикс по корню: `reset()`/`snapshot()` под мьютексом,
+`database.DrainBackgroundDB()` (новое, внутри LUCX-HOOK в `db.go`) для
+дренажа фоновых задач перед assert. `go test -race` локально зелёный.
+
 Оба ребейзнуты на lucx.388 и допереведены через полный CI. HOOK-каунты
 сохранены (external_subscription.go 2→4 — только новые HOOK-блоки).
 

@@ -3770,6 +3770,14 @@ func BeginBackgroundDB() func() {
 	return backgroundDB.RUnlock
 }
 
+// DrainBackgroundDB blocks until every in-flight background DB job (held
+// BeginBackgroundDB readers) has finished; new ones may start after it
+// returns. Tests use it to quiesce async sync goroutines before asserting.
+func DrainBackgroundDB() {
+	backgroundDB.Lock()
+	backgroundDB.Unlock()
+}
+
 // END LUCX-HOOK
 
 func CloseDB() error {

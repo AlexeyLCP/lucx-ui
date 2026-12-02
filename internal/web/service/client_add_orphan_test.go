@@ -41,6 +41,21 @@ func (r *addOrphanReads) record(probe bool, emails int) {
 	}
 }
 
+// reset and snapshot keep the counters goroutine-safe on every access: the
+// fork's CSQTT member sync reads this DB in a background goroutine after
+// every client mutation, so a plain struct write races with it.
+func (r *addOrphanReads) reset() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.selects, r.probes, r.maxEmails = 0, 0, 0
+}
+
+func (r *addOrphanReads) snapshot() (selects, probes, maxEmails int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.selects, r.probes, r.maxEmails
+}
+
 func trackAddOrphanReads(t testing.TB) *addOrphanReads {
 	t.Helper()
 	reads := &addOrphanReads{}
@@ -114,12 +129,14 @@ func testAddInboundClientBoundedOrphanCleanup(t *testing.T) {
 	for i := range 4 {
 		newClient := orphanTestClient(fmt.Sprintf("new-%d@orphan-add", i))
 		want = append(want, newClient.Email)
-		*reads = addOrphanReads{}
+		reads.reset()
 		if _, err := cs.AddInboundClient(is, addOrphanTestPayload(t, id, live, newClient)); err != nil {
 			t.Fatal(err)
 		}
-		if reads.probes > 1 || reads.maxEmails > 400 {
-			t.Errorf("add %d issued %d orphan SELECTs with up to %d emails, want at most one query of at most 400 emails", i, reads.probes, reads.maxEmails)
+		database.DrainBackgroundDB()
+		_, probes, maxEmails := reads.snapshot()
+		if probes > 1 || maxEmails > 400 {
+			t.Errorf("add %d issued %d orphan SELECTs with up to %d emails, want at most one query of at most 400 emails", i, probes, maxEmails)
 		}
 		if i == 0 {
 			emails := settingsClientEmails(t, id)
@@ -252,7 +269,7 @@ func BenchmarkAddInboundClientOrphanCleanup(b *testing.B) {
 			if _, err := cs.AddInboundClient(is, warmup); err != nil {
 				b.Fatal(err)
 			}
-			*reads = addOrphanReads{}
+			reads.reset()
 			var samples []time.Duration
 			for b.Loop() {
 				b.StopTimer()
@@ -266,10 +283,12 @@ func BenchmarkAddInboundClientOrphanCleanup(b *testing.B) {
 				samples = append(samples, time.Since(start))
 			}
 			slices.Sort(samples)
+			database.DrainBackgroundDB()
+			selects, probes, _ := reads.snapshot()
 			b.ReportMetric(float64(samples[(len(samples)-1)/2].Microseconds())/1000, "p50-ms")
 			b.ReportMetric(float64(samples[(95*len(samples)+99)/100-1].Microseconds())/1000, "p95-ms")
-			b.ReportMetric(float64(reads.selects)/float64(b.N), "selects/op")
-			b.ReportMetric(float64(reads.probes)/float64(b.N), "orphan-selects/op")
+			b.ReportMetric(float64(selects)/float64(b.N), "selects/op")
+			b.ReportMetric(float64(probes)/float64(b.N), "orphan-selects/op")
 		})
 	}
 }
