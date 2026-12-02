@@ -1,5 +1,28 @@
 # LucX-UI — Прогресс
 
+## lucx.390 — смержены PR #254 и #255 (Aitamij, ревью 02.12)
+
+Оба ребейзнуты на lucx.388 и допереведены через полный CI. HOOK-каунты
+сохранены (external_subscription.go 2→4 — только новые HOOK-блоки).
+
+- **PR #254** (`bd1d6f52`): установка плагина по ссылке падала «invalid
+  character 'u'» (#252) — `HttpUtil.post` шлёт form-urlencoded, контроллер
+  звал `ShouldBindJSON`. Фикс: JSON-заголовок с фронтенда +
+  `ShouldBind` с `form:"url"` (принимает оба формата). Тесты на оба
+  контента (Go + vitest). Красные проверки PR — инфраструктура CI (apt
+  таймауты) и старый флейк race в `client_add_orphan_test.go` (файл PR
+  не трогает).
+- **PR #255** (`53168286`): полное закрытие #253 — серверные share-link
+  схемы в `external_subscription.go` (trusttunnel, shadowtls, ssh, masque,
+  naive+quic, socks*, LucX sidecar: snolc/mrtt/freeturn/turnable/vaydns/
+  dnstt/slipnet/masterdns/stormdns/cottendns/soar/phobos/aivpn/tproxy/
+  wireturn/wt/yptun/rawline/json), выравнивание Go `ParseLink` ↔ frontend
+  `OPAQUE_LINK_SCHEMES`, защита opaque-payload от перезаписи `#fragment`
+  в `linkRenameable`, клиентские директивы (happ/incy/throne/v2rayng/v2rayn)
+  принимаются как raw-ссылки. Политика: whitelist расширен с ~9 до ~40 схем
+  — осознанное решение Алексея (сторLink-схемы хранятся raw, клиент их
+  парсит сам).
+
 ## lucx.390 - fix: оптимизация AWG-установщика — без firmware в мета-пути, без git/qrencode/bc/unzip/gnupg (отчёт Mr. Zaic, Ubuntu 24.04)
 
 Чистая Ubuntu 24.04 с предустановленным `linux-headers-generic`: установка AWG
