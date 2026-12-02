@@ -6,7 +6,7 @@
 завёл строгую валидацию и парсинг внешних ссылок — фронт-валидатор формы
 клиента (`ExternalShareLinkValueSchema` → `parseOutboundLink`) и Go
 `link.ParseLink` (`internal/util/link/outbound.go`) не знали схем
-собственных sidecar/tunnel-протоколов: `mierus://`/`mireu://`, `dnst://`
+собственных sidecar/tunnel-протоколов: `mierus://`/`mieru://`, `dnst://`
 (экспорт mieru v3.40), `tt://` (TrustTunnel), `anytls://`, `naive://`.
 Форма отвечала «Введите поддерживаемую ссылку подключения» (скрин Tuna),
 парсер дропал их из сохранённых ссылок при рендере (Соколов: «mieru из
