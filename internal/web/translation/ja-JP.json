@@ -3417,7 +3417,9 @@
         "lastUpdated": "Last list update",
         "never": "never",
         "backend": "Firewall backend",
-        "ipsetMissing": "ipset is not available on this host — install the \"ipset\" package to use the scanner guard."
+        "ipsetMissing": "ipset is not available on this host — install the \"ipset\" package to use the scanner guard.",
+        "drops": "ブロックされた接続",
+        "notEnforced": "有効ですが、ファイアウォールルールがインストールされていません — 上のエラーを確認してください"
       },
       "form": {
         "title": "Configuration",

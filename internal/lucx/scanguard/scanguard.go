@@ -23,9 +23,19 @@ import (
 	"time"
 )
 
-// DefaultSource is the blocklist shipped as the single default: known
-// government / state-affiliated networks (the same list rkn-guard consumes).
-const DefaultSource = "https://raw.githubusercontent.com/shadow-netlab/traffic-guard-lists/refs/heads/main/public/government_networks.list"
+// DefaultSources is the blocklist bundle shipped as the default: the same
+// community lists rkn-guard consumes (government networks, state-affiliated
+// scanners, CyberOK skipa, AS-network blacklist). Every list refresh aborts
+// on the first broken source and keeps the previous sets, so a dead mirror
+// never silently weakens the guard.
+var DefaultSources = []string{
+	"https://raw.githubusercontent.com/shadow-netlab/traffic-guard-lists/refs/heads/main/public/government_networks.list",
+	"https://raw.githubusercontent.com/shadow-netlab/traffic-guard-lists/refs/heads/main/public/antiscanner.list",
+	"https://raw.githubusercontent.com/shadow-netlab/traffic-guard-lists/refs/heads/main/public/skipa.list",
+	"https://raw.githubusercontent.com/C24Be/AS_Network_List/main/blacklists/blacklist.txt",
+	"https://raw.githubusercontent.com/tread-lightly/CyberOK_Skipa_ips/main/lists/skipa_cidr.txt",
+	"https://raw.githubusercontent.com/Loorrr293/blocklist/main/blocklist.txt",
+}
 
 // fetchLimit and fetchTimeout cap every source download so a broken or
 // hostile mirror cannot OOM the panel.
@@ -53,9 +63,9 @@ type Config struct {
 	Whitelist []string `json:"whitelist"`
 }
 
-// DefaultConfig returns a config with the stock source and no whitelist.
+// DefaultConfig returns a config with the community bundle and no whitelist.
 func DefaultConfig() Config {
-	return Config{Sources: []string{DefaultSource}, Whitelist: []string{}}
+	return Config{Sources: append([]string(nil), DefaultSources...), Whitelist: []string{}}
 }
 
 // ApplyResult reports the last successful apply.
@@ -78,6 +88,10 @@ type ProbedStatus struct {
 	V4Entries      int    `json:"v4Entries"`
 	V6Entries      int    `json:"v6Entries"`
 	KeepOk         bool   `json:"keepOk"`
+	// Drops counts the NEW connections the drop rules have rejected since
+	// the last rule (re)install or reboot — a rough "how much scanning is
+	// hitting this host" gauge, not an audit log.
+	Drops uint64 `json:"drops"`
 }
 
 // ErrUnsupported is returned off Linux; apply is a no-op there.

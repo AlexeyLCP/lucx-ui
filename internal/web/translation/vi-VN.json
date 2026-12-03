@@ -3417,7 +3417,9 @@
         "lastUpdated": "Last list update",
         "never": "never",
         "backend": "Firewall backend",
-        "ipsetMissing": "ipset is not available on this host — install the \"ipset\" package to use the scanner guard."
+        "ipsetMissing": "ipset is not available on this host — install the \"ipset\" package to use the scanner guard.",
+        "drops": "Kết nối đã chặn",
+        "notEnforced": "Đã bật nhưng quy tắc tường lửa chưa được cài đặt — xem lỗi ở trên"
       },
       "form": {
         "title": "Configuration",

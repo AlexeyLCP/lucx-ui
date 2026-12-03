@@ -98,6 +98,7 @@ func nftProbe(st *ProbedStatus, want []int) {
 	if out, err := sgCmd("nft", "list", "chain", "inet", nftTable, nftChain); err == nil {
 		// `nft list chain` puts counters between the match and the verdict
 		// (`… @lucx-sg4 counter packets 1 bytes 52 drop`), so match per line.
+		st.Drops = parseNftDropPackets(string(out))
 		lines := strings.Split(string(out), "\n")
 		for _, line := range lines {
 			line = strings.TrimSpace(line)
@@ -455,6 +456,15 @@ func probeStatus(want []int) ProbedStatus {
 	dump6, err6 := sgCmd("ip6tables", "-w", "5", "-S", "INPUT")
 	if err6 == nil {
 		st.RulesV6 = dropPresent(string(dump6), setName6)
+	}
+	// Drop counters live only in the save dumps (`-S` prints no counters).
+	for _, bin := range []string{"iptables-save", "ip6tables-save"} {
+		if _, lookErr := exec.LookPath(bin); lookErr != nil {
+			continue
+		}
+		if out, err := sgCmd(bin, "-c"); err == nil {
+			st.Drops += parseSaveDropPackets(string(out))
+		}
 	}
 	// KeepOk requires BOTH family dumps; an unreadable dump reports
 	// unsatisfied so the reconcile tick re-applies and re-converges.

@@ -1798,7 +1798,7 @@ export const sections: readonly Section[] = [
         summary:
           'Stored config (enabled, sources, whitelist) merged with the live firewall probe: which backend is active, ipset availability, rule presence per family and the number of installed subnets, plus the last list update time and the last refresh error, if any. LucX-UI only.',
         response:
-          '{\n  "success": true,\n  "obj": {\n    "enabled": true,\n    "sources": ["https://raw.githubusercontent.com/…/government_networks.list"],\n    "whitelist": ["203.0.113.0/24"],\n    "lastUpdated": "2026-11-07T12:00:00Z",\n    "lastError": "",\n    "firewall": { "backend": "iptables", "ipsetAvailable": true, "rulesV4": true, "rulesV6": true, "v4Entries": 5312, "v6Entries": 408, "skipped": 0 }\n  }\n}',
+          '{\n  "success": true,\n  "obj": {\n    "enabled": true,\n    "sources": ["https://raw.githubusercontent.com/…/government_networks.list"],\n    "whitelist": ["203.0.113.0/24"],\n    "lastUpdated": "2026-11-07T12:00:00Z",\n    "lastError": "",\n    "firewall": { "backend": "iptables", "ipsetAvailable": true, "rulesV4": true, "rulesV6": true, "v4Entries": 5312, "v6Entries": 408, "drops": 123, "skipped": 0 }\n  }\n}',
       },
       {
         method: 'POST',

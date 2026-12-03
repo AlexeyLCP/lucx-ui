@@ -113,15 +113,28 @@ func (s *ScanguardService) SaveAndApply(cfg scanguard.Config) (ScanguardStatus, 
 	}
 	var err error
 	if cfg.Enabled {
-		_, err = scanguard.Apply(cfg, s.keepPorts())
+		var res scanguard.ApplyResult
+		res, err = scanguard.Apply(cfg, s.keepPorts())
+		logApplied(res, err)
 	} else {
 		err = scanguard.Disable()
 		if err != nil {
 			logger.Warning("scanguard: disable cleanup:", err)
+		} else {
+			logger.Info("scanguard: disabled — drop rules and sets removed")
 		}
 	}
 	s.recordResult(cfg.Enabled, err)
 	return s.Status(), err
+}
+
+// logApplied makes apply outcomes visible in the panel log — an operator
+// toggling the guard must see whether it actually took.
+func logApplied(res scanguard.ApplyResult, err error) {
+	if err != nil {
+		return
+	}
+	logger.Infof("scanguard: %d v4 + %d v6 subnets installed (%d skipped)", res.V4, res.V6, res.Skipped)
 }
 
 // ForceRefresh re-fetches the lists now (operator button).
@@ -132,7 +145,8 @@ func (s *ScanguardService) ForceRefresh() (ScanguardStatus, error) {
 	if !cfg.Enabled {
 		return s.Status(), scanguard.ErrDisabled
 	}
-	_, err := scanguard.Apply(cfg, s.keepPorts())
+	res, err := scanguard.Apply(cfg, s.keepPorts())
+	logApplied(res, err)
 	s.recordResult(true, err)
 	return s.Status(), err
 }
@@ -194,7 +208,8 @@ func (s *ScanguardService) Reconcile() {
 	if st.RulesV4 && (st.V4Entries > 0 || st.V6Entries > 0) && st.KeepOk && !s.refreshDue() {
 		return
 	}
-	_, err := scanguard.Apply(cfg, ports)
+	res, err := scanguard.Apply(cfg, ports)
+	logApplied(res, err)
 	s.recordResult(true, err)
 }
 

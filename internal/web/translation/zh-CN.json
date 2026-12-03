@@ -3417,7 +3417,9 @@
         "lastUpdated": "Last list update",
         "never": "never",
         "backend": "Firewall backend",
-        "ipsetMissing": "ipset is not available on this host — install the \"ipset\" package to use the scanner guard."
+        "ipsetMissing": "ipset is not available on this host — install the \"ipset\" package to use the scanner guard.",
+        "drops": "已拦截的连接",
+        "notEnforced": "已启用，但防火墙规则未安装 — 请查看上方的错误"
       },
       "form": {
         "title": "Configuration",

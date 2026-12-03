@@ -144,6 +144,14 @@ export default function ScanguardPage() {
                         message={status.lastError}
                       />
                     )}
+                    {status?.enabled && !firewall?.rulesV4 && !firewall?.rulesV6 && (
+                      <Alert
+                        type="warning"
+                        showIcon
+                        style={{ marginBottom: 12 }}
+                        message={t('pages.scanguard.status.notEnforced')}
+                      />
+                    )}
                     <Descriptions column={1} size="small">
                       <Descriptions.Item label={t('pages.scanguard.status.state')}>
                         <Badge
@@ -157,6 +165,9 @@ export default function ScanguardPage() {
                       </Descriptions.Item>
                       <Descriptions.Item label={t('pages.scanguard.status.entries')}>
                         {entries}
+                      </Descriptions.Item>
+                      <Descriptions.Item label={t('pages.scanguard.status.drops')}>
+                        {firewall?.drops ?? 0}
                       </Descriptions.Item>
                       <Descriptions.Item label={t('pages.scanguard.status.rules')}>
                         {firewall?.rulesV4

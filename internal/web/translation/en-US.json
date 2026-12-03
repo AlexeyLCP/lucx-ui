@@ -3417,7 +3417,9 @@
         "backend": "Firewall backend",
         "lastUpdated": "Last list update",
         "never": "never",
-        "ipsetMissing": "ipset is not available on this host — install the \"ipset\" package to use the scanner guard."
+        "ipsetMissing": "ipset is not available on this host — install the \"ipset\" package to use the scanner guard.",
+        "drops": "Dropped connections",
+        "notEnforced": "Enabled, but the firewall rules are not installed — see the error above"
       },
       "form": {
         "title": "Configuration",

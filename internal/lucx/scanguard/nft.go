@@ -120,6 +120,74 @@ func nftKeepRefOf(line string) (keepRef, bool) {
 	return keepRef{}, false
 }
 
+// parseNftDropPackets sums `counter packets N` over the owned drop rules in
+// an `nft list chain` dump. nft tracks per-rule counters internally and
+// renders them even without an explicit counter statement.
+func parseNftDropPackets(text string) uint64 {
+	var total uint64
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasSuffix(line, "drop") {
+			continue
+		}
+		if !strings.Contains(line, "@"+setName4) && !strings.Contains(line, "@"+setName6) {
+			continue
+		}
+		fields := strings.Fields(line)
+		for i, f := range fields {
+			if f == "packets" && i+1 < len(fields) {
+				if n, err := strconv.ParseUint(fields[i+1], 10, 64); err == nil {
+					total += n
+				}
+			}
+		}
+	}
+	return total
+}
+
+// parseSaveDropPackets sums the [packets:bytes] counters of the owner drop
+// rules in an `iptables-save -c` / `ip6tables-save -c` dump. The counter
+// token's position in the rule varies across iptables versions, so matching
+// is by shape: a bracketed `[N:M]` field on an owner drop line.
+func parseSaveDropPackets(text string) uint64 {
+	var total uint64
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "-A INPUT ") {
+			continue
+		}
+		if !strings.Contains(line, firewallOwner) || !strings.Contains(line, "-j DROP") {
+			continue
+		}
+		for _, f := range strings.Fields(line) {
+			if !strings.HasPrefix(f, "[") || !strings.HasSuffix(f, "]") {
+				continue
+			}
+			pkts, bytes, ok := strings.Cut(strings.Trim(f, "[]"), ":")
+			if !ok || !isUint(pkts) {
+				continue
+			}
+			n, err := strconv.ParseUint(pkts, 10, 64)
+			if err == nil && isUint(bytes) {
+				total += n
+			}
+		}
+	}
+	return total
+}
+
+func isUint(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 // tunnel-port keep infrastructure — shared by both firewall backends
 // (platform-neutral so nft.go and the guarded helpers compile everywhere).
 

@@ -547,6 +547,33 @@ install_base() {
             apt-get update && apt-get install -y -q cron curl tar tzdata socat ca-certificates openssl
             ;;
     esac
+    # LUCX-HOOK: scanner guard deps (lucx.393) — best-effort, the native
+    # nftables backend covers hosts where the packages are unavailable.
+    case "${release}" in
+        fedora | amzn | virtuozzo | rhel | almalinux | rocky | ol)
+            dnf install -y -q ipset iptables > /dev/null 2>&1 || true
+            ;;
+        centos)
+            if [[ "${VERSION_ID}" =~ ^7 ]]; then
+                yum install -y -q ipset iptables > /dev/null 2>&1 || true
+            else
+                dnf install -y -q ipset iptables > /dev/null 2>&1 || true
+            fi
+            ;;
+        arch | manjaro | parch)
+            pacman -Sy --noconfirm ipset iptables > /dev/null 2>&1 || true
+            ;;
+        opensuse-tumbleweed | opensuse-leap)
+            zypper -q install -y ipset iptables > /dev/null 2>&1 || true
+            ;;
+        alpine)
+            apk add ipset iptables > /dev/null 2>&1 || true
+            ;;
+        *)
+            apt-get install -y -q ipset iptables > /dev/null 2>&1 || true
+            ;;
+    esac
+    # END LUCX-HOOK
 }
 
 gen_random_string() {

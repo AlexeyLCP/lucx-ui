@@ -20,6 +20,7 @@ export const ScanguardFirewallSchema = z.object({
   rulesV6: z.boolean(),
   v4Entries: z.number(),
   v6Entries: z.number(),
+  drops: z.number(),
 });
 export type ScanguardFirewall = z.infer<typeof ScanguardFirewallSchema>;
 

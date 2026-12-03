@@ -172,3 +172,36 @@ func TestPublicOnlyDialContextRefuses(t *testing.T) {
 		t.Fatal("public unicast addresses must pass the guard")
 	}
 }
+
+func TestDefaultConfigHasCommunityBundle(t *testing.T) {
+	cfg := DefaultConfig()
+	if len(cfg.Sources) != len(DefaultSources) {
+		t.Fatalf("DefaultConfig has %d sources, want %d", len(cfg.Sources), len(DefaultSources))
+	}
+	for _, src := range cfg.Sources {
+		if !strings.HasPrefix(src, "https://") {
+			t.Errorf("default source %q is not https", src)
+		}
+	}
+}
+
+func TestParseNftDropPackets(t *testing.T) {
+	text := "ct state new udp dport 46000 counter packets 0 bytes 0 accept\n" +
+		"ct state new ip saddr @lucx-sg4 counter packets 41 bytes 2460 drop\n" +
+		"ct state new ip6 saddr @lucx-sg6 counter packets 0 bytes 0 drop\n" +
+		"ct state new ip saddr @foreign counter packets 7 bytes 420 drop\n"
+	if got := parseNftDropPackets(text); got != 41 {
+		t.Fatalf("parseNftDropPackets = %d, want 41 (only owned set rules count)", got)
+	}
+}
+
+func TestParseSaveDropPackets(t *testing.T) {
+	text := "-A INPUT -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT [100:8000]\n" +
+		"-A INPUT -p udp -m udp --dport 46000 [5:400] -j ACCEPT\n" +
+		"-A INPUT -m conntrack --ctstate NEW -m set --match-set lucx-sg4 src -m comment --comment lucx-scanguard -j DROP [41:2460]\n" +
+		`-A INPUT -m conntrack --ctstate NEW -m set --match-set lucx-sg6 src -m comment --comment "lucx-scanguard" -j DROP [7:420]` + "\n" +
+		"-A INPUT -m conntrack --ctstate NEW -m comment --comment lucx-scanguard-keep -j ACCEPT [1:60]\n"
+	if got := parseSaveDropPackets(text); got != 48 {
+		t.Fatalf("parseSaveDropPackets = %d, want 48 (drops only, both families)", got)
+	}
+}

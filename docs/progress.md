@@ -1,5 +1,44 @@
 # LucX-UI — Прогресс
 
+## lucx.393 — Scanner Guard: дефолтные списки, ipset из скриптов, счётчик дропов, логи
+
+Фидбек из чата (Игорь + Mr. Zaic, 03.12): «активации требует», «напишите
+списки по умолчанию», «счётчик сработавших блокировок», «не понятно, вкл или
+нет».
+
+- **ipset из скриптов:** `install_base()` в `install.sh` и `update.sh` получил
+  LUCX-HOOK с best-effort установкой `ipset iptables` под каждый PM (apt/dnf/
+  yum/pacman/zypper/apk, все `|| true`) — нативный nft-бэкенд остаётся
+  запасным для хостов без пакетов.
+- **Дефолтные списки:** `DefaultSource` (1 URL) → `DefaultSources` (6 URL —
+  government/antiscanner/skipa из traffic-guard-lists, AS_Network_List,
+  CyberOK skipa, Loorrr293 blocklist). Сохранённые конфиги не трогаем
+  (operator-owned), свежие установки получают бандл сразу. Строгий парс не
+  менялся: битый источник прерывает обновление и оставляет прошлые сеты.
+- **Счётчик дропов:** `ProbedStatus.drops` (uint64) — соединения, отброшенные
+  DROP-правилами с последней (пере)установки правил/ребута. nft: парсинг
+  `counter packets N` из `nft list chain` (правила и так несут счётчики);
+  iptables: `iptables-save -c` / `ip6tables-save -c`, поиск `[packets:bytes]`
+  на owner-строках с `-j DROP` (позиция счётчика в правиле зависит от версии
+  iptables, матчится форма). Парсеры платформо-нейтральные (nft.go) с
+  юнит-тестами; `sudo apt install ipset` больше не нужен из коробки.
+- **Логи + UI:** `logApplied` пишет `scanguard: N v4 + M v6 subnets installed
+  (X skipped)` при успехе, `scanguard: disabled` при выключении; failures
+  логировались и раньше. На странице: строка «Dropped connections»
+  (`status.drops`) и предупреждающий алерт `status.notEnforced` когда
+  включено, но обе семьи правил отсутствуют. Новые ключи во всех 14 локалях
+  (dead-keys контракт цел).
+- `ProbedStatus` менял JSON → `npm run gen` перегенерил openapi.json
+  (+ пример в endpoints.ts). Тесты: `TestDefaultConfigHasCommunityBundle`,
+  `TestParseNftDropPackets`, `TestParseSaveDropPackets`; `go build/vet`,
+  gofumpt, `npm run typecheck`/`lint` — зелёные. Linux-бэкенд
+  (`firewall_linux_test.go`) гоняет CI; живая проверка счётчика на стенде —
+  owed.
+
+**lucxVersion:** lucx.393
+
+---
+
 ## lucx.392 — AWG kmod pin → v3.1.20261113-02
 
 The protocol-pin sweep skipped the AmneziaWG kernel module: the panel-side

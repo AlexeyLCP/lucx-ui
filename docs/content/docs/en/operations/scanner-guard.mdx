@@ -11,16 +11,17 @@ never at risk of a false ban).
 
 ## Requirements
 
-- Linux host with `iptables` and `ipset` (`apt install ipset` / the
-  distribution equivalent — the page shows a hint when `ipset` is missing).
+- Linux host with `iptables` and `ipset` — the panel install and update
+  scripts install both automatically; on hosts without them the guard falls
+  back to native `nftables`, and the page shows a hint when neither exists.
 - The panel process needs rights to manage netfilter (root or the shipped
   systemd unit's capabilities).
 
 ## Use it
 
-1. Open **Scanner Guard** (`/scanguard`), review the default list source
-   (shadow-netlab `government_networks.list`) and press **Save & apply** with
-   the toggle on.
+1. Open **Scanner Guard** (`/scanguard`), review the default six-source
+   community bundle (government networks, anti-scanner and skipa lists) and
+   press **Save & apply** with the toggle on.
 2. The panel fetches every source, parses `one CIDR or IP per line`, drops
    subnets that are too broad or private, subtracts your whitelist and
    **atomically swaps** the `lucx-sg4` / `lucx-sg6` ipset sets.
@@ -29,6 +30,9 @@ never at risk of a false ban).
    touched, so a live SSH from a listed subnet survives a list refresh.
 4. The reconcile job re-applies rules lost to reboot or an iptables flush
    (fail2ban/docker) and re-fetches the lists at most once per 6 hours.
+5. The status card shows **Dropped connections** — how many NEW connections
+   the drop rules rejected since the last rule reinstall or reboot. It is a
+   rough gauge, not an audit log: the counters reset on reboot.
 
 ## Safety properties
 

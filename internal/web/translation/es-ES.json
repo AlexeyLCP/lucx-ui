@@ -3417,7 +3417,9 @@
         "lastUpdated": "Last list update",
         "never": "never",
         "backend": "Firewall backend",
-        "ipsetMissing": "ipset is not available on this host — install the \"ipset\" package to use the scanner guard."
+        "ipsetMissing": "ipset is not available on this host — install the \"ipset\" package to use the scanner guard.",
+        "drops": "Conexiones bloqueadas",
+        "notEnforced": "Activado, pero las reglas del cortafuegos no están instaladas — mira el error de arriba"
       },
       "form": {
         "title": "Configuration",

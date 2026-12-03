@@ -3417,7 +3417,9 @@
         "lastUpdated": "Last list update",
         "never": "never",
         "backend": "Firewall backend",
-        "ipsetMissing": "ipset is not available on this host — install the \"ipset\" package to use the scanner guard."
+        "ipsetMissing": "ipset is not available on this host — install the \"ipset\" package to use the scanner guard.",
+        "drops": "اتصالات مسدودشده",
+        "notEnforced": "فعال است، اما قوانین فایروال نصب نشده‌اند — خطای بالا را ببینید"
       },
       "form": {
         "title": "Configuration",
