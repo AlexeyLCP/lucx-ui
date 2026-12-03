@@ -1,5 +1,18 @@
 # LucX-UI — Прогресс
 
+## lucx.391 — mtproxy падал на старте: LimitNOFILE зажат дроп-ином
+
+Чистая установка 390: ТГ веб-прокси (mtproxy) не стартует — `fatal: cannot
+raise open file limit to 65552`. Причина: наш `bin/lucx-host-tune.sh` пишет
+`10-lucx-limits.conf` с `LimitNOFILE=65535` (soft = hard), а mtproxy работает
+под непривилегированным `lucx-mtproxy` и не может поднять hard-лимит выше.
+На старых серверах работало, потому что дроп-ин появился в 390 (issue #215) —
+«на свежей установке сразу, на старой — никогда». Фикс: `LimitNOFILE=1048576`
+в `bin/lucx-host-tune.sh` + апгрейд уже существующего дроп-ина со старым
+значением (повторный запуск скрипта при апдейте чинит живые серверы
+без ручного `99-fix-mtproxy.conf`). Пин `TestInstallScriptWiresHostTune`
+обновлён на 1048576.
+
 ## lucx.390 — смержены PR #254 и #255 (Aitamij, ревью 02.12)
 
 Плюс фикс флейка race CI (упал на main после мержа PR): DATA RACE в
@@ -458,7 +471,7 @@ pending** (update-dev + uid probes).
   — the 3X-UI_KIT-inspired "auto host setup" ask, kept to the LucX-consistent
   minimal surface: QUIC/UDP sysctl buffers (`rmem/wmem 32M`, `udp_min 16K`,
   `tcp_fastopen=3` — below ~7 MiB quic-go throttles loudly, seen as a warning
-  in our own CI logs), an `x-ui` `LimitNOFILE=65535` systemd drop-in, both
+  in our own CI logs), an `x-ui` `LimitNOFILE` systemd drop-in, both
   idempotent, never fatal (no `set -e`), opt-out `LUCX_HOST_TUNE=0`. BBR stays
   owned by x-ui.sh's `99-bbr-x-ui.conf` — a separate file, no fight. Shipped in
   the release tarball next to `lucx-acme.sh` (`release.yml` copy + layout

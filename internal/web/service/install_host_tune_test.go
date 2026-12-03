@@ -41,7 +41,7 @@ func TestInstallScriptWiresHostTune(t *testing.T) {
 	for _, want := range []string{
 		`LUCX_HOST_TUNE:-1`,
 		"99-lucx-host-tune.conf",
-		"LimitNOFILE=65535",
+		"LimitNOFILE=1048576",
 		"exit 0",
 	} {
 		if !strings.Contains(sg, want) {
