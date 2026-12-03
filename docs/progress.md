@@ -1,5 +1,38 @@
 # LucX-UI — Прогресс
 
+## lucx.392 — AWG kmod pin → v3.1.20261113-02
+
+The protocol-pin sweep skipped the AmneziaWG kernel module: the panel-side
+`scripts/install-amneziawg-kernel.sh` was already at `v3.1.20261113`, but
+`bin/install-awg-module.sh` (the `x-ui update` rebuild path) was still pinned
+to `v3.1.20260906`. Both now pin upstream head.
+
+- `amneziawg-linux-kernel-module` `v3.1.20261113-02` = `63ed35de3d3f` (5 commits
+  over `v3.1.20260906`): compat guard for the Ubuntu backport of
+  `setup_udp_tunnel_sock` (UTS_UBUNTU_RELEASE_ABI ≥ 38), two junk-spec hardening
+  fixes (reject negative tag sizes, bound aggregate junk packet size) and the
+  version bump. No UAPI/netlink change → panel tools pin stays `v3.1.20260812`
+  (upstream head, no release cut since).
+- `bin/install-awg-module.sh`: `AWG_KMOD_PIN` `4569c4c67f3a` → `63ed35de3d3f`,
+  `AWG_KMOD_TAG` → `v3.1.20261113-02`. Upstream rewrapped the version-gated
+  udp_tunnel macro block in `compat/compat.h`, so the in-script signature-probe
+  patcher's needle was updated to the new 9-line block (verified: patch applies
+  byte-for-byte against the upstream `v3.1.20261113-02` compat.h and leaves
+  `wg_setup_udp_tunnel_sock` in tree). Old upstream now ships the tag value in
+  `version.h` itself, so the stamp sed is a no-op at this pin; kept for trees
+  that freeze again.
+- `scripts/install-amneziawg-kernel.sh`: `MODULE_TAG`/`MODULE_COMMIT` →
+  `v3.1.20261113-02` / `63ed35de3d3f` (was plain `v3.1.20261113`).
+- Already at head, no change: `go.mod` amneziawg-go `v3.1.20261116` (upstream
+  master == tag).
+- Next `x-ui update`: marker SHA mismatch → one DKMS rebuild on affected hosts
+  (existing `--no-kernel-upgrade` / `.awg-reboot-needed` flow unchanged).
+- Owed: live DKMS rebuild on the stand (`Cores → Rebuild`) before release.
+
+**lucxVersion:** lucx.392
+
+---
+
 ## lucx.391 — mtproxy падал на старте: LimitNOFILE зажат дроп-ином
 
 Чистая установка 390: ТГ веб-прокси (mtproxy) не стартует — `fatal: cannot

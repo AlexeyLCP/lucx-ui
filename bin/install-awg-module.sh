@@ -59,10 +59,10 @@ done
 # PACKAGE_VERSION is always "1.0.0" (v1 and v3 alike), so a version string
 # cannot discriminate builds.
 AWG_MODULE_MARKER="/etc/x-ui/.awg-module-version"
-AWG_KMOD_PIN="4569c4c67f3a57414969260cafbbd04694fbaae0"
+AWG_KMOD_PIN="63ed35de3d3f135b17e8eae0b84949e7700303be"
 # Tag of the same commit, stamped into src/version.h before the DKMS build —
 # see the stamp comment in the build block.
-AWG_KMOD_TAG="v3.1.20260906"
+AWG_KMOD_TAG="v3.1.20261113-02"
 AWG_TOOLS_PIN="ee0f0a9aa34ff0a0da4b3433b9512781cfe02843"
 
 # Prefer a GitHub tarball over `git fetch`. git-smart-HTTP 401 prompts
@@ -210,7 +210,9 @@ text = open(path, encoding="utf-8", errors="surrogateescape").read()
 needle = """\
 #if LINUX_VERSION_CODE < KERNEL_VERSION(7, 1, 5)
 #include <net/udp_tunnel.h>
+#if !(defined(UTS_UBUNTU_RELEASE_ABI) && LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0) && UTS_UBUNTU_RELEASE_ABI >= 38)
 #define setup_udp_tunnel_sock(net, sk, sock_cfg) setup_udp_tunnel_sock(net, sk->sk_socket, sock_cfg)
+#endif
 #define udp_tunnel_sock_release(sk) udp_tunnel_sock_release(sk->sk_socket)
 #endif
 """
@@ -707,7 +709,9 @@ if [[ $AWG_NEED_MODULE -eq 1 ]]; then
         echo -e "${YELLOW}Патч blake2s zinc не применился — Ubuntu 20.04 5.4 может не собраться.${NC}"
 
     # Upstream froze WIREGUARD_VERSION "3.1.20260812" in src/version.h on every
-    # tag since 0812: Kbuild -D's the version only when the make variable is set
+    # tag from 0812 through 0906 (v3.1.20261113-02 finally ships the tag value
+    # itself, making this sed a no-op there); it stays because a future tag may
+    # freeze again: Kbuild -D's the version only when the make variable is set
     # and DKMS's plain build never sets it, so /sys/module/amneziawg/version
     # (dashboard pill) and modinfo would keep reporting the frozen number for
     # every pin we build. Stamp our tag instead. Parseable X.Y only — the Go
