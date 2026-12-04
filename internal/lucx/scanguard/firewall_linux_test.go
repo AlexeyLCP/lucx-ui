@@ -77,7 +77,7 @@ func TestApplySwapsSetsAndEnsuresRules(t *testing.T) {
 		return []byte("1.2.3.0/24\n2001:db8::/32\n"), nil
 	}
 
-	res, err := Apply(Config{Sources: []string{DefaultSource}, Whitelist: []string{"203.0.113.0/24"}}, nil)
+	res, err := Apply(Config{Sources: DefaultSources, Whitelist: []string{"203.0.113.0/24"}}, nil)
 	if err != nil {
 		t.Fatalf("apply: %v", err)
 	}
@@ -137,7 +137,7 @@ func TestApplyInsertsKeepPorts(t *testing.T) {
 		return []byte("1.2.3.0/24\n"), nil
 	}
 
-	if _, err := Apply(Config{Sources: []string{DefaultSource}}, []int{56000, 46000, 46000}); err != nil {
+	if _, err := Apply(Config{Sources: DefaultSources}, []int{56000, 46000, 46000}); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
 
@@ -334,7 +334,7 @@ func TestNftBackendApplyAndRemove(t *testing.T) {
 		return []byte("1.2.3.0/24\n5.6.7.0/24\n"), nil
 	}
 
-	res, err := Apply(Config{Sources: []string{DefaultSource}}, []int{46000})
+	res, err := Apply(Config{Sources: DefaultSources}, []int{46000})
 	if err != nil {
 		t.Fatalf("apply: %v", err)
 	}

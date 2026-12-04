@@ -14144,6 +14144,7 @@
                       "rulesV6": true,
                       "v4Entries": 5312,
                       "v6Entries": 408,
+                      "drops": 123,
                       "skipped": 0
                     }
                   }
