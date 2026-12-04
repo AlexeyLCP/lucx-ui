@@ -245,7 +245,7 @@ func (s *InboundService) GatewayApply(gatewayID int, req GatewayApplyRequest) er
 		cfg.PanelRoutes = routes
 	}
 	siteHost, _ := selectedSiteHost(rows, selected)
-	insidePath, err := applyInside(byID, rows, inside, req.Paths, siteHost)
+	insidePath, err := applyInside(byID, rows, selected, inside, req.Paths, siteHost)
 	if err != nil {
 		return err
 	}
@@ -675,21 +675,25 @@ func gatewayHost(id int, row tunnel.PreviewRow, inside bool, site, path string) 
 	return h
 }
 
-// applyInside parks WS/HTTPUpgrade behind the Cover path and records the path
-// used for the subscription host. Cover settings are mutated in memory; the
-// caller saves them with the rest of the snapshot.
-func applyInside(byID map[int]*model.Inbound, rows []tunnel.PreviewRow, inside map[int]bool, paths map[string]string, site string) (map[int]string, error) {
+// applyInside parks WS/HTTPUpgrade/XHTTP/SplitHTTP behind the selected Cover
+// path and records the path used for the subscription host. Cover settings are
+// mutated in memory; the caller saves them with the rest of the snapshot.
+func applyInside(byID map[int]*model.Inbound, rows []tunnel.PreviewRow, selected map[int]bool, inside map[int]bool, paths map[string]string, site string) (map[int]string, error) {
 	out := map[int]string{}
 	if len(inside) == 0 {
 		return out, nil
 	}
 	var cover *model.Inbound
 	for _, row := range rows {
-		if row.Protocol == string(model.Cover) {
-			if ib := byID[row.InboundID]; ib != nil {
-				cover = ib
-				break
-			}
+		if row.Protocol != string(model.Cover) {
+			continue
+		}
+		if selected != nil && !selected[row.InboundID] {
+			continue
+		}
+		if ib := byID[row.InboundID]; ib != nil {
+			cover = ib
+			break
 		}
 	}
 	if cover == nil {
@@ -706,7 +710,11 @@ func applyInside(byID map[int]*model.Inbound, rows []tunnel.PreviewRow, inside m
 			path = strings.TrimSpace(paths[strconv.Itoa(id)])
 		}
 		if path == "" || path == "/" {
-			path = "/" + random.NumLower(12)
+			if existing := strings.TrimSpace(row.Path); existing != "" && existing != "/" {
+				path = existing
+			} else {
+				path = "/" + random.NumLower(12)
+			}
 		}
 		dest := fmt.Sprintf("127.0.0.1:%d", row.NewPort)
 		next, err := tunnel.AppendCoverRoute(cover.Settings, path, dest)
@@ -714,7 +722,7 @@ func applyInside(byID map[int]*model.Inbound, rows []tunnel.PreviewRow, inside m
 			return nil, err
 		}
 		cover.Settings = next
-		ib.StreamSettings = tunnel.SetPlainPath(ib.StreamSettings, path)
+		ib.StreamSettings = tunnel.SetPlainPathWithHost(ib.StreamSettings, path, site)
 		out[id] = path
 	}
 	return out, nil
