@@ -198,9 +198,7 @@ export default function MaskingPage() {
   );
   const naiveSites = shown.filter(
     (s) =>
-      chosen.includes(s.inboundId) &&
-      (s.protocol === 'cover' || s.protocol === 'tproxy') &&
-      s.sni,
+      chosen.includes(s.inboundId) && (s.protocol === 'cover' || s.protocol === 'tproxy') && s.sni,
   );
   const activeNaiveSite = naiveSites.find((s) => s.inboundId === naiveCoverId) ?? naiveSites[0];
   const ready = slimQuery.isFetched && (!gateway || previewQuery.isFetched);

@@ -473,9 +473,8 @@ func TestNaiveMatchedByAnyCover(t *testing.T) {
 }
 
 func TestCoverInstanceMultiCoverNoFalseNaiveWarning(t *testing.T) {
-	dir := t.TempDir()
-	certA, keyA := writeTestCert(t, dir, time.Now().Add(24*time.Hour), "id.example.com")
-	certB, keyB := writeTestCert(t, dir, time.Now().Add(24*time.Hour), "xid.example.com")
+	certA, keyA := writeTestCert(t, t.TempDir(), time.Now().Add(24*time.Hour), "id.example.com")
+	certB, keyB := writeTestCert(t, t.TempDir(), time.Now().Add(24*time.Hour), "xid.example.com")
 
 	coverA := &model.Inbound{
 		Id: 10, Protocol: model.Cover, Enable: true, Port: 443,
