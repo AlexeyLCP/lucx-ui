@@ -93,9 +93,9 @@ func GatewayInstanceFromInbound(ib *model.Inbound, others []*model.Inbound, secr
 			if o == nil {
 				continue
 			}
-			site, certFile := gatewaySiteBlock(o, others, secret, panelCert, panelKey)
-			if site != "" && o.Protocol == model.Cover {
-				globals = append(globals, gatewayCoverGlobals(o, others, secret, panelCert, panelKey))
+			site, certFile, global := gatewaySiteBlock(o, others, secret, panelCert, panelKey)
+			if site != "" && global != "" {
+				globals = append(globals, global)
 			}
 			chanName := GatewayChanKey(o)
 			if site != "" {
@@ -169,15 +169,16 @@ func naiveHiddenOn(others []*model.Inbound, host string, secret []byte) (*NaiveC
 	return nil, nil
 }
 
-// gatewaySiteBlock renders the site block one absorbed caddy-class inbound
-// contributes to the unified gateway Caddyfile. Returns the cert path so the
-// instance fingerprint tracks renewals. Empty site = the inbound stays down.
-func gatewaySiteBlock(o *model.Inbound, others []*model.Inbound, secret []byte, panelCert, panelKey string) (site, certFile string) {
+// gatewaySiteBlock renders the site block (and optional global-options snippet)
+// one absorbed caddy-class inbound contributes to the unified gateway Caddyfile.
+// Returns the cert path so the instance fingerprint tracks renewals. Empty site
+// means the inbound stays down.
+func gatewaySiteBlock(o *model.Inbound, others []*model.Inbound, secret []byte, panelCert, panelKey string) (site, certFile, global string) {
 	switch o.Protocol {
 	case model.Naive:
 		ncfg, ok := ConfigFromInbound(o)
 		if !ok || ncfg.UseRawConfig || ncfg.BehindCover || ncfg.HideOn443 {
-			return "", ""
+			return "", "", ""
 		}
 		if ncfg.UseAcme || strings.TrimSpace(ncfg.CertFile) == "" || strings.TrimSpace(ncfg.KeyFile) == "" {
 			ncfg.UseAcme = false
@@ -187,28 +188,28 @@ func gatewaySiteBlock(o *model.Inbound, others []*model.Inbound, secret []byte, 
 		extra := naiveClientAuth(secret, o)
 		if err := ncfg.ValidateInbound(len(extra) > 0); err != nil {
 			logger.Warningf("tunnel: gateway naive-%d site skipped: %v", o.Id, err)
-			return "", ""
+			return "", "", ""
 		}
-		return ncfg.RenderSite(NaiveKey(o.Id), extra, AccessLogPath(NaiveKey(o.Id))), ncfg.CertFile
+		return ncfg.RenderSite(NaiveKey(o.Id), extra, AccessLogPath(NaiveKey(o.Id))), ncfg.CertFile, ""
 	case model.Cover:
 		ccfg, ok := CoverConfigFromInbound(o)
 		if !ok {
-			return "", ""
+			return "", "", ""
 		}
 		att, cf, kf, ok := coverAttachFor(o, ccfg, others, secret, panelCert, panelKey)
 		if !ok {
-			return "", ""
+			return "", "", ""
 		}
 		// Loopback too: REALITY steal rows point at 127.0.0.1:<cover port>.
 		att.bind = "l4chan/" + CoverKey(o.Id) + " 127.0.0.1"
 		if o.Port > 0 {
 			att.httpsPort = o.Port
 		}
-		return RenderCoverSite(ccfg.Hostname, cf, kf, att), cf
+		return RenderCoverSite(ccfg.Hostname, cf, kf, att), cf, coverLocalServers(att)
 	case model.Tproxy:
 		tcfg, ok := TproxyConfigFromInbound(o)
 		if !ok || tcfg.BehindCover {
-			return "", ""
+			return "", "", ""
 		}
 		cf, kf := tcfg.ResolveCertPaths(panelCert, panelKey)
 		port := o.Port
@@ -216,23 +217,9 @@ func gatewaySiteBlock(o *model.Inbound, others []*model.Inbound, secret []byte, 
 			port = 443
 		}
 		naive, auth := naiveHiddenOn(others, tcfg.Hostname, secret)
-		return RenderTproxySite(tcfg.Hostname, port, cf, kf, tproxyLoopback(o.Id, 2), TproxyCaddyKey(o.Id), gatewayPanelRoutes(others), naive, auth), cf
+		return RenderTproxySite(tcfg.Hostname, port, cf, kf, tproxyLoopback(o.Id, 2), TproxyCaddyKey(o.Id), gatewayPanelRoutes(others), naive, auth), cf, ""
 	}
-	return "", ""
-}
-
-// gatewayCoverGlobals is the cover's global-options part (its local site
-// listeners) for the unified gateway Caddyfile.
-func gatewayCoverGlobals(o *model.Inbound, others []*model.Inbound, secret []byte, panelCert, panelKey string) string {
-	ccfg, ok := CoverConfigFromInbound(o)
-	if !ok {
-		return ""
-	}
-	att, _, _, ok := coverAttachFor(o, ccfg, others, secret, panelCert, panelKey)
-	if !ok {
-		return ""
-	}
-	return coverLocalServers(att)
+	return "", "", ""
 }
 
 // GatewayAbsorbed reports whether an applied unified gateway already serves

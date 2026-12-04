@@ -139,11 +139,13 @@ func CoverInstanceFromInbound(ib *model.Inbound, others []*model.Inbound, secret
 // StandaloneCoverInstance is the cover's own sidecar: off while a unified
 // gateway serves the site, which also holds the cover's loopback port.
 func StandaloneCoverInstance(ib *model.Inbound, all []*model.Inbound, secret []byte, panelCert, panelKey string) (Instance, bool) {
-	inst, ok := CoverInstanceFromInbound(ib, all, secret, panelCert, panelKey)
-	if ok && GatewayAbsorbed(ib, all) {
-		inst.Enabled = false
+	if ib == nil || ib.Protocol != model.Cover {
+		return Instance{}, false
 	}
-	return inst, ok
+	if GatewayAbsorbed(ib, all) {
+		return Instance{Core: Cover, Key: CoverKey(ib.Id), Enabled: false}, true
+	}
+	return CoverInstanceFromInbound(ib, all, secret, panelCert, panelKey)
 }
 
 // coverAttachFor resolves certs, public source and attached naive/tproxy for
@@ -199,7 +201,7 @@ func coverAttachFor(ib *model.Inbound, cfg CoverConfig, others []*model.Inbound,
 			att.publicUpstream = ""
 		case model.Naive:
 			ncfg, ok := ConfigFromInbound(o)
-			if ok && ncfg.BehindCover && !naiveMatchesCover(ncfg, cfg.Hostname) {
+			if ok && ncfg.BehindCover && !naiveMatchesCover(ncfg, cfg.Hostname) && !naiveMatchedByAnyCover(ncfg, others) {
 				logger.Warningf("tunnel: cover-%d: naive-%d (%s) is not served by hostname %q", ib.Id, o.Id, ncfg.Remark, cfg.Hostname)
 			}
 		}
@@ -360,6 +362,22 @@ func naiveMatchesCover(n NaiveConfig, hostname string) bool {
 	}
 	d := strings.ToLower(strings.TrimSpace(n.Domain))
 	return d == "" || d == h
+}
+
+// naiveMatchedByAnyCover reports whether any enabled local Cover inbound in
+// others matches this Naive's hostname, preventing secondary Covers (such as a
+// dedicated XHTTP Cover) from logging false mismatch warnings on every tick.
+func naiveMatchedByAnyCover(n NaiveConfig, others []*model.Inbound) bool {
+	for _, o := range others {
+		cfg, ok := CoverConfigFromInbound(o)
+		if !ok || o.NodeID != nil || !cfg.Enabled {
+			continue
+		}
+		if naiveMatchesCover(n, cfg.Hostname) {
+			return true
+		}
+	}
+	return false
 }
 
 // NaiveFrontedByCover is true when a runnable cover inbound will inject this
