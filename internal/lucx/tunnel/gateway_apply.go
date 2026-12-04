@@ -422,8 +422,9 @@ func SetInboundSNI(ib *model.Inbound, sni string) {
 }
 
 // CanHideInside reports a stock client that can share the Cover hostname:
-// WS or HTTPUpgrade on VLESS/VMess/Trojan/Shadowsocks, or Naive. REALITY has
-// no HTTP path. The returned path is the one already on the inbound.
+// WS, HTTPUpgrade, XHTTP, or SplitHTTP on VLESS/VMess/Trojan/Shadowsocks, or
+// Naive. REALITY has no plain HTTP path. The returned path is the one already
+// on the inbound.
 func CanHideInside(ib *model.Inbound) (bool, string) {
 	if ib == nil {
 		return false, ""
@@ -437,10 +438,25 @@ func CanHideInside(ib *model.Inbound) (bool, string) {
 		return false, ""
 	}
 	netw, sec := parseStream(ib.StreamSettings)
-	if sec == "reality" || (netw != "ws" && netw != "httpupgrade") {
+	if sec == "reality" || xrayPathSettingsKey(netw) == "" {
 		return false, ""
 	}
 	return true, streamPath(ib.StreamSettings, netw)
+}
+
+func xrayPathSettingsKey(network string) string {
+	switch strings.ToLower(strings.TrimSpace(network)) {
+	case "ws":
+		return "wsSettings"
+	case "httpupgrade":
+		return "httpupgradeSettings"
+	case "xhttp":
+		return "xhttpSettings"
+	case "splithttp":
+		return "splithttpSettings"
+	default:
+		return ""
+	}
 }
 
 func streamPath(raw, network string) string {
@@ -448,7 +464,11 @@ func streamPath(raw, network string) string {
 	if json.Unmarshal([]byte(raw), &m) != nil || m == nil {
 		return ""
 	}
-	ts, _ := m[xrayTransportSettingsKey(network)].(map[string]any)
+	key := xrayPathSettingsKey(network)
+	if key == "" {
+		return ""
+	}
+	ts, _ := m[key].(map[string]any)
 	if ts == nil {
 		return ""
 	}
@@ -456,9 +476,16 @@ func streamPath(raw, network string) string {
 	return strings.TrimSpace(p)
 }
 
-// SetPlainPath points a WS/HTTPUpgrade inbound at path and drops TLS. Cover
-// terminates the site certificate; the loopback hop is plain HTTP.
+// SetPlainPath points a WS/HTTPUpgrade/XHTTP/SplitHTTP inbound at path and
+// drops TLS. Cover terminates the site certificate; the loopback hop is plain
+// HTTP (or h2c for XHTTP/SplitHTTP).
 func SetPlainPath(stream, path string) string {
+	return SetPlainPathWithHost(stream, path, "")
+}
+
+// SetPlainPathWithHost is like SetPlainPath and also sets the transport host
+// for XHTTP/SplitHTTP so Xray accepts the Cover hostname forwarded by Caddy.
+func SetPlainPathWithHost(stream, path, host string) string {
 	raw := strings.TrimSpace(stream)
 	if raw == "" {
 		raw = "{}"
@@ -468,7 +495,7 @@ func SetPlainPath(stream, path string) string {
 		return stream
 	}
 	netw, _ := m["network"].(string)
-	key := xrayTransportSettingsKey(netw)
+	key := xrayPathSettingsKey(netw)
 	if key == "" {
 		return stream
 	}
@@ -477,6 +504,9 @@ func SetPlainPath(stream, path string) string {
 		ts = map[string]any{}
 	}
 	ts["path"] = path
+	if host = strings.TrimSpace(host); host != "" && (key == "xhttpSettings" || key == "splithttpSettings") {
+		ts["host"] = host
+	}
 	m[key] = ts
 	m["security"] = "none"
 	delete(m, "tlsSettings")

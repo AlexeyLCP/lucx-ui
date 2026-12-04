@@ -322,11 +322,12 @@ export default function MaskingPage() {
                 const base = picked ? selected : chosen;
                 setSelected(base.filter((id) => id !== r.inboundId));
                 setPicked(true);
-                setPaths((cur) =>
-                  cur[r.inboundId] && cur[r.inboundId] !== '/'
-                    ? cur
-                    : { ...cur, [r.inboundId]: `/${Math.random().toString(36).slice(2, 10)}` },
-                );
+                setPaths((cur) => {
+                  const existing = (cur[r.inboundId] ?? r.path ?? '').trim();
+                  return existing && existing !== '/'
+                    ? { ...cur, [r.inboundId]: existing }
+                    : { ...cur, [r.inboundId]: `/${Math.random().toString(36).slice(2, 10)}` };
+                });
               }
             }}
           >
