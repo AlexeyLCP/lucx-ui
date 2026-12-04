@@ -18,6 +18,7 @@ import {
   Layout,
   Popconfirm,
   Row,
+  Select,
   Space,
   Spin,
   Table,
@@ -114,6 +115,7 @@ export default function MaskingPage() {
   const [ufw, setUfw] = useState(false);
   const [hidePanel, setHidePanel] = useState(false);
   const [hideNaive, setHideNaive] = useState<number[]>([]);
+  const [naiveCoverId, setNaiveCoverId] = useState<number | null>(null);
   const [inside, setInside] = useState<number[]>([]);
   const [paths, setPaths] = useState<Record<number, string>>({});
   const [sniEdits, setSniEdits] = useState<Record<number, string>>({});
@@ -194,6 +196,11 @@ export default function MaskingPage() {
   const httpFront = behind.some(
     (r) => (r.protocol === 'cover' || r.protocol === 'tproxy') && chosen.includes(r.inboundId),
   );
+  const naiveSites = shown.filter(
+    (s) =>
+      chosen.includes(s.inboundId) && (s.protocol === 'cover' || s.protocol === 'tproxy') && s.sni,
+  );
+  const activeNaiveSite = naiveSites.find((s) => s.inboundId === naiveCoverId) ?? naiveSites[0];
   const ready = slimQuery.isFetched && (!gateway || previewQuery.isFetched);
 
   const apply = async () => {
@@ -206,6 +213,7 @@ export default function MaskingPage() {
           selected: chosen,
           steal,
           hideNaive,
+          naiveCoverId: activeNaiveSite?.inboundId ?? 0,
           inside,
           paths: Object.fromEntries(inside.map((id) => [id, paths[id] || ''])),
           publicHost: host,
@@ -260,6 +268,8 @@ export default function MaskingPage() {
       setPicked(false);
       setUfw(false);
       setHidePanel(false);
+      setHideNaive([]);
+      setNaiveCoverId(null);
       setInside([]);
       setPaths({});
       setSniEdits({});
@@ -487,6 +497,21 @@ export default function MaskingPage() {
               <Typography.Text strong style={{ display: 'block', margin: '16px 0 8px' }}>
                 {t('pages.masking.staysPublic')}
               </Typography.Text>
+              {naivePublic && !applied && naiveSites.length > 1 ? (
+                <Space wrap align="center" style={{ marginBottom: 8 }}>
+                  <Typography.Text>{t('pages.masking.naiveCoverTarget')}</Typography.Text>
+                  <Select
+                    size="small"
+                    style={{ minWidth: 240 }}
+                    value={activeNaiveSite?.inboundId}
+                    onChange={(val) => setNaiveCoverId(val)}
+                    options={naiveSites.map((s) => ({
+                      value: s.inboundId,
+                      label: s.remark ? `${s.remark} (${s.sni})` : s.sni,
+                    }))}
+                  />
+                </Space>
+              ) : null}
               <Table
                 rowKey="inboundId"
                 size="small"
@@ -504,12 +529,7 @@ export default function MaskingPage() {
                     title: '',
                     render: (_: unknown, r: PreviewRow) => {
                       if (r.protocol !== 'naive') return r.note || null;
-                      const site = shown.find(
-                        (s) =>
-                          chosen.includes(s.inboundId) &&
-                          (s.protocol === 'cover' || s.protocol === 'tproxy') &&
-                          s.sni,
-                      );
+                      const site = activeNaiveSite;
                       return (
                         <>
                           <div>{t('pages.masking.naiveOwnPort', { port: r.newPort })}</div>

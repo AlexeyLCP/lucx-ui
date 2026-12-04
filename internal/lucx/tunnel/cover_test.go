@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/mhsanaei/3x-ui/v3/internal/logger"
 )
 
 func TestRenderCoverCaddyfile_Site(t *testing.T) {
@@ -437,5 +438,89 @@ func TestCoverInstanceFromInbound_PanelRoutes(t *testing.T) {
 	}
 	if !strings.Contains(cInst.ConfigText, "handle /abc*") || !strings.Contains(cInst.ConfigText, "https://127.0.0.1:2053") {
 		t.Fatalf("panel routes:\n%s", cInst.ConfigText)
+	}
+}
+
+func TestNaiveMatchedByAnyCover(t *testing.T) {
+	nodeID := 7
+	coverA := &model.Inbound{
+		Id: 10, Protocol: model.Cover, Enable: true, Port: 443,
+		Settings: `{"hostname":"id.example.com","siteSource":"upstream","siteUpstream":"http://127.0.0.1:8080"}`,
+	}
+	coverB := &model.Inbound{
+		Id: 32, Protocol: model.Cover, Enable: true, Port: 443,
+		Settings: `{"hostname":"xid.example.com","siteSource":"upstream","siteUpstream":"http://127.0.0.1:8081"}`,
+	}
+	disabledCover := &model.Inbound{
+		Id: 33, Protocol: model.Cover, Enable: false, Port: 443,
+		Settings: `{"hostname":"id.example.com","siteSource":"upstream","siteUpstream":"http://127.0.0.1:8080"}`,
+	}
+	remoteCover := &model.Inbound{
+		Id: 34, Protocol: model.Cover, Enable: true, Port: 443, NodeID: &nodeID,
+		Settings: `{"hostname":"id.example.com","siteSource":"upstream","siteUpstream":"http://127.0.0.1:8080"}`,
+	}
+
+	n := DefaultNaiveConfig()
+	n.BehindCover = true
+	n.Domain = "id.example.com"
+
+	if !naiveMatchedByAnyCover(n, []*model.Inbound{coverA, coverB}) {
+		t.Fatal("expected match against enabled coverA")
+	}
+	if naiveMatchedByAnyCover(n, []*model.Inbound{coverB, disabledCover, remoteCover}) {
+		t.Fatal("disabled or remote covers must not suppress mismatch warnings")
+	}
+}
+
+func TestCoverInstanceMultiCoverNoFalseNaiveWarning(t *testing.T) {
+	certA, keyA := writeTestCert(t, t.TempDir(), time.Now().Add(24*time.Hour), "id.example.com")
+	certB, keyB := writeTestCert(t, t.TempDir(), time.Now().Add(24*time.Hour), "xid.example.com")
+
+	coverA := &model.Inbound{
+		Id: 10, Protocol: model.Cover, Enable: true, Port: 443,
+		Settings: `{"hostname":"id.example.com","siteSource":"upstream","siteUpstream":"http://127.0.0.1:8080"}`,
+	}
+	coverB := &model.Inbound{
+		Id: 32, Protocol: model.Cover, Enable: true, Port: 443,
+		Settings: `{"hostname":"xid.example.com","siteSource":"upstream","siteUpstream":"http://127.0.0.1:8081"}`,
+	}
+	naive := &model.Inbound{
+		Id: 5, Protocol: model.Naive, Enable: true, Port: 443, Remark: "NaiveMultiCoverTest",
+		Settings: `{"domain":"id.example.com","behindCover":true,"authUser":"u1","authPass":"p1"}`,
+	}
+	all := []*model.Inbound{coverA, coverB, naive}
+	needle := `cover-32: naive-5 (NaiveMultiCoverTest) is not served by hostname "xid.example.com"`
+
+	countNeedle := func() int {
+		n := 0
+		for _, line := range logger.GetLogs(200, "warning") {
+			if strings.Contains(line, needle) {
+				n++
+			}
+		}
+		return n
+	}
+
+	before := countNeedle()
+	instA, okA := CoverInstanceFromInbound(coverA, all, nil, certA, keyA)
+	if !okA || !instA.Enabled || !strings.Contains(instA.ConfigText, "forward_proxy") {
+		t.Fatalf("coverA must attach naive:\n%s", instA.ConfigText)
+	}
+	instB, okB := CoverInstanceFromInbound(coverB, all, nil, certB, keyB)
+	if !okB || !instB.Enabled || strings.Contains(instB.ConfigText, "forward_proxy") {
+		t.Fatalf("coverB must not attach naive:\n%s", instB.ConfigText)
+	}
+	if after := countNeedle(); after != before {
+		t.Fatalf("secondary cover logged %d false mismatch warning(s) when another active cover serves naive", after-before)
+	}
+
+	// Disabling coverA makes naive genuinely orphaned: coverB should now warn.
+	coverA.Enable = false
+	beforeOrphan := countNeedle()
+	if _, ok := CoverInstanceFromInbound(coverB, all, nil, certB, keyB); !ok {
+		t.Fatal("coverB should still render")
+	}
+	if afterOrphan := countNeedle(); afterOrphan <= beforeOrphan {
+		t.Fatal("expected warning when no enabled cover serves behindCover naive")
 	}
 }
