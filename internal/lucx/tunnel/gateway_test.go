@@ -947,6 +947,22 @@ func TestCanHideInside(t *testing.T) {
 	if !ok || path != "/old" {
 		t.Fatalf("ws: %v %q", ok, path)
 	}
+	xhttp := &model.Inbound{Protocol: model.VLESS, StreamSettings: `{"network":"xhttp","security":"tls","xhttpSettings":{"path":"/bridge-xh"}}`}
+	if ok, path := CanHideInside(xhttp); !ok || path != "/bridge-xh" {
+		t.Fatalf("xhttp: %v %q", ok, path)
+	}
+	xhttpRoot := &model.Inbound{Protocol: model.VLESS, StreamSettings: `{"network":"xhttp","security":"none","xhttpSettings":{"path":"/"}}`}
+	if ok, path := CanHideInside(xhttpRoot); !ok || path != "/" {
+		t.Fatalf("xhttp root: %v %q", ok, path)
+	}
+	xhttpReality := &model.Inbound{Protocol: model.VLESS, StreamSettings: `{"network":"xhttp","security":"reality","xhttpSettings":{"path":"/xh"}}`}
+	if ok, _ := CanHideInside(xhttpReality); ok {
+		t.Fatal("xhttp reality must not hide inside the site")
+	}
+	split := &model.Inbound{Protocol: model.VLESS, StreamSettings: `{"network":"splithttp","security":"none","splithttpSettings":{"path":"/sp"}}`}
+	if ok, path := CanHideInside(split); !ok || path != "/sp" {
+		t.Fatalf("splithttp: %v %q", ok, path)
+	}
 	reality := &model.Inbound{Protocol: model.VLESS, StreamSettings: `{"network":"tcp","security":"reality"}`}
 	if ok, _ := CanHideInside(reality); ok {
 		t.Fatal("reality must not hide inside the site")
@@ -963,6 +979,17 @@ func TestSetPlainPath(t *testing.T) {
 	got := SetPlainPath(`{"network":"ws","security":"tls","tlsSettings":{"serverName":"a"},"wsSettings":{"path":"/"}}`, "/secret")
 	if !strings.Contains(got, `"path":"/secret"`) || !strings.Contains(got, `"security":"none"`) || strings.Contains(got, "tlsSettings") {
 		t.Fatalf("%s", got)
+	}
+	xh := SetPlainPathWithHost(
+		`{"network":"xhttp","security":"tls","tlsSettings":{"serverName":"old.example"},"xhttpSettings":{"path":"/","host":"old.example"}}`,
+		"/bridge-xh",
+		"cover.example.com",
+	)
+	if !strings.Contains(xh, `"path":"/bridge-xh"`) ||
+		!strings.Contains(xh, `"host":"cover.example.com"`) ||
+		!strings.Contains(xh, `"security":"none"`) ||
+		strings.Contains(xh, "tlsSettings") {
+		t.Fatalf("xhttp SetPlainPathWithHost: %s", xh)
 	}
 }
 
