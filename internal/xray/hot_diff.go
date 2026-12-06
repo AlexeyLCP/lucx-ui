@@ -213,6 +213,10 @@ func diffInbounds(oldCfg, newCfg *Config, diff *HotDiff) bool {
 			logger.Debug("hot diff: new inbound [", newIb.Tag, "] is a password-auth SOCKS5 inbound (e.g. TUIC or AmneziaWG relay); forcing a full restart instead of a hot add, same reasoning as the existing-inbound case above")
 			return false
 		}
+		if inboundUsesReality(newIb) {
+			logger.Debug("hot diff: new inbound [", newIb.Tag, "] uses REALITY; a gRPC add reports success but does not reliably build the REALITY authenticator (TCP accepted, handshake dead, #241), forcing a full restart instead of a hot add")
+			return false
+		}
 		raw, err := json.Marshal(newIb)
 		if err != nil {
 			return false

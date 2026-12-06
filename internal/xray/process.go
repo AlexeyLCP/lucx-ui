@@ -407,6 +407,9 @@ func (p *Process) editInbounds(edit func([]InboundConfig) []InboundConfig) {
 
 // PersistConfig writes the current configuration snapshot to the config file,
 // keeping it in step after a hot apply (Start only writes it on a cold start).
+// A byte-identical snapshot is not written: Xray-core's own config watcher
+// hot-applies any file change it sees, and a pointless rewrite right after
+// boot made it rebuild a REALITY/XHTTP handler half-initialized (#241).
 func (p *Process) PersistConfig() error {
 	p.mu.RLock()
 	data, err := json.MarshalIndent(p.config, "", "  ")
@@ -418,7 +421,18 @@ func (p *Process) PersistConfig() error {
 	if path == "" {
 		path = GetConfigPath()
 	}
+	if same, statErr := fileHasContent(path, data); statErr == nil && same {
+		return nil
+	}
 	return writeFileAtomic(path, data, 0o600)
+}
+
+func fileHasContent(path string, data []byte) (bool, error) {
+	old, err := os.ReadFile(path)
+	if err != nil {
+		return false, err
+	}
+	return bytes.Equal(old, data), nil
 }
 
 // GetOnlineClients returns the union of locally-online clients and

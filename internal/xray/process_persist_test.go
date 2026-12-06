@@ -24,4 +24,28 @@ func TestPersistConfigWritesCurrentSnapshot(t *testing.T) {
 	if !strings.Contains(string(data), `"outboundTag": "warp"`) && !strings.Contains(string(data), `"outboundTag":"warp"`) {
 		t.Fatalf("config file does not hold the new routing:\n%s", data)
 	}
+
+	// Re-persisting the same snapshot must not touch the file: Xray-core's own
+	// config watcher hot-applies any file change it sees, and a pointless
+	// rewrite right after boot rebuilt a REALITY/XHTTP handler half-initialized
+	// (#241). mtime is the observable: it must stay at the first write.
+	p.SetConfig(&Config{RouterConfig: json_util.RawMessage(`{"rules":[{"outboundTag":"warp"}]}`)})
+	if err := p.PersistConfig(); err != nil {
+		t.Fatalf("second PersistConfig: %v", err)
+	}
+	first, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.SetConfig(&Config{RouterConfig: json_util.RawMessage(`{"rules":[]}`)})
+	if err := p.PersistConfig(); err != nil {
+		t.Fatalf("changed PersistConfig: %v", err)
+	}
+	second, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !second.ModTime().After(first.ModTime()) {
+		t.Fatal("an actually changed config must rewrite the file")
+	}
 }

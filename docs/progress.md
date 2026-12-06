@@ -1,5 +1,32 @@
 # LucX-UI — Прогресс
 
+## lucx.396 — hot-apply: no identical re-persist, REALITY inbound hot-add blocked (#241)
+
+Issue #241 (maxslon133): after a host reboot the panel rewrote config.json
+right after Xray started; Xray-core 26.x's own config watcher hot-applied the
+change, and the VLESS XHTTP+REALITY inbound came up accepting TCP but never
+completing a handshake (no REALITY log lines) until a full `x-ui` restart.
+
+- **hot_diff.go**: the new-inbound branch of `diffInbounds` now forces a full
+  restart for a brand-new REALITY inbound — a gRPC AddInbound reports success
+  but does not reliably build the REALITY authenticator for a fresh handler.
+  Same failure class and pattern as the existing TPROXY guard (confirmed on a
+  real box, same comment) and the existing-inbound REALITY guard.
+- **process.go**: `PersistConfig` skips the write when the snapshot is
+  byte-identical to the file on disk. The empty-diff reconcile path used to
+  re-persist an unchanged config on every panel start, bumping the mtime and
+  feeding Xray's file watcher at the worst possible moment. A genuinely
+  changed config still rewrites (operator hand-edits included).
+- Tests: `TestComputeHotDiff_NewRealityInboundNeedsRestart` (#241 repro),
+  `TestPersistConfigWritesCurrentSnapshot` extended with the identical-write
+  skip + real-change rewrite observable via mtime.
+- #241 answered with the diagnosis and asked to verify on dev-latest; #213
+  already carried the sing-box-subscription feature answer.
+
+**lucxVersion:** lucx.396
+
+---
+
 ## lucx.395 — AWG module detection: signed .ko without the version suffix (#261)
 
 Issue #261 (Debian 6.1, secure-boot signing): DKMS installs the signed module

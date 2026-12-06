@@ -436,6 +436,30 @@ func TestComputeHotDiff_NewTproxyInboundNeedsRestart(t *testing.T) {
 	}
 }
 
+// TestComputeHotDiff_NewRealityInboundNeedsRestart reproduces #241: after a
+// host reboot the freshly generated config reached the running core as a hot
+// add, and a brand-new VLESS XHTTP+REALITY inbound came up accepting TCP but
+// never completing a handshake — no REALITY log lines at all — until a full
+// restart. Xray-core's gRPC AddInbound reports success but does not reliably
+// build the REALITY authenticator for a fresh handler, same failure class the
+// existing-inbound guard above already covers.
+func TestComputeHotDiff_NewRealityInboundNeedsRestart(t *testing.T) {
+	oldCfg := makeHotConfig()
+	newCfg := makeHotConfig()
+	newCfg.InboundConfigs = append(newCfg.InboundConfigs, InboundConfig{
+		Listen:         json_util.RawMessage(`"0.0.0.0"`),
+		Port:           443,
+		Protocol:       "vless",
+		Tag:            "inbound-443-xhttp",
+		Settings:       json_util.RawMessage(`{"clients":[{"email":"a@x"}]}`),
+		StreamSettings: json_util.RawMessage(`{"network":"xhttp","security":"reality","realitySettings":{"password":"pbk","shortIds":["abcd"]}}`),
+	})
+
+	if _, ok := ComputeHotDiff(oldCfg, newCfg); ok {
+		t.Fatal("adding a new REALITY inbound must force a full restart, not a gRPC hot add")
+	}
+}
+
 // TestComputeHotDiff_TproxyStreamChangeNeedsRestart mirrors the REALITY
 // stream-change test above: an existing TPROXY bridge whose port changed
 // (e.g. the AmneziaWG inbound's own id-derived egress port shifted) must not
