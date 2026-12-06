@@ -3,11 +3,15 @@ import { describe, expect, it } from 'vitest';
 import type { ClientRecord, InboundOption } from '@/hooks/useClients';
 import { withHostEndpoints } from '@/lib/hosts/host-link';
 import { formatTunnelConfigMeta } from '@/lib/inbounds/label';
-import { genAmneziaWGPeerConfigs, genWireguardPeerConfigs } from '@/lib/xray/inbound-link';
+import {
+  genAmneziaWGPeerConfigs,
+  genAwgConfigs,
+  genWireguardPeerConfigs,
+} from '@/lib/xray/inbound-link';
 import { buildAmneziaWGClientConfig } from '@/pages/clients/amneziawgConfig';
 import { buildTuicClientConfig } from '@/pages/clients/tuicConfig';
 import { tunnelConfigEndpoints } from '@/pages/clients/tunnelEndpoints';
-import { buildWireguardClientConfig } from '@/pages/clients/wireguardConfig';
+import { buildAwgClientConfig, buildWireguardClientConfig } from '@/pages/clients/wireguardConfig';
 import { InboundSchema, type Inbound } from '@/schemas/api/inbound';
 import type { HostRecord } from '@/schemas/api/host';
 
@@ -71,6 +75,45 @@ describe('inbounds page tunnel configs follow Hosts', () => {
     expect(peers).toHaveLength(1);
     expect(endpointLines(peers[0])).toEqual(['edge.example.com:443', 'edge2.example.com:51821']);
   });
+
+  it('renders one kernel-AWG config per Host for each peer', () => {
+    const inbound = {
+      port: 51822,
+      protocol: 'awg',
+      settings: {
+        privateKey: 'iJ2cBkrSGqRwIfYIDIxk7hr5RXfdR93MfJUL7yqkkH8=',
+        s1: 0,
+        s2: 0,
+        clients: [{ email: 'alice', privateKey: 'clientPrivKey==', allowedIPs: ['10.8.1.2/32'] }],
+      },
+      streamSettings: {},
+    } as unknown as Inbound;
+    const configs = genAwgConfigs({
+      inbound: withHostEndpoints(inbound, 7, HOSTS, '', PANEL),
+      remark: 'awg',
+      fallbackHostname: PANEL,
+    });
+    expect(endpointLines(configs.split('\r\n'))).toEqual([
+      'edge.example.com:443',
+      'edge2.example.com:51822',
+    ]);
+  });
+
+  it('keeps the inbound endpoint for kernel-AWG without Hosts', () => {
+    const inbound = {
+      port: 51822,
+      protocol: 'awg',
+      settings: {
+        privateKey: 'iJ2cBkrSGqRwIfYIDIxk7hr5RXfdR93MfJUL7yqkkH8=',
+        s1: 0,
+        s2: 0,
+        clients: [{ email: 'alice', privateKey: 'clientPrivKey==', allowedIPs: ['10.8.1.2/32'] }],
+      },
+      streamSettings: {},
+    } as unknown as Inbound;
+    const configs = genAwgConfigs({ inbound, remark: 'awg', fallbackHostname: PANEL });
+    expect(endpointLines(configs.split('\r\n'))).toEqual(['panel.example.com:51822']);
+  });
 });
 
 describe('clients page tunnel configs follow Hosts', () => {
@@ -102,6 +145,20 @@ describe('clients page tunnel configs follow Hosts', () => {
       buildAmneziaWGClientConfig(client, inbound, PANEL, '', '', ep),
     );
     expect(endpointLines(configs)).toEqual(['edge.example.com:443', 'edge2.example.com:51821']);
+  });
+
+  it('advertises each Host in the kernel-AWG config', () => {
+    const inbound = {
+      id: 7,
+      remark: 'awg',
+      protocol: 'awg',
+      port: 51822,
+      wgPublicKey: 'DGSYIcEKAUkA7HhzGSjxLZuV67BR3LeyU0BMLJzNVHQ=',
+    } as unknown as InboundOption;
+    const configs = tunnelConfigEndpoints(inbound, HOSTS, PANEL, '').map((ep) =>
+      buildAwgClientConfig(client, inbound, PANEL, '', undefined, ep),
+    );
+    expect(endpointLines(configs)).toEqual(['edge.example.com:443', 'edge2.example.com:51822']);
   });
 
   it('keeps the inbound address when no Host applies to it', () => {

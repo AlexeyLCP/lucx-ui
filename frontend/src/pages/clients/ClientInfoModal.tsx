@@ -275,17 +275,18 @@ export default function ClientInfoModal({
     if (!client || !isAwgClient(client)) return [];
     const host = window.location.hostname;
     const pub = subSettings?.publicHost ?? '';
-    return kernelAwgInbounds.map((ib) => {
+    return kernelAwgInbounds.flatMap((ib) => {
       const ceiling = awgVersionCeiling(ib.awgVersion);
       const version = awgExportById[ib.id] ?? ceiling;
-      return {
+      return tunnelConfigEndpoints(ib, hosts, host, pub).map((ep) => ({
         ib,
         ceiling,
         version,
-        text: buildAwgClientConfig(client, ib, host, pub, version),
-      };
+        endpoint: tunnelEndpointLabel(ep),
+        text: buildAwgClientConfig(client, ib, host, pub, version, ep),
+      }));
     });
-  }, [client, kernelAwgInbounds, subSettings?.publicHost, awgExportById]);
+  }, [client, kernelAwgInbounds, subSettings?.publicHost, awgExportById, hosts]);
   const subAwgVpnLink = useMemo(
     () => buildSubLinks(subSettings, client?.subId).amneziaVpn,
     [subSettings, client?.subId],
@@ -911,8 +912,9 @@ export default function ClientInfoModal({
                 <Divider>{t('pages.clients.awgConfig')}</Divider>
                 {kernelAwgConfigs.map((cfg) => {
                   const labelName = formatInboundLabel(cfg.ib.tag, cfg.ib.remark);
+                  const multi = kernelAwgConfigs.length > 1 ? cfg.endpoint || 'default' : '';
                   return (
-                    <div key={cfg.ib.id}>
+                    <div key={`${cfg.ib.id}-${cfg.endpoint || 'default'}`}>
                       <Space
                         style={{
                           width: '100%',
@@ -922,7 +924,10 @@ export default function ClientInfoModal({
                         }}
                         align="center"
                       >
-                        {labelName ? <Tag color="purple">{labelName}</Tag> : <span />}
+                        <Space align="center">
+                          {labelName ? <Tag color="purple">{labelName}</Tag> : <span />}
+                          {multi && <span style={{ opacity: 0.85, fontSize: 12 }}>{multi}</span>}
+                        </Space>
                         <Space align="center">
                           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                             {t('pages.clients.awgExportVersion')}
@@ -975,8 +980,8 @@ export default function ClientInfoModal({
                       <ConfigBlock
                         label={t('pages.clients.config')}
                         text={cfg.text}
-                        fileName={`${client.email}-awg${cfg.ib.id}.conf`}
-                        qrRemark={client.email || 'peer'}
+                        fileName={`${[client.email, `awg${cfg.ib.id}`, multi.replace(/[^\w.-]+/g, '_')].filter(Boolean).join('-')}.conf`}
+                        qrRemark={[client.email || 'peer', multi].filter(Boolean).join(' - ')}
                         showQr={false}
                       />
                     </div>

@@ -177,7 +177,12 @@ export function allHostsExcluded(
 
 // Panel-built links of these protocols read Hosts; the rest still show the
 // inbound's own address on the inbounds page.
-const HOST_LINK_PROTOCOLS: ReadonlySet<string> = new Set(['mtproto', 'wireguard', 'amneziawg']);
+const HOST_LINK_PROTOCOLS: ReadonlySet<string> = new Set([
+  'mtproto',
+  'wireguard',
+  'amneziawg',
+  'awg',
+]);
 
 export function hostLinksClosed(
   inbound: Inbound,

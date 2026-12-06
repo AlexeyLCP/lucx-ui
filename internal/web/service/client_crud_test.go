@@ -769,7 +769,7 @@ func TestCreateClient_KeylessAttachKeepsIdentityPSK(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetInbound(awg): %v", err)
 	}
-	conf, err := BuildAwgClientConf(awgIn, &subClients[0], "203.0.113.9")
+	conf, err := BuildAwgClientConf(awgIn, &subClients[0], "203.0.113.9", awgIn.Port)
 	if err != nil {
 		t.Fatalf("BuildAwgClientConf: %v", err)
 	}

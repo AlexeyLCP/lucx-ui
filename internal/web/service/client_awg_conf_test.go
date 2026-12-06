@@ -44,7 +44,7 @@ func TestBuildAwgClientConf_DerivesServerPubFromPrivate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("client keypair: %v", err)
 	}
-	conf, err := BuildAwgClientConf(awgConfInbound(string(settings)), awgConfClient(cpriv), "203.0.113.9")
+	conf, err := BuildAwgClientConf(awgConfInbound(string(settings)), awgConfClient(cpriv), "203.0.113.9", 51820)
 	if err != nil {
 		t.Fatalf("BuildAwgClientConf: %v", err)
 	}
@@ -68,7 +68,7 @@ func TestBuildAwgClientConf_FallsBackToStoredPublicKey(t *testing.T) {
 	if err != nil {
 		t.Fatalf("client keypair: %v", err)
 	}
-	conf, err := BuildAwgClientConf(awgConfInbound(string(settings)), awgConfClient(cpriv), "203.0.113.9")
+	conf, err := BuildAwgClientConf(awgConfInbound(string(settings)), awgConfClient(cpriv), "203.0.113.9", 51820)
 	if err != nil {
 		t.Fatalf("BuildAwgClientConf must fall back to settings.publicKey when the private key cannot be parsed, got err: %v", err)
 	}
@@ -101,7 +101,7 @@ func TestBuildAwgClientConf_PrefersInboundPeerAddress(t *testing.T) {
 		AllowedIPs: []string{"10.201.0.2/32"},
 		Enable:     true,
 	}
-	conf, err := BuildAwgClientConf(awgConfInbound(string(settings)), client, "203.0.113.9")
+	conf, err := BuildAwgClientConf(awgConfInbound(string(settings)), client, "203.0.113.9", 51820)
 	if err != nil {
 		t.Fatalf("BuildAwgClientConf: %v", err)
 	}
@@ -128,7 +128,7 @@ func TestBuildAwgClientConf_FallsBackToClientAllowedIPs(t *testing.T) {
 		"mtu":        1420,
 		"dns":        "1.1.1.1",
 	})
-	conf, err := BuildAwgClientConf(awgConfInbound(string(settings)), awgConfClient(cpriv), "203.0.113.9")
+	conf, err := BuildAwgClientConf(awgConfInbound(string(settings)), awgConfClient(cpriv), "203.0.113.9", 51820)
 	if err != nil {
 		t.Fatalf("BuildAwgClientConf: %v", err)
 	}
@@ -148,7 +148,7 @@ func TestBuildAwgClientConf_ErrsWhenNoServerKeyRecoverable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("client keypair: %v", err)
 	}
-	if _, err := BuildAwgClientConf(awgConfInbound(string(settings)), awgConfClient(cpriv), "203.0.113.9"); err == nil {
+	if _, err := BuildAwgClientConf(awgConfInbound(string(settings)), awgConfClient(cpriv), "203.0.113.9", 51820); err == nil {
 		t.Fatal("expected an error when neither privateKey nor publicKey is usable")
 	}
 }
@@ -162,7 +162,7 @@ func TestBuildAwgClientConf_ErrsWhenClientHasNoPrivateKey(t *testing.T) {
 		"privateKey": priv,
 		"publicKey":  pub,
 	})
-	if _, err := BuildAwgClientConf(awgConfInbound(string(settings)), awgConfClient(""), "203.0.113.9"); err == nil {
+	if _, err := BuildAwgClientConf(awgConfInbound(string(settings)), awgConfClient(""), "203.0.113.9", 51820); err == nil {
 		t.Fatal("imported docker peers have no private key; must not emit a fake .conf")
 	}
 }
@@ -190,7 +190,7 @@ func TestBuildAwgClientConfRejectsControlCharacters(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if conf, err := BuildAwgClientConf(awgConfInbound(string(raw)), client, host); err == nil || conf != "" {
+			if conf, err := BuildAwgClientConf(awgConfInbound(string(raw)), client, host, 51820); err == nil || conf != "" {
 				t.Fatalf("expected rejection without config, got %q, %v", conf, err)
 			}
 		})

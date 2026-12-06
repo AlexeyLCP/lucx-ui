@@ -1,5 +1,40 @@
 # LucX-UI — Прогресс
 
+## lucx.394 — Host Rule Override reaches the kernel-AWG Endpoint
+
+Chat feedback (.393, "ядерный awg"): an enabled rule in /panel/hosts (on the
+inbound or on a client) never changed the Endpoint of a kernel-AWG config —
+neither address nor port. Native amneziawg/wireguard already followed it.
+
+- **Backend `/awg/{subId}`** (.conf + `?format=vpn`): `SubAwgService.GetAwg`
+  now fans out one conf per endpoint with the same tier logic as raw links —
+  `selectHostEndpoints` (client binding → client group → inbound hosts),
+  fail-closed when the inbound has enabled hosts and all are excluded from
+  `raw`. No hosts → the inbound's own address/port, byte-identical to before.
+  `BuildAwgClientConf` gained an `endpointPort int` (blank host port inherits
+  the inbound port); the raw-link path passes the endpoint port through.
+- **Client card (QR/Info, "AWG config")**: `buildAwgClientConfig` takes an
+  optional `HostEndpoint` (dest/port/remark), and both modals fan
+  `kernelAwgConfigs` through `tunnelConfigEndpoints` — one panel per host
+  endpoint, same shape the native amneziawg card already had.
+- **Inbounds page**: `awg` joined `HOST_LINK_PROTOCOLS`
+  (host-link.ts), so `withHostEndpoints`/`hostLinksClosed` apply to it, and
+  `genAwgConfigs` fans out per externalProxy endpoint (same
+  `tunnelEndpoints`/`tunnelPeerRemark` helpers as wireguard). Remark format
+  without hosts is unchanged (`remark-N`).
+- Tests: `TestGetAwg_HostEndpoints` (hosts replace endpoint, client binding
+  narrows, all-excluded fails closed, no-hosts fallback) in
+  `internal/sub/awg_service_test.go`; frontend `tunnel-host-endpoints.test.ts`
+  covers genAwgConfigs fan-out/fallback and buildAwgClientConfig per endpoint.
+  `go test ./internal/sub/ ./internal/web/service/` (AWG suites green; the 4
+  full-package failures are the known parallel-DB flakes, pass isolated),
+  typecheck + lint + unit vitest green (language-scope failure pre-exists on a
+  clean tree).
+
+**lucxVersion:** lucx.394
+
+---
+
 ## lucx.393 — Scanner Guard: дефолтные списки, ipset из скриптов, счётчик дропов, логи
 
 Фидбек из чата (Игорь + Mr. Zaic, 03.12): «активации требует», «напишите

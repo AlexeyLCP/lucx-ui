@@ -3920,7 +3920,7 @@ func (s *SubService) genAwgLink(inbound *model.Inbound, email string) string {
 	render := func(dest string, port int, remark string) string {
 		link := fmt.Sprintf("amneziawg://%s@%s", encodeUserinfo(client.PrivateKey), joinHostPort(dest, port))
 		out := buildLinkWithParams(link, params, remark)
-		if conf, err := service.BuildAwgClientConf(inbound, client, dest); err == nil {
+		if conf, err := service.BuildAwgClientConf(inbound, client, dest, port); err == nil {
 			conf = stampAwgShare(conf, dest, port, remark)
 			if s.incyAwgExport {
 				// LUCX-HOOK: INCY sub format — the whole stamped .conf as

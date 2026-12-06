@@ -820,7 +820,7 @@ func AwgClientTunnelAddress(settings, email string, fallback []string) string {
 	return ""
 }
 
-func BuildAwgClientConf(inbound *model.Inbound, client *model.Client, endpointHost string) (string, error) {
+func BuildAwgClientConf(inbound *model.Inbound, client *model.Client, endpointHost string, endpointPort int) (string, error) {
 	if inbound == nil || client == nil {
 		return "", common.NewError("awg: missing inbound or client")
 	}
@@ -891,6 +891,10 @@ func BuildAwgClientConf(inbound *model.Inbound, client *model.Client, endpointHo
 	if host == "" {
 		host = "127.0.0.1"
 	}
+	// A host rule with a blank port inherits the inbound's own port.
+	if endpointPort <= 0 {
+		endpointPort = inbound.Port
+	}
 	_, obf, _ := inboundAwgHints(inbound.Settings, inbound.NodeID == nil)
 
 	var b strings.Builder
@@ -911,7 +915,7 @@ func BuildAwgClientConf(inbound *model.Inbound, client *model.Client, endpointHo
 		fmt.Fprintf(&b, "PresharedKey = %s\n", psk)
 	}
 	b.WriteString("AllowedIPs = 0.0.0.0/0, ::/0\n")
-	fmt.Fprintf(&b, "Endpoint = %s:%d\n", host, inbound.Port)
+	fmt.Fprintf(&b, "Endpoint = %s:%d\n", host, endpointPort)
 	if ka := awg.CollapseTimerForVersion(client.KeepAliveText(), awgSettingsVersion(inbound.Settings)); ka != "" {
 		fmt.Fprintf(&b, "PersistentKeepalive = %s\n", ka)
 	}

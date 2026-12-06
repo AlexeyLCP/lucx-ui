@@ -472,17 +472,18 @@ function ClientQrModalContent({
     if (!client || !isAwgClient(client)) return [];
     const host = window.location.hostname;
     const pub = subSettings.publicHost ?? '';
-    return kernelAwgInbounds.map((ib) => {
+    return kernelAwgInbounds.flatMap((ib) => {
       const ceiling = awgVersionCeiling(ib.awgVersion);
       const version = awgExportById[ib.id] ?? ceiling;
-      return {
+      return tunnelConfigEndpoints(ib, hosts, host, pub).map((ep) => ({
         ib,
         ceiling,
         version,
-        text: buildAwgClientConfig(client, ib, host, pub, version),
-      };
+        endpoint: tunnelEndpointLabel(ep),
+        text: buildAwgClientConfig(client, ib, host, pub, version, ep),
+      }));
     });
-  }, [client, kernelAwgInbounds, subSettings.publicHost, awgExportById]);
+  }, [client, kernelAwgInbounds, subSettings.publicHost, awgExportById, hosts]);
   // END LUCX-HOOK
 
   const tuicInbound = useMemo(() => findTuicInbound(client, inboundsById), [client, inboundsById]);
@@ -696,17 +697,19 @@ function ClientQrModalContent({
         children: <QrPanel value={text} remark={meta.qrRemark} downloadName={meta.fileName} />,
       });
     });
-    // LUCX-HOOK: AWG — one .conf panel per inbound (own ceiling + version selector).
+    // LUCX-HOOK: AWG — one .conf panel per inbound endpoint (own ceiling + version selector).
     for (const cfg of kernelAwgConfigs) {
       const labelName = formatInboundLabel(cfg.ib.tag, cfg.ib.remark);
+      const multi = kernelAwgConfigs.length > 1 ? cfg.endpoint || 'default' : '';
       out.push({
-        key: `kernel-awg-config-${cfg.ib.id}`,
+        key: `kernel-awg-config-${cfg.ib.id}-${cfg.endpoint || 'default'}`,
         label: (
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
             <Tag color="purple" style={{ margin: 0 }}>
               {t('pages.clients.awgConfig')}
             </Tag>
             {labelName && <span style={{ opacity: 0.6, fontSize: 12 }}>({labelName})</span>}
+            {multi && <span style={{ opacity: 0.85, fontSize: 12 }}>{multi}</span>}
           </span>
         ),
         children: (
@@ -746,8 +749,8 @@ function ClientQrModalContent({
             </Space>
             <QrPanel
               value={cfg.text}
-              remark={client?.email || 'peer'}
-              downloadName={`${client?.email || 'peer'}-awg${cfg.ib.id}.conf`}
+              remark={[client?.email || 'peer', multi].filter(Boolean).join(' - ')}
+              downloadName={`${[client?.email || 'peer', `awg${cfg.ib.id}`, multi.replace(/[^\w.-]+/g, '_')].filter(Boolean).join('-')}.conf`}
             />
           </Space>
         ),

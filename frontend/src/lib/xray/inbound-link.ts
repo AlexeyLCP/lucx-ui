@@ -2345,20 +2345,23 @@ export function genAwgConfigs(input: GenInboundLinksInput): string {
     hostAwgSupport,
   } = input;
   if (inbound.protocol !== 'awg') return '';
-  const addr = resolveAddr(inbound, hostOverride, fallbackHostname);
-  const sep = '-';
   const settings = inbound.settings as AwgInboundSettings;
+  // Hosts reach awg as externalProxy entries (withHostEndpoints); with none,
+  // every client is advertised on the inbound's own address.
+  const endpoints = tunnelEndpoints(inbound, resolveAddr(inbound, hostOverride, fallbackHostname));
   return settings.clients
-    .map((c, i) =>
-      genAwgConfig({
-        settings,
-        address: addr,
-        port: inbound.port,
-        remark: `${remark}${sep}${i + 1}${wgPeerCommentSuffix(c)}`,
-        peerIndex: i,
-        nodeId,
-        hostAwgSupport,
-      }),
+    .flatMap((c, i) =>
+      endpoints.map((e) =>
+        genAwgConfig({
+          settings,
+          address: e.address,
+          port: e.port,
+          remark: tunnelPeerRemark(remark, e.remark, i, c),
+          peerIndex: i,
+          nodeId,
+          hostAwgSupport,
+        }),
+      ),
     )
     .join('\r\n');
 }
