@@ -37,6 +37,15 @@ var DefaultSources = []string{
 	"https://raw.githubusercontent.com/Loorrr293/blocklist/main/blocklist.txt",
 }
 
+// DefaultWhitelistSources keeps Russian whitelisted subnets (mobile operators,
+// government services, banks) out of the DROP sets: the blocklist bundle above
+// includes RU government ranges, so a mobile client connecting from one of
+// those subnets used to be dropped as a false positive. Source: the community
+// russia-whitelist snapshot, refreshed automatically upstream (#requests).
+var DefaultWhitelistSources = []string{
+	"https://raw.githubusercontent.com/kort0881/russia-whitelist/main/data/upstream/cidrwhitelist.txt",
+}
+
 // fetchLimit and fetchTimeout cap every source download so a broken or
 // hostile mirror cannot OOM the panel.
 const (
@@ -58,14 +67,22 @@ const (
 
 // Config is the operator-owned state of the feature.
 type Config struct {
-	Enabled   bool     `json:"enabled"`
-	Sources   []string `json:"sources"`
-	Whitelist []string `json:"whitelist"`
+	Enabled bool     `json:"enabled"`
+	Sources []string `json:"sources"`
+	// WhitelistSources are fetched like Sources and subtracted from the
+	// blocklist before install; Whitelist is the static (hand-typed) part.
+	WhitelistSources []string `json:"whitelistSources"`
+	Whitelist        []string `json:"whitelist"`
 }
 
-// DefaultConfig returns a config with the community bundle and no whitelist.
+// DefaultConfig returns a config with the community blocklist bundle and the
+// community RU whitelist.
 func DefaultConfig() Config {
-	return Config{Sources: append([]string(nil), DefaultSources...), Whitelist: []string{}}
+	return Config{
+		Sources:          append([]string(nil), DefaultSources...),
+		WhitelistSources: append([]string(nil), DefaultWhitelistSources...),
+		Whitelist:        []string{},
+	}
 }
 
 // ApplyResult reports the last successful apply.
@@ -116,6 +133,11 @@ func Validate(cfg Config) error {
 	for _, wl := range cfg.Whitelist {
 		if _, err := parseOnePrefix(strings.TrimSpace(wl)); err != nil {
 			return fmt.Errorf("whitelist entry %q: %w", wl, err)
+		}
+	}
+	for _, src := range cfg.WhitelistSources {
+		if !strings.HasPrefix(src, "https://") && !strings.HasPrefix(src, "http://") {
+			return fmt.Errorf("whitelist source %q is not an http(s) URL", src)
 		}
 	}
 	return nil
@@ -187,9 +209,11 @@ func isPublicUnicast(ip net.IP) bool {
 	return true
 }
 
-// Collect fetches every source, parses CIDRs and subtracts the whitelist.
-// Any source failure aborts the whole refresh. This is the platform-neutral
-// half of Apply — unit-testable everywhere.
+// Collect fetches every blocklist and whitelist source, parses CIDRs and
+// subtracts the whitelist (static entries + fetched sources) from the
+// blocklist. Any source failure aborts the whole refresh — for a whitelist
+// source that is fail-safe: the previous sets (with the previous whitelist)
+// stay installed instead of re-dropping the subnets it covered.
 func Collect(cfg Config) (v4, v6 []netip.Prefix, skipped int, err error) {
 	if len(cfg.Sources) == 0 {
 		return nil, nil, 0, errors.New("no list sources configured")
@@ -202,6 +226,16 @@ func Collect(cfg Config) (v4, v6 []netip.Prefix, skipped int, err error) {
 		}
 		whitelist[p] = struct{}{}
 	}
+	for _, src := range cfg.WhitelistSources {
+		wl, wlSkipped, wlErr := fetchPrefixList(strings.TrimSpace(src))
+		if wlErr != nil {
+			return nil, nil, 0, fmt.Errorf("whitelist source: %w", wlErr)
+		}
+		skipped += wlSkipped
+		for p := range wl {
+			whitelist[p] = struct{}{}
+		}
+	}
 
 	blocked := map[netip.Prefix]struct{}{}
 	for _, src := range cfg.Sources {
@@ -209,13 +243,9 @@ func Collect(cfg Config) (v4, v6 []netip.Prefix, skipped int, err error) {
 		if src == "" {
 			continue
 		}
-		body, fetchErr := httpFetch(src)
-		if fetchErr != nil {
-			return nil, nil, 0, fmt.Errorf("source fetch failed: %w", fetchErr)
-		}
-		pfx, listSkipped, parseErr := parsePrefixList(string(body))
+		pfx, listSkipped, parseErr := fetchPrefixList(src)
 		if parseErr != nil {
-			return nil, nil, 0, fmt.Errorf("source %s is not a CIDR list: %w", src, parseErr)
+			return nil, nil, 0, parseErr
 		}
 		skipped += listSkipped
 		for p := range pfx {
@@ -235,6 +265,21 @@ func Collect(cfg Config) (v4, v6 []netip.Prefix, skipped int, err error) {
 		}
 	}
 	return v4, v6, skipped, nil
+}
+
+func fetchPrefixList(src string) (map[netip.Prefix]struct{}, int, error) {
+	if src == "" {
+		return nil, 0, errors.New("empty list source")
+	}
+	body, fetchErr := httpFetch(src)
+	if fetchErr != nil {
+		return nil, 0, fmt.Errorf("source %s: %w", src, fetchErr)
+	}
+	pfx, listSkipped, parseErr := parsePrefixList(string(body))
+	if parseErr != nil {
+		return nil, listSkipped, fmt.Errorf("source %s is not a CIDR list: %w", src, parseErr)
+	}
+	return pfx, listSkipped, nil
 }
 
 // Apply runs Collect, atomically swaps the ipset sets and ensures the INPUT

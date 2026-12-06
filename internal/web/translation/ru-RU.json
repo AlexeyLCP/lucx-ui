@@ -3429,6 +3429,8 @@
         "sourcesTip": "HTTPS-текстовые файлы: одна подсеть или IP на строку, комментарии #. Одна сломанная строка или недоступный источник отменяет обновление, прежний список остаётся.",
         "whitelist": "Белый список (по одной подсети или IP на строку)",
         "whitelistTip": "Подсети, которые нельзя блокировать — ваш домашний IP, админские диапазоны хостера. Точные или вложенные CIDR исключаются перед установкой.",
+        "whitelistSources": "Whitelist sources (HTTPS URLs)",
+        "whitelistSourcesTip": "Fetched like the blocklist sources and excluded before install. The default keeps Russian whitelisted subnets (mobile operators, government, banks) from being dropped as scanner false positives.",
         "save": "Сохранить и применить",
         "refresh": "Обновить списки сейчас"
       },

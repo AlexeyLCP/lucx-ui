@@ -3429,6 +3429,8 @@
         "sourcesTip": "HTTPS text files with one CIDR or IP per line; # comments allowed. A single broken line or an unreachable source aborts the refresh and keeps the previous blocklist.",
         "whitelist": "Whitelist (one CIDR or IP per line)",
         "whitelistTip": "Subnets that must never be blocked — your home IP, the hoster's admin ranges. Exact or contained CIDRs are excluded before install.",
+        "whitelistSources": "Whitelist sources (HTTPS URLs)",
+        "whitelistSourcesTip": "Fetched like the blocklist sources and excluded before install. The default keeps Russian whitelisted subnets (mobile operators, government, banks) from being dropped as scanner false positives.",
         "save": "Save & apply",
         "refresh": "Refresh lists now"
       },

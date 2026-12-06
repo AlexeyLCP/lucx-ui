@@ -14106,7 +14106,7 @@
         "tags": [
           "Scanner Guard"
         ],
-        "summary": "Stored config (enabled, sources, whitelist) merged with the live firewall probe: which backend is active, ipset availability, rule presence per family and the number of installed subnets, plus the last list update time and the last refresh error, if any. LucX-UI only.",
+        "summary": "Stored config (enabled, sources, whitelist sources, whitelist) merged with the live firewall probe: which backend is active, ipset availability, rule presence per family and the number of installed subnets, plus the last list update time and the last refresh error, if any. LucX-UI only.",
         "operationId": "get_panel_api_scanguard_status",
         "responses": {
           "200": {
@@ -14131,6 +14131,9 @@
                     "enabled": true,
                     "sources": [
                       "https://raw.githubusercontent.com/…/government_networks.list"
+                    ],
+                    "whitelistSources": [
+                      "https://raw.githubusercontent.com/kort0881/russia-whitelist/main/data/upstream/cidrwhitelist.txt"
                     ],
                     "whitelist": [
                       "203.0.113.0/24"
@@ -14160,7 +14163,7 @@
         "tags": [
           "Scanner Guard"
         ],
-        "summary": "Validate, persist and apply the scanner guard config. Enabling fetches every source, subtracts the whitelist and atomically swaps the ipset sets, then installs the INPUT rules; disabling sweeps the owner-marked rules and destroys the sets. Returns the fresh status. LucX-UI only.",
+        "summary": "Validate, persist and apply the scanner guard config. Enabling fetches every blocklist and whitelist source, subtracts the whitelist and atomically swaps the ipset sets, then installs the INPUT rules; disabling sweeps the owner-marked rules and destroys the sets. Returns the fresh status. LucX-UI only.",
         "operationId": "post_panel_api_scanguard_config",
         "requestBody": {
           "required": true,
@@ -14173,6 +14176,9 @@
                 "enabled": true,
                 "sources": [
                   "https://raw.githubusercontent.com/shadow-netlab/traffic-guard-lists/refs/heads/main/public/government_networks.list"
+                ],
+                "whitelistSources": [
+                  "https://raw.githubusercontent.com/kort0881/russia-whitelist/main/data/upstream/cidrwhitelist.txt"
                 ],
                 "whitelist": [
                   "203.0.113.0/24"

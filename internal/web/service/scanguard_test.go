@@ -8,6 +8,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/mhsanaei/3x-ui/v3/internal/lucx/scanguard"
 )
 
 func TestScanguardLoadConfigWhitelistIsAlwaysArray(t *testing.T) {
@@ -49,6 +50,56 @@ func TestScanguardLoadConfigWhitelistIsAlwaysArray(t *testing.T) {
 
 		cfg := (&ScanguardService{}).LoadConfig()
 		checkWhitelist(t, cfg)
+	})
+}
+
+// A panel upgraded from pre-lucx.397 has no scanguardWhitelistSources key:
+// the default RU whitelist must stay in force, while a saved non-empty list
+// wins over the default.
+func TestScanguardLoadConfigWhitelistSourcesBackfill(t *testing.T) {
+	t.Run("missing key keeps the default", func(t *testing.T) {
+		dbDir := t.TempDir()
+		t.Setenv("XUI_DB_FOLDER", dbDir)
+		dbtest.InitDB(t, filepath.Join(dbDir, "x-ui.db"))
+
+		cfg := (&ScanguardService{}).LoadConfig()
+		if len(cfg.WhitelistSources) != len(scanguard.DefaultWhitelistSources) {
+			t.Fatalf("whitelistSources = %v, want the default", cfg.WhitelistSources)
+		}
+	})
+
+	t.Run("saved non-empty list wins", func(t *testing.T) {
+		dbDir := t.TempDir()
+		t.Setenv("XUI_DB_FOLDER", dbDir)
+		dbtest.InitDB(t, filepath.Join(dbDir, "x-ui.db"))
+
+		raw, err := json.Marshal([]string{"https://example.com/wl.txt"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := saveScanguardSetting(scanguardWhitelistSourcesKey, string(raw)); err != nil {
+			t.Fatal(err)
+		}
+
+		cfg := (&ScanguardService{}).LoadConfig()
+		if len(cfg.WhitelistSources) != 1 || cfg.WhitelistSources[0] != "https://example.com/wl.txt" {
+			t.Fatalf("whitelistSources = %v, want the saved list", cfg.WhitelistSources)
+		}
+	})
+
+	t.Run("stored null keeps the default", func(t *testing.T) {
+		dbDir := t.TempDir()
+		t.Setenv("XUI_DB_FOLDER", dbDir)
+		dbtest.InitDB(t, filepath.Join(dbDir, "x-ui.db"))
+
+		if err := saveScanguardSetting(scanguardWhitelistSourcesKey, "null"); err != nil {
+			t.Fatal(err)
+		}
+
+		cfg := (&ScanguardService{}).LoadConfig()
+		if len(cfg.WhitelistSources) != len(scanguard.DefaultWhitelistSources) {
+			t.Fatalf("whitelistSources = %v, want the default", cfg.WhitelistSources)
+		}
 	})
 }
 

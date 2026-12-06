@@ -1,5 +1,36 @@
 # LucX-UI — Прогресс
 
+## lucx.397 — Scanner Guard: RU whitelist URL sources (kort0881/russia-whitelist)
+
+Chat feedback: users under RU mobile whitelisting reported legit clients
+being dropped — the default blocklist bundle includes RU government/antiscanner
+ranges, so a mobile client from such a subnet hit the DROP rules as a false
+positive.
+
+- **scanguard.Config.WhitelistSources** (`whitelistSources`): fetched like
+  blocklist Sources and subtracted from the blocklist before install, merged
+  with the static `Whitelist` entries. Any whitelist source failure aborts the
+  refresh — fail-safe keeps the previous sets instead of re-dropping the
+  subnets it covered. Shared fetch path (`fetchPrefixList`) for both kinds.
+- **DefaultWhitelistSources** = the community snapshot
+  `kort0881/russia-whitelist` `data/upstream/cidrwhitelist.txt` (~30k CIDR,
+  `#`-comment header the parser already skips). Fits both backends: ipset is
+  subtraction-only (no rule growth), nft interval sets see the blocklist
+  after subtraction.
+- **Service**: new setting key `scanguardWhitelistSources`; a saved non-empty
+  list wins, a missing/null key (pre-397 panels) keeps the default after
+  update; Status carries it, persist round-trips it.
+- **UI**: ScanguardPage gains a `whitelistSourcesText` field (same http-list
+  validation); 2 new keys in all 14 locales; api-docs examples updated,
+  openapi.json regenerated + synced into docs/public.
+- Tests: Collect subtracts via a URL whitelist and aborts on a dead whitelist
+  source; DefaultConfig carries the default; service backfill (missing/null/
+  saved) covered with DB tests. scanguard + service suites green.
+
+**lucxVersion:** lucx.397
+
+---
+
 ## lucx.396 — hot-apply: no identical re-persist, REALITY inbound hot-add blocked (#241)
 
 Issue #241 (maxslon133): after a host reboot the panel rewrote config.json

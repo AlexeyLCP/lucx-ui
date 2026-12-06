@@ -1796,16 +1796,16 @@ export const sections: readonly Section[] = [
         method: 'GET',
         path: '/panel/api/scanguard/status',
         summary:
-          'Stored config (enabled, sources, whitelist) merged with the live firewall probe: which backend is active, ipset availability, rule presence per family and the number of installed subnets, plus the last list update time and the last refresh error, if any. LucX-UI only.',
+          'Stored config (enabled, sources, whitelist sources, whitelist) merged with the live firewall probe: which backend is active, ipset availability, rule presence per family and the number of installed subnets, plus the last list update time and the last refresh error, if any. LucX-UI only.',
         response:
-          '{\n  "success": true,\n  "obj": {\n    "enabled": true,\n    "sources": ["https://raw.githubusercontent.com/…/government_networks.list"],\n    "whitelist": ["203.0.113.0/24"],\n    "lastUpdated": "2026-11-07T12:00:00Z",\n    "lastError": "",\n    "firewall": { "backend": "iptables", "ipsetAvailable": true, "rulesV4": true, "rulesV6": true, "v4Entries": 5312, "v6Entries": 408, "drops": 123, "skipped": 0 }\n  }\n}',
+          '{\n  "success": true,\n  "obj": {\n    "enabled": true,\n    "sources": ["https://raw.githubusercontent.com/…/government_networks.list"],\n    "whitelistSources": ["https://raw.githubusercontent.com/kort0881/russia-whitelist/main/data/upstream/cidrwhitelist.txt"],\n    "whitelist": ["203.0.113.0/24"],\n    "lastUpdated": "2026-11-07T12:00:00Z",\n    "lastError": "",\n    "firewall": { "backend": "iptables", "ipsetAvailable": true, "rulesV4": true, "rulesV6": true, "v4Entries": 5312, "v6Entries": 408, "drops": 123, "skipped": 0 }\n  }\n}',
       },
       {
         method: 'POST',
         path: '/panel/api/scanguard/config',
         summary:
-          'Validate, persist and apply the scanner guard config. Enabling fetches every source, subtracts the whitelist and atomically swaps the ipset sets, then installs the INPUT rules; disabling sweeps the owner-marked rules and destroys the sets. Returns the fresh status. LucX-UI only.',
-        body: '{\n  "enabled": true,\n  "sources": [\n    "https://raw.githubusercontent.com/shadow-netlab/traffic-guard-lists/refs/heads/main/public/government_networks.list"\n  ],\n  "whitelist": ["203.0.113.0/24"]\n}',
+          'Validate, persist and apply the scanner guard config. Enabling fetches every blocklist and whitelist source, subtracts the whitelist and atomically swaps the ipset sets, then installs the INPUT rules; disabling sweeps the owner-marked rules and destroys the sets. Returns the fresh status. LucX-UI only.',
+        body: '{\n  "enabled": true,\n  "sources": [\n    "https://raw.githubusercontent.com/shadow-netlab/traffic-guard-lists/refs/heads/main/public/government_networks.list"\n  ],\n  "whitelistSources": ["https://raw.githubusercontent.com/kort0881/russia-whitelist/main/data/upstream/cidrwhitelist.txt"],\n  "whitelist": ["203.0.113.0/24"]\n}',
         errorResponse:
           '{\n  "success": false,\n  "msg": "scanguard: save failed (ipset not found — install the ipset package first)"\n}',
       },

@@ -101,8 +101,11 @@ func TestCollect(t *testing.T) {
 	t.Cleanup(func() { httpFetch = origFetch })
 
 	bodies := map[string]string{
-		"https://x/one":    "# scanners\n1.2.3.0/24\n203.0.113.5/32\n1.2.3.0/24\n",
-		"https://x/two":    "4.4.4.4\n2001:db8::/32\n",
+		"https://x/one": "# scanners\n1.2.3.0/24\n203.0.113.5/32\n1.2.3.0/24\n",
+		"https://x/two": "4.4.4.4\n2001:db8::/32\n",
+		// russia-whitelist style: comment header + CIDR lines.
+		"https://x/wl":     "# Источник: community\n# Снимок: 2026\n1.2.3.0/16\n",
+		"https://x/wldead": "",
 		"https://x/broken": "",
 	}
 	httpFetch = func(url string) ([]byte, error) {
@@ -110,7 +113,7 @@ func TestCollect(t *testing.T) {
 		if !ok {
 			t.Fatalf("unexpected source %s", url)
 		}
-		if url == "https://x/broken" {
+		if url == "https://x/broken" || url == "https://x/wldead" {
 			return nil, errors.New("HTTP 503")
 		}
 		return []byte(body), nil
@@ -134,7 +137,7 @@ func TestCollect(t *testing.T) {
 	})
 
 	t.Run("broken source aborts", func(t *testing.T) {
-		if _, _, _, err := Collect(Config{Sources: []string{"https://x/broken"}}); err == nil || !strings.Contains(err.Error(), "source fetch failed") {
+		if _, _, _, err := Collect(Config{Sources: []string{"https://x/broken"}}); err == nil || !strings.Contains(err.Error(), "source https://x/broken") {
 			t.Fatalf("broken source must abort with a fetch error, got %v", err)
 		}
 	})
@@ -142,6 +145,47 @@ func TestCollect(t *testing.T) {
 	t.Run("no sources fails", func(t *testing.T) {
 		if _, _, _, err := Collect(Config{}); err == nil {
 			t.Fatal("empty sources must fail")
+		}
+	})
+
+	// The russia-whitelist URL source must exempt covered subnets from the
+	// blocklist the same way the static whitelist does.
+	t.Run("whitelist source subtracts from blocklist", func(t *testing.T) {
+		v4, v6, skipped, err := Collect(Config{
+			Sources:          []string{"https://x/one", "https://x/two"},
+			WhitelistSources: []string{"https://x/wl"},
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		// 1.2.3.0/24 is covered by the fetched whitelist 1.2.3.0/16 and must
+		// not reach the DROP sets; the other blocked prefixes stay.
+		want4 := []netip.Prefix{netip.MustParsePrefix("203.0.113.5/32"), netip.MustParsePrefix("4.4.4.4/32")}
+		if len(v4) != len(want4) {
+			t.Fatalf("v4 = %v, want %v", v4, want4)
+		}
+		for i, p := range want4 {
+			if v4[i] != p {
+				t.Fatalf("v4[%d] = %v, want %v", i, v4[i], p)
+			}
+		}
+		if len(v6) != 1 {
+			t.Fatalf("v6 = %v", v6)
+		}
+		if skipped != 1 {
+			t.Fatalf("skipped = %d, want 1 (1.2.3.0/24 covered by the URL whitelist)", skipped)
+		}
+	})
+
+	// A dead whitelist source must abort the refresh — fail-safe keeps the
+	// previous sets instead of re-dropping the subnets the whitelist covered.
+	t.Run("broken whitelist source aborts", func(t *testing.T) {
+		_, _, _, err := Collect(Config{
+			Sources:          []string{"https://x/one"},
+			WhitelistSources: []string{"https://x/wldead"},
+		})
+		if err == nil || !strings.Contains(err.Error(), "whitelist source") {
+			t.Fatalf("broken whitelist source must abort with its own wording, got %v", err)
 		}
 	})
 }
@@ -177,6 +221,17 @@ func TestDefaultConfigHasCommunityBundle(t *testing.T) {
 	cfg := DefaultConfig()
 	if len(cfg.Sources) != len(DefaultSources) {
 		t.Fatalf("DefaultConfig has %d sources, want %d", len(cfg.Sources), len(DefaultSources))
+	}
+	if len(cfg.WhitelistSources) != len(DefaultWhitelistSources) {
+		t.Fatalf("DefaultConfig has %d whitelist sources, want %d", len(cfg.WhitelistSources), len(DefaultWhitelistSources))
+	}
+	for _, src := range cfg.WhitelistSources {
+		if !strings.HasPrefix(src, "https://") {
+			t.Errorf("default whitelist source %q is not https", src)
+		}
+		if !strings.Contains(src, "russia-whitelist") {
+			t.Errorf("default whitelist source %q must point at the russia-whitelist snapshot", src)
+		}
 	}
 	for _, src := range cfg.Sources {
 		if !strings.HasPrefix(src, "https://") {

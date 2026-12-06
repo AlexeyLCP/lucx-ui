@@ -53,6 +53,7 @@ const httpListSchema = z.string().superRefine((value, ctx) => {
 const FormSchema = z.object({
   enabled: z.boolean(),
   sourcesText: httpListSchema,
+  whitelistSourcesText: httpListSchema,
   whitelistText: z.string(),
 });
 
@@ -72,7 +73,7 @@ export default function ScanguardPage() {
   const status = statusMsg?.success ? (statusMsg.obj ?? undefined) : undefined;
 
   const form = useZodForm(FormSchema, {
-    defaultValues: { enabled: false, sourcesText: '', whitelistText: '' },
+    defaultValues: { enabled: false, sourcesText: '', whitelistSourcesText: '', whitelistText: '' },
   });
   const loadedRef = useRef(false);
   useEffect(() => {
@@ -80,6 +81,7 @@ export default function ScanguardPage() {
       form.reset({
         enabled: status.enabled,
         sourcesText: splitLines(status.sources),
+        whitelistSourcesText: splitLines(status.whitelistSources ?? []),
         whitelistText: splitLines(status.whitelist),
       });
       loadedRef.current = true;
@@ -96,6 +98,7 @@ export default function ScanguardPage() {
     const cfg: ScanguardConfig = {
       enabled: values.enabled,
       sources: toLines(values.sourcesText),
+      whitelistSources: toLines(values.whitelistSourcesText),
       whitelist: toLines(values.whitelistText),
     };
     const res = await scanguardApi.saveConfig(cfg);
@@ -203,6 +206,15 @@ export default function ScanguardPage() {
                           rules={{ validate: rhfZodValidate(httpListSchema) }}
                         >
                           <Input.TextArea rows={5} placeholder="https://…" />
+                        </FormField>
+                        <FormField
+                          name="whitelistSourcesText"
+                          control={form.control}
+                          label={t('pages.scanguard.form.whitelistSources')}
+                          tooltip={t('pages.scanguard.form.whitelistSourcesTip')}
+                          rules={{ validate: rhfZodValidate(httpListSchema) }}
+                        >
+                          <Input.TextArea rows={3} placeholder="https://…" />
                         </FormField>
                         <FormField
                           name="whitelistText"

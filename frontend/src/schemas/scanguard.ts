@@ -9,6 +9,7 @@ import { z } from 'zod';
 export const ScanguardConfigSchema = z.object({
   enabled: z.boolean(),
   sources: z.array(z.string()),
+  whitelistSources: z.array(z.string()),
   whitelist: z.array(z.string()),
 });
 export type ScanguardConfig = z.infer<typeof ScanguardConfigSchema>;
@@ -27,6 +28,7 @@ export type ScanguardFirewall = z.infer<typeof ScanguardFirewallSchema>;
 export const ScanguardStatusSchema = z.object({
   enabled: z.boolean(),
   sources: z.array(z.string()),
+  whitelistSources: z.array(z.string()),
   whitelist: z.array(z.string()),
   lastUpdated: z.string(),
   lastError: z.string(),

@@ -22,11 +22,12 @@ import (
 )
 
 const (
-	scanguardEnabledKey     = "scanguardEnabled"
-	scanguardSourcesKey     = "scanguardSources"
-	scanguardWhitelistKey   = "scanguardWhitelist"
-	scanguardLastUpdatedKey = "scanguardLastUpdated"
-	scanguardLastErrorKey   = "scanguardLastError"
+	scanguardEnabledKey          = "scanguardEnabled"
+	scanguardSourcesKey          = "scanguardSources"
+	scanguardWhitelistSourcesKey = "scanguardWhitelistSources"
+	scanguardWhitelistKey        = "scanguardWhitelist"
+	scanguardLastUpdatedKey      = "scanguardLastUpdated"
+	scanguardLastErrorKey        = "scanguardLastError"
 )
 
 // how often the reconcile job is allowed to re-fetch the lists; rules are
@@ -41,12 +42,13 @@ type ScanguardService struct {
 
 // ScanguardStatus is the status payload: stored config + live firewall probe.
 type ScanguardStatus struct {
-	Enabled     bool                   `json:"enabled"`
-	Sources     []string               `json:"sources"`
-	Whitelist   []string               `json:"whitelist"`
-	LastUpdated string                 `json:"lastUpdated"`
-	LastError   string                 `json:"lastError"`
-	Firewall    scanguard.ProbedStatus `json:"firewall"`
+	Enabled          bool                   `json:"enabled"`
+	Sources          []string               `json:"sources"`
+	WhitelistSources []string               `json:"whitelistSources"`
+	Whitelist        []string               `json:"whitelist"`
+	LastUpdated      string                 `json:"lastUpdated"`
+	LastError        string                 `json:"lastError"`
+	Firewall         scanguard.ProbedStatus `json:"firewall"`
 }
 
 // LoadConfig reads the stored config, falling back to defaults (stock source,
@@ -61,6 +63,14 @@ func (s *ScanguardService) LoadConfig() scanguard.Config {
 		var srcs []string
 		if jsonErr := json.Unmarshal([]byte(v), &srcs); jsonErr == nil && len(srcs) > 0 {
 			cfg.Sources = srcs
+		}
+	}
+	if v, ok, err := scanguardSetting(scanguardWhitelistSourcesKey); err == nil && ok {
+		var wlSrcs []string
+		if jsonErr := json.Unmarshal([]byte(v), &wlSrcs); jsonErr == nil && len(wlSrcs) > 0 {
+			// A saved non-empty list wins; empty keeps the default so a
+			// pre-lucx.397 panel (key absent) stays protected after update.
+			cfg.WhitelistSources = wlSrcs
 		}
 	}
 	if v, ok, err := scanguardSetting(scanguardWhitelistKey); err == nil && ok {
@@ -80,10 +90,11 @@ func (s *ScanguardService) Status() ScanguardStatus {
 	cfg := s.LoadConfig()
 	ports := s.keepPorts()
 	st := ScanguardStatus{
-		Enabled:   cfg.Enabled,
-		Sources:   cfg.Sources,
-		Whitelist: cfg.Whitelist,
-		Firewall:  scanguard.Status(ports),
+		Enabled:          cfg.Enabled,
+		Sources:          cfg.Sources,
+		WhitelistSources: cfg.WhitelistSources,
+		Whitelist:        cfg.Whitelist,
+		Firewall:         scanguard.Status(ports),
 	}
 	if v, ok, err := scanguardSetting(scanguardLastUpdatedKey); err == nil && ok {
 		if unix, parseErr := strconv.ParseInt(strings.TrimSpace(v), 10, 64); parseErr == nil && unix > 0 {
@@ -104,6 +115,7 @@ func (s *ScanguardService) SaveAndApply(cfg scanguard.Config) (ScanguardStatus, 
 	defer s.mu.Unlock()
 
 	cfg.Sources = trimNonEmpty(cfg.Sources)
+	cfg.WhitelistSources = trimNonEmpty(cfg.WhitelistSources)
 	cfg.Whitelist = trimNonEmpty(cfg.Whitelist)
 	if err := scanguard.Validate(cfg); err != nil {
 		return s.Status(), err
@@ -252,6 +264,13 @@ func (s *ScanguardService) persistConfig(cfg scanguard.Config) error {
 		return err
 	}
 	if err := saveScanguardSetting(scanguardSourcesKey, string(rawSrc)); err != nil {
+		return err
+	}
+	rawWlSrc, err := json.Marshal(cfg.WhitelistSources)
+	if err != nil {
+		return err
+	}
+	if err := saveScanguardSetting(scanguardWhitelistSourcesKey, string(rawWlSrc)); err != nil {
 		return err
 	}
 	rawWl, err := json.Marshal(cfg.Whitelist)
