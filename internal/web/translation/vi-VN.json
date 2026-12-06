@@ -3367,6 +3367,7 @@
       "naiveHint": "Naive is not in the table above — it stays on its own port below. To put it on 443, tick Hide behind the site and Apply. Then refresh the subscription.",
       "naiveOwnPort": "Own port {port}. Do not move it to 443 by hand.",
       "hideNaive": "Hide behind {host}:443",
+      "naiveCoverTarget": "Cover site for Naive",
       "ufwOn": "UFW default-deny is on",
       "confirmApplyUfw": "Hide {n} inbound(s) behind 443 on {ip} and enable UFW default-deny. Revert restores listen (and disables UFW if we enabled it).",
       "hidePanel": "Hide panel on 443",
