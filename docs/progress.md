@@ -1,5 +1,24 @@
 # LucX-UI — Прогресс
 
+## lucx.395 — AWG module detection: signed .ko without the version suffix (#261)
+
+Issue #261 (Debian 6.1, secure-boot signing): DKMS installs the signed module
+as bare `amneziawg.ko`, but all three artifact lookups in
+`bin/install-awg-module.sh` matched only `amneziawg.ko.*` — the script then
+failed the stamp check ("ожидается 3.1.20261113-02") although the module was
+built and installed.
+
+- `-name 'amneziawg.ko' -o -name 'amneziawg.ko.*'` at all three sites: the
+  early skip check (~line 456), `install_built_ko`'s source lookup (~787),
+  and the post-install stamp verification (~811). `modinfo -F version` reads
+  the stamp from the bare name equally well, so the pin logic is unchanged.
+- Issue #261 closed with the fix commit; #229 answered and closed (qWDTT
+  already ships as a tunnel sidecar); #239/#256/#228 asked for specifics.
+
+**lucxVersion:** lucx.395
+
+---
+
 ## lucx.394 — Host Rule Override reaches the kernel-AWG Endpoint
 
 Chat feedback (.393, "ядерный awg"): an enabled rule in /panel/hosts (on the
