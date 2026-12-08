@@ -1,5 +1,26 @@
 # LucX-UI — Прогресс
 
+## lucx.399 — scanguard: an explicitly cleared whitelist survives the refresh
+
+Tester report (lucx.397): clearing the whitelist sources in the UI and saving
+with blocklists only worked until the next auto-refresh — the default RU
+whitelist (kort0881) came back and was applied again.
+
+- **Cause:** `SaveAndApply` persisted the operator's empty list correctly
+  (`"[]"`), but `LoadConfig` only accepted a saved list when it was
+  non-empty, so the empty value fell through to `DefaultWhitelistSources` on
+  every read (the 6 h reconcile tick, ForceRefresh, Status).
+- **Fix:** `LoadConfig` distinguishes an absent/corrupt key (a pre-lucx.397
+  panel after update — keeps the default) from the key present — the saved
+  list, empty included, wins. `"null"` stays treated as corrupt (a hand-made
+  row, not a UI save).
+- Tests: `TestScanguardLoadConfigWhitelistSourcesBackfill` gains the
+  "saved empty list stays empty" case; the other three keep their contract.
+
+**lucxVersion:** lucx.399
+
+---
+
 ## lucx.398 — TrustTunnel in the Clash profile (Prizrak-Box, mihomo 1.19.21+)
 
 Tester report: Prizrak-Box parses RosPanel's TrustTunnel fine but not LucX's, and

@@ -101,6 +101,24 @@ func TestScanguardLoadConfigWhitelistSourcesBackfill(t *testing.T) {
 			t.Fatalf("whitelistSources = %v, want the default", cfg.WhitelistSources)
 		}
 	})
+
+	// The operator's explicit empty (the UI clears the whitelist sources and
+	// saves "[]") must survive a list refresh — an absent key is the only
+	// thing that restores the default (lucx.399).
+	t.Run("saved empty list stays empty", func(t *testing.T) {
+		dbDir := t.TempDir()
+		t.Setenv("XUI_DB_FOLDER", dbDir)
+		dbtest.InitDB(t, filepath.Join(dbDir, "x-ui.db"))
+
+		if err := saveScanguardSetting(scanguardWhitelistSourcesKey, "[]"); err != nil {
+			t.Fatal(err)
+		}
+
+		cfg := (&ScanguardService{}).LoadConfig()
+		if len(cfg.WhitelistSources) != 0 {
+			t.Fatalf("whitelistSources = %v, want empty (operator cleared it)", cfg.WhitelistSources)
+		}
+	})
 }
 
 // Tunnel-port keeps must follow the live tunnel inbounds: enabled non-node

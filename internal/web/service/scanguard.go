@@ -65,11 +65,12 @@ func (s *ScanguardService) LoadConfig() scanguard.Config {
 			cfg.Sources = srcs
 		}
 	}
-	if v, ok, err := scanguardSetting(scanguardWhitelistSourcesKey); err == nil && ok {
+	if v, ok, err := scanguardSetting(scanguardWhitelistSourcesKey); err == nil && ok && strings.TrimSpace(v) != "null" {
 		var wlSrcs []string
-		if jsonErr := json.Unmarshal([]byte(v), &wlSrcs); jsonErr == nil && len(wlSrcs) > 0 {
-			// A saved non-empty list wins; empty keeps the default so a
-			// pre-lucx.397 panel (key absent) stays protected after update.
+		if jsonErr := json.Unmarshal([]byte(v), &wlSrcs); jsonErr == nil {
+			// The key present is the operator's explicit choice — empty keeps
+			// no whitelist sources. Only an absent/corrupt key (a pre-lucx.397
+			// panel after update, a broken row) falls back to the default.
 			cfg.WhitelistSources = wlSrcs
 		}
 	}
