@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"net/netip"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,6 +27,10 @@ type SubClashService struct {
 	clashRules     string
 	clashRemoteDNS bool
 	SubService     *SubService
+	// LUCX-HOOK: the requesting client's User-Agent — TrustTunnel entries are
+	// version-gated (see clashTrustTunnel). The controller copies the service
+	// per request and sets this before GetClash.
+	userAgent string
 }
 
 // LUCX-HOOK: AWG — mihomo-compatible proxy with amnezia-wg-option (Clash Meta).
@@ -267,6 +272,116 @@ func mieruClashBindingNormalized(b tunnel.MieruPortBinding) tunnel.MieruPortBind
 	b.Protocol = strings.ToUpper(strings.TrimSpace(b.Protocol))
 	b.PortRange = strings.TrimSpace(b.PortRange)
 	return b
+}
+
+// END LUCX-HOOK
+
+// LUCX-HOOK: TrustTunnel (mihomo proxy type). Prizrak-Box is a mihomo fork and
+// does not parse the tt://? deep link — like RosPanel, the entry rides in the
+// Clash profile (issue: Prizrak Box + TrustTunnel). udp: true carries _udp2,
+// which mihomo would otherwise send outside the tunnel — that is Zwift's UDP.
+func (s *SubClashService) buildTrustTunnelProxy(subReq *SubService, inbound *model.Inbound, client model.Client, ep map[string]any) map[string]any {
+	if !client.Enable || !clashTrustTunnel(s.userAgent) {
+		return nil
+	}
+	cfg, ok := tunnel.TrustTunnelConfigFromInbound(inbound)
+	if !ok || !cfg.Enabled {
+		return nil
+	}
+	// The mihomo profile mirrors the h2 lane of the tt:// deep link; an
+	// http3 inbound stays off the profile.
+	// shortcut: mihomo trusttunnel with alpn h3 is unverified — re-check a
+	// live core before serving http3 inbounds through Clash.
+	if cfg.QuicEnabled() {
+		return nil
+	}
+	if strings.TrimSpace(cfg.Hostname) == "" {
+		return nil
+	}
+	port := cfg.ListenPort()
+	if port <= 0 {
+		return nil
+	}
+	secret, err := subReq.settingService.GetSecret()
+	if err != nil || len(secret) == 0 {
+		return nil
+	}
+	pair := tunnel.InboundAuthPair(secret, inbound, client.Email)
+	if pair.User == "" || pair.Pass == "" {
+		return nil
+	}
+	server := inbound.Listen
+	if server == "" || server == "0.0.0.0" || server == "::" {
+		server = subReq.resolveInboundAddress(inbound)
+	}
+	if server == "" {
+		server = cfg.Hostname
+	}
+	return map[string]any{
+		"name":               subReq.endpointRemark(inbound, client.Email, ep, "trusttunnel"),
+		"type":               "trusttunnel",
+		"server":             server,
+		"port":               port,
+		"username":           pair.User,
+		"password":           pair.Pass,
+		"sni":                cfg.Hostname,
+		"alpn":               []string{"h2"},
+		"client-fingerprint": "chrome",
+		"udp":                true,
+	}
+}
+
+// clashTrustTunnelCoreRE names the mihomo core a User-Agent carries: mihomo
+// itself, clash.meta and Prizrak-Core (Prizrak-Box is versioned after its
+// mihomo). mihomo has the trusttunnel proxy type from v1.19.21 (2026-03-09);
+// an older core rejects the whole profile, not just the entry.
+var clashTrustTunnelCoreRE = regexp.MustCompile(
+	`(?i)\b(?:mihomo|prizrak-core|clash\.meta|clash-meta)[ /]v?(\d+)\.(\d+)\.(\d+)`)
+
+// Clients that name no core, but whose last releases still bundled one
+// without the type: the first client version bundling a newer core is the
+// floor (ClashMetaForAndroid 2.11.25 is the v1.19.21 tag).
+var clashTrustTunnelClientREs = []struct {
+	re    *regexp.Regexp
+	floor []int
+}{
+	{regexp.MustCompile(`(?i)^clashmetaforandroid/v?(\d+)\.(\d+)\.(\d+)`), []int{2, 11, 24}},
+	{regexp.MustCompile(`(?i)^flclash/v?(\d+)\.(\d+)\.(\d+)`), []int{0, 8, 93}},
+	{regexp.MustCompile(`(?i)^clash-verge/v?(\d+)\.(\d+)\.(\d+)`), []int{2, 4, 7}},
+	{regexp.MustCompile(`(?i)^mihomo\.party/v?(\d+)\.(\d+)\.(\d+)`), []int{1, 9, 3}},
+}
+
+// clashTrustTunnel reports whether a Clash client's core may see a
+// trusttunnel proxy: the core's own version where the UA names it, a client
+// floor where it names only itself, and true when it names neither (same
+// behavior as the ungated mieru/AWG entries).
+func clashTrustTunnel(userAgent string) bool {
+	if m := clashTrustTunnelCoreRE.FindStringSubmatch(userAgent); m != nil {
+		return versionAtLeast(m[1:], 1, 19, 21)
+	}
+	for _, c := range clashTrustTunnelClientREs {
+		if m := c.re.FindStringSubmatch(userAgent); m != nil {
+			return versionAtLeast(m[1:], c.floor...)
+		}
+	}
+	return true
+}
+
+// versionAtLeast compares "X.Y.Z" against a semver floor (compared as ints).
+func versionAtLeast(v []string, floor ...int) bool {
+	if len(v) < len(floor) {
+		return false
+	}
+	for i, f := range floor {
+		n, err := strconv.Atoi(v[i])
+		if err != nil {
+			return false
+		}
+		if n != f {
+			return n > f
+		}
+	}
+	return true
 }
 
 // END LUCX-HOOK
@@ -732,6 +847,11 @@ func (s *SubClashService) buildProxy(subReq *SubService, inbound *model.Inbound,
 	// LUCX-HOOK: mieru (mihomo YAML proxy type)
 	if inbound.Protocol == model.Mieru {
 		return s.buildMieruProxy(subReq, inbound, client, ep)
+	}
+	// END LUCX-HOOK
+	// LUCX-HOOK: TrustTunnel (mihomo proxy type, mihomo 1.19.21+)
+	if inbound.Protocol == model.TrustTunnel {
+		return s.buildTrustTunnelProxy(subReq, inbound, client, ep)
 	}
 	// END LUCX-HOOK
 

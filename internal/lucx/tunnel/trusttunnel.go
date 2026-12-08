@@ -408,7 +408,7 @@ func (c TrustTunnelConfig) RenderVpnToml(credsPath, rulesPath, socksAddr, metric
 	b.WriteString("header_table_size = " + strconv.Itoa(defaultHTTP2HeaderTable) + "\n")
 	// HTTP/2 is TCP only. QUIC (UDP) only when the operator picked HTTP/3;
 	// that mode still accepts HTTPS on the same port.
-	if c.quicEnabled() {
+	if c.QuicEnabled() {
 		b.WriteString("\n[listen_protocols.quic]\n")
 	}
 	b.WriteString("\n[forward_protocol]\n")
@@ -482,12 +482,12 @@ const (
 	ttProtoHTTP3 = 2
 )
 
-func (c TrustTunnelConfig) quicEnabled() bool {
+func (c TrustTunnelConfig) QuicEnabled() bool {
 	return strings.EqualFold(strings.TrimSpace(c.UpstreamProtocol), "http3")
 }
 
 func (c TrustTunnelConfig) shareProto() int {
-	if c.quicEnabled() {
+	if c.QuicEnabled() {
 		return ttProtoHTTP3
 	}
 	return ttProtoHTTP2
@@ -520,7 +520,7 @@ func (c TrustTunnelConfig) ShareLines(address string, pair AuthPair, remark stri
 			lines = append(lines, dl)
 		}
 	}
-	if !c.quicEnabled() {
+	if !c.QuicEnabled() {
 		add("http2", strings.TrimSpace(remark))
 		return lines
 	}
@@ -599,7 +599,7 @@ func (c TrustTunnelConfig) ClientURI(address string, pair AuthPair, remark strin
 		return ""
 	}
 	alpn := "h2"
-	if c.quicEnabled() {
+	if c.QuicEnabled() {
 		alpn = "h3"
 	}
 	sni := strings.TrimSpace(c.Hostname)

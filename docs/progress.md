@@ -1,5 +1,46 @@
 # LucX-UI — Прогресс
 
+## lucx.398 — TrustTunnel in the Clash profile (Prizrak-Box, mihomo 1.19.21+)
+
+Tester report: Prizrak-Box parses RosPanel's TrustTunnel fine but not LucX's, and
+Zwift (UDP) works through RosPanel's TrustTunnel but not LucX's. Root cause was
+the delivery path, not the server: Prizrak-Box is a mihomo fork (Prizrak-Core),
+RosPanel hands it a Clash profile with `type: trusttunnel, udp: true`, while
+LucX's Clash export skipped TrustTunnel inbounds entirely (`buildProxy`
+default) and the base64 branch carries the `tt://?` deep link the Prizrak parser
+does not read. The LucX endpoint (official AdGuard binary) already tunnels
+UDP — `_udp2` and SOCKS5 UDP ASSOCIATE in `socks5_forwarder.rs` — and the
+hidden Xray socks bridge is generated with `"udp": true`, so once the profile
+arrives intact, TCP+UDP (Zwift riders) work with no server change.
+
+- **`SubClashService.buildTrustTunnelProxy`**: TrustTunnel branch in
+  `buildProxy` (next to the mieru hook) emitting
+  `{type: trusttunnel, server, port, username, password, sni, alpn: [h2], client-fingerprint: chrome, udp: true}` —
+  the same HMAC pair the `tt://` link carries. HTTP/2 mode only: an http3
+  inbound stays off the profile (mihomo h3 trusttunnel unverified).
+- **Version floor** (`clashTrustTunnel`): mihomo/Prizrak-Core/clash.meta named
+  core < 1.19.21 and pre-floor clients (CMFA < 2.11.24, FlClash < 0.8.93,
+  Verge Rev < 2.4.7, Mihomo Party < 1.9.3) keep a clean profile; clients that
+  name no core keep the ungated behavior (same as mieru/AWG).
+- **Clash auto-detect**: default UA regex `(?i)(clash|mihomo|rabbit-hole)` now
+  also matches `prizrak` — the new `prizrak-box/…` UA form never hit the Clash
+  branch (the old `Clash-Meta/Prizrak-Box` form did). The SubClash service now
+  sees the request User-Agent (per-request copy field set in the controller).
+- **External subscription UA note** (no code): fetching a RosPanel sub with
+  the default `v2rayNG/1.8.5` returns only the links that UA parses — the
+  `tt://` link rides only Throne ≥1.2.0 / Exclave / LxBox / Shadowrocket /
+  empty-UA branches. Verified live: `Throne/1.2.0` fetch returns all 5 links.
+  Set the "external subscription User-Agent" setting to `Throne/1.2.0` when a
+  provider gates its body by UA; empty UA breaks 3x-ui HWID donors (404).
+- Tests: gate table (core-named, client floors, unknown UA), `versionAtLeast`,
+  dispatch (entry fields), old-core/http3 skips, and a DB-seeded `GetClash`
+  end-to-end (Prizrak UA sees `type: trusttunnel`, mihomo/1.19.20 does not).
+  `internal/sub` + `internal/lucx/...` green, vet clean, frontend typecheck.
+
+**lucxVersion:** lucx.398
+
+---
+
 ## lucx.397 — Scanner Guard: RU whitelist URL sources (kort0881/russia-whitelist)
 
 Chat feedback: users under RU mobile whitelisting reported legit clients

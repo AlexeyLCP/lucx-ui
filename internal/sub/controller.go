@@ -1009,6 +1009,8 @@ func (a *SUBController) serveClashBody(c *gin.Context, rawDownload bool, legacy 
 	var err error
 	clashService := *a.subClashService
 	clashService.SubService = a.subClashService.SubService.ForWireguardDevice(c.Query("wgDevice"))
+	// LUCX-HOOK: TrustTunnel entries are version-gated by the client's User-Agent.
+	clashService.userAgent = c.GetHeader("User-Agent")
 	if legacy {
 		clashSub, header, err = clashService.GetClashLegacy(subId, host)
 	} else {

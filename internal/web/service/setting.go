@@ -39,7 +39,9 @@ import (
 var xrayTemplateConfig string
 
 const (
-	DefaultSubClashUserAgentRegex     = `(?i)(clash|mihomo|rabbit-hole)`
+	// prizrak: Prizrak-Box ("prizrak-box/1.0.21 (…; Prizrak-Core v1.19.33-r1)") runs a
+	// mihomo fork; the old form "Clash-Meta/Prizrak-Box (…)" already matched `clash`.
+	DefaultSubClashUserAgentRegex     = `(?i)(clash|mihomo|rabbit-hole|prizrak)`
 	DefaultExternalSubUserAgent       = "v2rayNG/1.8.5"
 	DefaultSubJsonUserAgentRegex      = ``
 	DefaultRemarkTemplate             = "{{INBOUND}}-{{EMAIL}}|📊{{TRAFFIC_LEFT}}|⏳{{DAYS_LEFT}}D"

@@ -350,7 +350,7 @@ export default function SubscriptionFormatsTab({
                   >
                     <GoRegexInput
                       value={allSetting.subClashUserAgentRegex}
-                      placeholder="(?i)(clash|mihomo|rabbit-hole)"
+                      placeholder="(?i)(clash|mihomo|rabbit-hole|prizrak)"
                       onChange={(value) => updateSetting({ subClashUserAgentRegex: value })}
                     />
                   </SettingListItem>
