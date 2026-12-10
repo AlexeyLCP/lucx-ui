@@ -95,6 +95,7 @@ import {
   OpenfluxFields, // LUCX-HOOK: OpenFlux
   MieruFields, // LUCX-HOOK: mieru
   TrustTunnelFields, // LUCX-HOOK: TrustTunnel
+  FreeTurnFields, // LUCX-HOOK: FreeTurn
   AnytlsFields, // LUCX-HOOK: AnyTLS
   WgosocksFields, // LUCX-HOOK: wgobfs SOCKS5-exit
   TproxyFields, // LUCX-HOOK: Telegram WEB proxy
@@ -1156,6 +1157,7 @@ export default function InboundFormModal({
       {protocol === Protocols.OPENFLUX && <OpenfluxFields />}
       {protocol === Protocols.MIERU && <MieruFields />}
       {protocol === Protocols.TRUSTTUNNEL && <TrustTunnelFields />}
+      {protocol === Protocols.FREETURN && <FreeTurnFields />}
       {protocol === Protocols.ANYTLS && <AnytlsFields />}
       {protocol === Protocols.Wgosocks && <WgosocksFields />}
       {protocol === Protocols.TPROXY && <TproxyFields />}

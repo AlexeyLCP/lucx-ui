@@ -326,3 +326,22 @@ if ! have "caddy-layer4-linux-${ARCH}"; then
         --output "${DEST}/caddy-layer4-linux-${ARCH}"
     chmod +x "${DEST}/caddy-layer4-linux-${ARCH}"
 fi
+
+# FreeTurn DTLS/TURN server v5.1.0. Upstream assets are pinned by SHA256;
+# preserve the project's Happy Bunny License notice alongside the binary.
+if ! have "freeturn-linux-${ARCH}"; then
+    case "${ARCH}" in
+        amd64) freeturn_sha="87c211c3063653f4c10cc4852c366338e3704a79f221175684ad65ccf38f1806" ;;
+        arm64) freeturn_sha="10d8896ba435e7bfbeeccdf47ab16801a43be56354022aaf14af344d089f6115" ;;
+        *) echo "no FreeTurn server binary for ${ARCH}" >&2; exit 1 ;;
+    esac
+    freeturn_tmp="/tmp/freeturn-server-linux-${ARCH}"
+    fetch -O "${freeturn_tmp}" "https://github.com/hackdiaz-dev/free-turn-proxy/releases/download/v5.1.0/server-linux-${ARCH}"
+    printf '%s  %s\n' "${freeturn_sha}" "${freeturn_tmp}" | sha256sum --check -
+    mv "${freeturn_tmp}" "${DEST}/freeturn-linux-${ARCH}"
+    chmod +x "${DEST}/freeturn-linux-${ARCH}"
+fi
+
+if ! have "freeturn-LICENSE.txt"; then
+    fetch -O "${DEST}/freeturn-LICENSE.txt" "https://raw.githubusercontent.com/hackdiaz-dev/free-turn-proxy/v5.1.0/LICENSE"
+fi

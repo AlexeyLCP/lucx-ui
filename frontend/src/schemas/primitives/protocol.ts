@@ -25,6 +25,7 @@ export const ProtocolSchema = z.enum([
   'openflux', // LUCX-HOOK: OpenFlux sidecar
   'mieru', // LUCX-HOOK: mieru sidecar
   'trusttunnel', // LUCX-HOOK: TrustTunnel sidecar
+  'freeturn', // LUCX-HOOK: FreeTurn TURN sidecar
   'anytls', // LUCX-HOOK: AnyTLS sidecar
   'wgosocks', // LUCX-HOOK: wgobfs SOCKS5-exit sidecar
   'tproxy', // LUCX-HOOK: Telegram WEB proxy
@@ -65,6 +66,7 @@ export const Protocols = Object.freeze({
   OPENFLUX: 'openflux', // LUCX-HOOK: OpenFlux
   MIERU: 'mieru', // LUCX-HOOK: mieru
   TRUSTTUNNEL: 'trusttunnel', // LUCX-HOOK: TrustTunnel
+  FREETURN: 'freeturn', // LUCX-HOOK: FreeTurn
   ANYTLS: 'anytls', // LUCX-HOOK: AnyTLS
   Wgosocks: 'wgosocks', // LUCX-HOOK: wgobfs SOCKS5-exit
   TPROXY: 'tproxy', // LUCX-HOOK: Telegram WEB proxy

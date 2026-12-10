@@ -84,6 +84,9 @@ const Mieru Name = "mieru"
 // a trusted TLS certificate (panel ACME certs are reused); multi-client.
 const TrustTunnel Name = "trusttunnel"
 
+// FreeTurn is the FreeTurn DTLS/TURN relay server sidecar.
+const FreeTurn Name = "freeturn"
+
 // Anytls is the AnyTLS core: anytls-server (anytls/anytls-go reference
 // implementation) — TLS proxy that splits the outer TLS handshake to dodge
 // TLS-in-TLS fingerprints. Single shared password per instance; clients are
@@ -119,7 +122,7 @@ const (
 
 // All returns the supported INBOUND core names in display order.
 func All() []Name {
-	return []Name{Naive, Olcrtc, Qwdtt, Csqtt, Masterdns, Aivpn, Mieru, TrustTunnel, Anytls, Tproxy, Mtproxy, Telemt, MtprotoZig, TproxyCaddy, Cover, Gateway, Openflux, Wgosocks}
+	return []Name{Naive, Olcrtc, Qwdtt, Csqtt, Masterdns, Aivpn, Mieru, TrustTunnel, FreeTurn, Anytls, Tproxy, Mtproxy, Telemt, MtprotoZig, TproxyCaddy, Cover, Gateway, Openflux, Wgosocks}
 }
 
 // ClientCores returns outbound-client binary names (orphan sweep + Cores UI).
@@ -130,7 +133,7 @@ func ClientCores() []Name {
 // Valid reports whether n is one of the supported core names.
 func (n Name) Valid() bool {
 	switch n {
-	case Naive, Olcrtc, Qwdtt, Csqtt, Masterdns, Aivpn, Openflux, Mieru, TrustTunnel, Anytls, Tproxy, Mtproxy, Telemt, MtprotoZig, TproxyCaddy, Cover, Gateway, Wgo, Wgosocks, NaiveClient, MieruClient, TrustTunnelClient:
+	case Naive, Olcrtc, Qwdtt, Csqtt, Masterdns, Aivpn, Openflux, Mieru, TrustTunnel, FreeTurn, Anytls, Tproxy, Mtproxy, Telemt, MtprotoZig, TproxyCaddy, Cover, Gateway, Wgo, Wgosocks, NaiveClient, MieruClient, TrustTunnelClient:
 		return true
 	}
 	return false
@@ -157,6 +160,8 @@ func (n Name) DisplayName() string {
 		return "mieru"
 	case TrustTunnel:
 		return "TrustTunnel"
+	case FreeTurn:
+		return "FreeTurn"
 	case Anytls:
 		return "AnyTLS"
 	case Tproxy:
@@ -204,6 +209,9 @@ func (n Name) BinaryName() string {
 		name = fmt.Sprintf("mieru-client-%s-%s", runtime.GOOS, runtime.GOARCH)
 	case TrustTunnelClient:
 		name = fmt.Sprintf("trusttunnel-client-%s-%s", runtime.GOOS, runtime.GOARCH)
+	case FreeTurn:
+		// Use the LucX sidecar naming convention; the packer renames the upstream server asset.
+		name = fmt.Sprintf("freeturn-linux-%s", runtime.GOARCH)
 	case Wgo, Wgosocks:
 		// One wgobfs binary serves both cores (Phobos fork of wg-obfuscator).
 		name = fmt.Sprintf("wgobfs-%s-%s", runtime.GOOS, runtime.GOARCH)

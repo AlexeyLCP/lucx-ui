@@ -138,6 +138,14 @@ func (l *Local) AddInbound(_ context.Context, ib *model.Inbound) error {
 	if ib.Protocol == model.TrustTunnel {
 		return l.ensureTrustTunnelInbound(ib)
 	}
+	// LUCX-HOOK: FreeTurn is reconciled from the shared client registry.
+	if ib.Protocol == model.FreeTurn {
+		if l.deps.RequestReconcile != nil {
+			l.deps.RequestReconcile()
+		}
+		return nil
+	}
+	// END LUCX-HOOK
 	if ib.Protocol == model.Anytls {
 		return l.ensureAnytlsInbound(ib)
 	}
@@ -198,6 +206,10 @@ func (l *Local) CheckAddInbound(ib *model.Inbound) error {
 	switch ib.Protocol {
 	case model.MTProto, model.AmneziaWG, model.TUIC:
 		return nil
+	// LUCX-HOOK: FreeTurn is managed by the tunnel sidecar manager.
+	case model.FreeTurn:
+		return nil
+	// END LUCX-HOOK
 	}
 	body, err := json.MarshalIndent(ib.GenXrayInboundConfig(), "", "  ")
 	if err != nil {
@@ -259,6 +271,12 @@ func (l *Local) DelInbound(_ context.Context, ib *model.Inbound) error {
 		tunnel.GetManager().Remove(tunnel.TrustTunnelKey(ib.Id))
 		return nil
 	}
+	// LUCX-HOOK: FreeTurn sidecar teardown.
+	if ib.Protocol == model.FreeTurn {
+		tunnel.GetManager().Remove(tunnel.FreeTurnKey(ib.Id))
+		return nil
+	}
+	// END LUCX-HOOK
 	if ib.Protocol == model.Anytls {
 		tunnel.GetManager().Remove(tunnel.AnytlsKey(ib.Id))
 		return nil
@@ -371,7 +389,13 @@ func (l *Local) UpdateInbound(ctx context.Context, oldIb, newIb *model.Inbound) 
 }
 
 func isTunnelInboundProto(p model.Protocol) bool {
-	return p == model.Naive || p == model.Olcrtc || p == model.Qwdtt || p == model.Csqtt || p == model.Masterdns || p == model.Aivpn || p == model.Openflux || p == model.Mieru || p == model.TrustTunnel || p == model.Anytls || p == model.Tproxy || p == model.Cover || p == model.Gateway || p == model.Telemt
+	return p == model.Naive || p == model.Olcrtc || p == model.Qwdtt || p == model.Csqtt ||
+		p == model.Masterdns || p == model.Aivpn || p == model.Openflux || p == model.Mieru ||
+		p == model.TrustTunnel ||
+		// LUCX-HOOK: FreeTurn is supervised as a sidecar, never sent to Xray.
+		p == model.FreeTurn ||
+		// END LUCX-HOOK
+		p == model.Anytls || p == model.Tproxy || p == model.Cover || p == model.Gateway || p == model.Telemt
 }
 
 // tunnelUpdateDropsRunning reports whether an update must stop the old sidecar

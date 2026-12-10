@@ -318,6 +318,11 @@ jobs:
             [ -x "$f" ] || continue
             echo "${c}-linux-${P} $(sha256sum "$f" | awk '{print $1}')" >> x-ui/bin/lucx-pins.txt
           done
+          # LUCX-HOOK: Pin the FreeTurn sidecar binary in the release manifest.
+          if [ -x "x-ui/bin/freeturn-linux-${P}" ]; then
+            echo "freeturn-linux-${P} $(sha256sum x-ui/bin/freeturn-linux-${P} | awk '{print $1}')" >> x-ui/bin/lucx-pins.txt
+          fi
+          # END LUCX-HOOK
           if [ "$P" = amd64 ] && [ -x x-ui/bin/mtproxy-linux-amd64 ]; then
             echo "mtproxy-linux-amd64 $(sha256sum x-ui/bin/mtproxy-linux-amd64 | awk '{print $1}')" >> x-ui/bin/lucx-pins.txt
           fi
