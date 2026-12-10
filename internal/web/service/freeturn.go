@@ -7,10 +7,26 @@
 package service
 
 import (
+	"github.com/mhsanaei/3x-ui/v3/internal/common"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
 	"github.com/mhsanaei/3x-ui/v3/internal/lucx/tunnel"
 )
+
+
+func validateFreeTurnInbound(inbound *model.Inbound) error {
+	if inbound == nil || inbound.Protocol != model.FreeTurn {
+		return nil
+	}
+	cfg, ok := tunnel.FreeTurnConfigFromInbound(inbound)
+	if !ok {
+		return common.NewError("FreeTurn: invalid settings JSON")
+	}
+	if err := cfg.Validate(); err != nil {
+		return common.NewError("FreeTurn: ", err)
+	}
+	return nil
+}
 
 // reconcileFreeTurnInbounds keeps the sidecar allowlist in sync with the
 // panel's shared client registry. FreeTurn hot-reloads clients.json, so client
