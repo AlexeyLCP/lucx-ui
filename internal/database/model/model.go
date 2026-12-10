@@ -116,7 +116,9 @@ type Inbound struct {
 	// Xray configuration fields
 	Listen            string   `json:"listen" form:"listen"`
 	Port              int      `json:"port" form:"port" validate:"gte=0,lte=65535" example:"443"`
+	// LUCX-HOOK: Allow the FreeTurn sidecar protocol at the API boundary.
 	Protocol          Protocol `json:"protocol" form:"protocol" validate:"required,oneof=vmess vless trojan shadowsocks wireguard hysteria http mixed tunnel tun mtproto telemt amneziawg tuic masque awg naive olcrtc qwdtt csqtt masterdns aivpn openflux mieru trusttunnel anytls tproxy cover gateway wgosocks freeturn" example:"vless"`
+	// END LUCX-HOOK
 	Settings          string   `json:"settings" form:"settings"`
 	StreamSettings    string   `json:"streamSettings" form:"streamSettings"`
 	Tag               string   `json:"tag" form:"tag" gorm:"unique" example:"in-443-tcp"`

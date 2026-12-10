@@ -1,5 +1,21 @@
 # LucX-UI — Прогресс
 
+## FreeTurn inbound — feature/freeturn-inbound (implementation in review)
+
+- Added FreeTurn v5.1.0 as a supervised sidecar inbound. One process per inbound; backend mode is TCP or UDP, independent of the client's TURN transport.
+- Reused the panel client registry. Client IDs are stable 128-bit HMAC values scoped to the inbound; a private clients.json allowlist is atomically replaced and hot-reloaded without restarting FreeTurn.
+- Share export emits separate freeturn:// links for TCP/TLS and UDP transports. VK Calls invitations are configured per client; uninvited or disabled clients are not admitted. Direct provider needs no invitation.
+- Packaged pinned Linux amd64/arm64 binaries with SHA256 checks and the upstream HBL license in both GitHub and SourceCraft/SLIM packaging.
+- Added FreeTurn settings schema/form and keys to all 14 panel locales. Added unit tests for validation, IDs, URI mode/transport independence, allowlist permissions, and CLI args.
+- Added the shared authSeed path for nodes so the master's generated links use the same HMAC key as the node's FreeTurn allowlist.
+- Per-client traffic accounting/limits were intentionally not added. UDP mode forwards datagrams to a configured local UDP backend; a separate WireGuard/AmneziaWG client config is still needed on the endpoint device.
+- Local Go/frontend tests and release builds could not be run in this environment (Git clone blocked by DNS); CI review remains required.
+
+**Tests:** pending CI.
+
+---
+
+
 ## lucx.399 — scanguard: an explicitly cleared whitelist survives the refresh
 
 Tester report (lucx.397): clearing the whitelist sources in the UI and saving

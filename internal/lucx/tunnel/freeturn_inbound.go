@@ -132,7 +132,13 @@ func (c FreeTurnConfig) Validate() error {
 	if err := validateFreeTurnHostPort(c.ClientListen); err != nil {
 		return fmt.Errorf("client listen address: %w", err)
 	}
-	return validateFreeTurnCallLinks(c.CallLinks)
+	if c.Provider == "vk" && strings.TrimSpace(c.CallLinks) == "" {
+		return fmt.Errorf("VK provider requires at least one per-client call invitation")
+	}
+	if strings.TrimSpace(c.CallLinks) != "" {
+		return validateFreeTurnCallLinks(c.CallLinks)
+	}
+	return nil
 }
 
 func validateFreeTurnHostPort(value string) error {
@@ -149,6 +155,7 @@ func validateFreeTurnHostPort(value string) error {
 
 // validateFreeTurnCallLinks checks the "email=https://vk.ru/call/join/..." lines.
 func validateFreeTurnCallLinks(raw string) error {
+	entries := 0
 	for _, line := range strings.Split(raw, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -158,6 +165,10 @@ func validateFreeTurnCallLinks(raw string) error {
 		if !ok || strings.TrimSpace(email) == "" || !IsFreeTurnVKCallLink(link) {
 			return fmt.Errorf("call links must be one email=https://vk.ru/call/join/... entry per line")
 		}
+		entries++
+	}
+	if entries == 0 {
+		return fmt.Errorf("at least one VK Calls invitation is required")
 	}
 	return nil
 }
@@ -252,7 +263,7 @@ func FreeTurnInstanceFromInbound(ib *model.Inbound, clients []model.Client, secr
 	listenAddr := net.JoinHostPort(listenHost, strconv.Itoa(ib.Port))
 
 	clientsPath := filepath.Join(dataDirFor(key, FreeTurn), "clients.json")
-	count, err := writeFreeTurnClients(clientsPath, ib, clients, secret)
+	count, err := writeFreeTurnClients(clientsPath, ib, clients, secret, cfg)
 	if err != nil {
 		logger.Warningf("tunnel: %s disabled: write clients allowlist: %v", key, err)
 		return disabled()
@@ -293,10 +304,13 @@ type freeTurnClientsFile struct {
 	Clients map[string]freeTurnClientInfo `json:"clients"`
 }
 
-func writeFreeTurnClients(path string, ib *model.Inbound, clients []model.Client, secret []byte) (int, error) {
+func writeFreeTurnClients(path string, ib *model.Inbound, clients []model.Client, secret []byte, cfg FreeTurnConfig) (int, error) {
 	doc := freeTurnClientsFile{Clients: make(map[string]freeTurnClientInfo)}
 	for _, client := range clients {
 		if !client.Enable || strings.TrimSpace(client.Email) == "" {
+			continue
+		}
+		if cfg.Provider == "vk" && cfg.FreeTurnVKCallLink(client.Email) == "" {
 			continue
 		}
 		id := FreeTurnClientID(secret, ib, client.Email)

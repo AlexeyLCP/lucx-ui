@@ -20,7 +20,7 @@ import type { AivpnInboundSettings } from '@/schemas/protocols/inbound/aivpn'; /
 import type { OpenfluxInboundSettings } from '@/schemas/protocols/inbound/openflux';
 import type { MieruInboundSettings } from '@/schemas/protocols/inbound/mieru';
 import type { TrustTunnelInboundSettings } from '@/schemas/protocols/inbound/trusttunnel';
-import type { FreeTurnInboundSettings } from '@/schemas/protocols/inbound/freeturn';
+import type { FreeTurnInboundSettings } from '@/schemas/protocols/inbound/freeturn'; // LUCX-HOOK: FreeTurn
 import type { AnytlsInboundSettings } from '@/schemas/protocols/inbound/anytls';
 import type { WgosocksInboundSettings } from '@/schemas/protocols/inbound/wgosocks'; // LUCX-HOOK: wgobfs SOCKS5-exit
 import type { TproxyInboundSettings } from '@/schemas/protocols/inbound/tproxy';
@@ -489,6 +489,7 @@ export function createDefaultTrustTunnelInboundSettings(): TrustTunnelInboundSet
 }
 
 
+// LUCX-HOOK: FreeTurn default settings factory
 export function createDefaultFreeTurnInboundSettings(): FreeTurnInboundSettings {
   return {
     mode: 'tcp',
@@ -499,8 +500,10 @@ export function createDefaultFreeTurnInboundSettings(): FreeTurnInboundSettings 
     obfTimingMs: 0,
     clientListen: '127.0.0.1:9000',
     callLinks: '',
+    clients: [],
   };
 }
+// END LUCX-HOOK
 
 // createDefaultMtprotoClient seeds a new MTProto client with a fresh FakeTLS
 // secret fronting the given domain. Mirrors the WireGuard client default: the
@@ -714,7 +717,7 @@ export type AnyInboundSettings =
   | OpenfluxInboundSettings
   | MieruInboundSettings
   | TrustTunnelInboundSettings
-  | FreeTurnInboundSettings
+  | FreeTurnInboundSettings // LUCX-HOOK: FreeTurn
   | AnytlsInboundSettings
   | WgosocksInboundSettings // LUCX-HOOK: wgobfs SOCKS5-exit
   | TproxyInboundSettings
@@ -770,8 +773,10 @@ export function createDefaultInboundSettings(protocol: string): AnyInboundSettin
       return createDefaultMieruInboundSettings();
     case 'trusttunnel':
       return createDefaultTrustTunnelInboundSettings();
+    // LUCX-HOOK: FreeTurn defaults
     case 'freeturn':
       return createDefaultFreeTurnInboundSettings();
+    // END LUCX-HOOK
     case 'anytls':
       return createDefaultAnytlsInboundSettings();
     case 'tproxy':

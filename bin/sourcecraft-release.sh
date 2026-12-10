@@ -145,6 +145,17 @@ make_sidecar_tarball() {
         chmod +x "${tmp}/${name}"
         echo "${name} $(sha256sum "${tmp}/${name}" | awk '{print $1}')" >> "${tmp}/lucx-pins.txt"
     done
+    # FreeTurn v5.1.0 is a direct-release sidecar (not stored as a gz file).
+    case "${arch}" in
+        amd64) freeturn_sha="87c211c3063653f4c10cc4852c366338e3704a79f221175684ad65ccf38f1806" ;;
+        arm64) freeturn_sha="10d8896ba435e7bfbeeccdf47ab16801a43be56354022aaf14af344d089f6115" ;;
+        *) echo "no FreeTurn server binary for ${arch}" >&2; return 1 ;;
+    esac
+    fetch -O "${tmp}/freeturn-linux-${arch}" "https://github.com/hackdiaz-dev/free-turn-proxy/releases/download/v5.1.0/server-linux-${arch}"
+    printf '%s  %s\n' "${freeturn_sha}" "${tmp}/freeturn-linux-${arch}" | sha256sum --check -
+    chmod +x "${tmp}/freeturn-linux-${arch}"
+    echo "freeturn-linux-${arch} $(sha256sum "${tmp}/freeturn-linux-${arch}" | awk '{print $1}')" >> "${tmp}/lucx-pins.txt"
+    fetch -O "${tmp}/freeturn-LICENSE.txt" "https://raw.githubusercontent.com/hackdiaz-dev/free-turn-proxy/v5.1.0/LICENSE"
     tar -czf "$dest" -C "$tmp" .
     bytes=$(wc -c < "$dest")
     echo "Wrote ${dest} (${bytes} bytes)"
@@ -152,6 +163,8 @@ make_sidecar_tarball() {
         echo "sidecar tar >100MB — split to sidecars/*.gz"
         mkdir -p sidecars
         cp -f third_party/sidecars/linux-${arch}/*.gz sidecars/
+        gzip -c "${tmp}/freeturn-linux-${arch}" > "sidecars/freeturn-linux-${arch}.gz"
+        cp -f "${tmp}/freeturn-LICENSE.txt" sidecars/
         [[ -s "${tmp}/lucx-pins.txt" ]] && cp -f "${tmp}/lucx-pins.txt" sidecars/
         rm -f "$dest"
     fi
@@ -167,6 +180,18 @@ if [[ "${SLIM:-}" == "1" ]]; then
     make_sidecar_tarball
     exit 0
 fi
+
+# FreeTurn v5.1.0 — verified before being copied into the panel's bin folder.
+case "${ARCH}" in
+    amd64) freeturn_sha="87c211c3063653f4c10cc4852c366338e3704a79f221175684ad65ccf38f1806" ;;
+    arm64) freeturn_sha="10d8896ba435e7bfbeeccdf47ab16801a43be56354022aaf14af344d089f6115" ;;
+    *) echo "no FreeTurn server binary for ${ARCH}" >&2; exit 1 ;;
+esac
+fetch -O "/tmp/freeturn-linux-${ARCH}" "https://github.com/hackdiaz-dev/free-turn-proxy/releases/download/v5.1.0/server-linux-${ARCH}"
+printf '%s  %s\n' "${freeturn_sha}" "/tmp/freeturn-linux-${ARCH}" | sha256sum --check -
+mv "/tmp/freeturn-linux-${ARCH}" "freeturn-linux-${ARCH}"
+chmod +x "freeturn-linux-${ARCH}"
+fetch -O "freeturn-LICENSE.txt" "https://raw.githubusercontent.com/hackdiaz-dev/free-turn-proxy/v5.1.0/LICENSE"
 
 CADDY_NAIVE_TAG="v2.11.2-naive"
 fetch -O caddy-naive.tar.xz "https://github.com/klzgrad/forwardproxy/releases/download/${CADDY_NAIVE_TAG}/caddy-forwardproxy-naive.tar.xz"

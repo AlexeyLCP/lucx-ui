@@ -56,7 +56,7 @@ func AnytlsClientAuth(secret []byte, inboundId int, email string) AuthPair {
 
 // UsesDerivedAuth is naive / mieru / TrustTunnel: HMAC pairs, not stored passwords.
 func UsesDerivedAuth(p model.Protocol) bool {
-	return p == model.Naive || p == model.Mieru || p == model.TrustTunnel
+	return p == model.Naive || p == model.Mieru || p == model.TrustTunnel || p == model.FreeTurn
 }
 
 // AuthSeed reads the per-inbound HMAC key from settings JSON (empty = panel secret + id).

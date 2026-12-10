@@ -6,6 +6,8 @@
 
 import { z } from 'zod';
 
+import { NaiveClientSchema } from './naive';
+
 export const FreeTurnInboundSettingsSchema = z
   .object({
     mode: z.enum(['tcp', 'udp']).default('tcp'),
@@ -16,6 +18,8 @@ export const FreeTurnInboundSettingsSchema = z
     obfTimingMs: z.number().int().min(0).max(60000).default(0),
     clientListen: z.string().trim().min(1).default('127.0.0.1:9000'),
     callLinks: z.string().default(''),
+    authSeed: z.string().optional(),
+    clients: z.array(NaiveClientSchema).default([]),
   })
   .superRefine((value, ctx) => {
     if (value.provider === 'vk' && value.callLinks.trim() === '') {
