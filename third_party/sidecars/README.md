@@ -18,6 +18,12 @@ Not packed into `x-ui-linux-amd64.tar.gz` (SourceCraft 100 MB release cap).
 | `nginx-linux-*` | nginx.org `1.30.5` stream+ssl_preread — built by `bin/pack-sidecars.sh` into the GitHub tarball |
 | `masks/*.json` | infosave2007/aivpn `v1.2.0` `masks.tar.gz` (arch-independent MaskProfile JSONs) — the release packs them into every panel tarball at `bin/tunnel/aivpn-masks/`; `aivpn-server` exits without at least one |
 
+`freeturn-linux-{amd64,arm64}` is downloaded by `bin/pack-sidecars.sh` from
+`hackdiaz-dev/free-turn-proxy` v5.1.0 and SHA256-verified before packaging.
+The upstream HBL `LICENSE` is shipped as `bin/freeturn-LICENSE.txt`; retain it
+when redistributing the binary (including the license's kindness-to-bunnies
+condition).
+
 Licenses stay with those projects. Refresh from a LucX release tarball:
 
 ```bash
