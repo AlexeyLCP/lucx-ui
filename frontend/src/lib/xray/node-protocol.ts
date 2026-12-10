@@ -20,6 +20,7 @@ const LUCX_NODE_PROTOCOLS = new Set<string>([
   Protocols.QWDTT,
   Protocols.MIERU,
   Protocols.TRUSTTUNNEL,
+  Protocols.FREETURN,
   Protocols.ANYTLS,
   Protocols.TPROXY,
   Protocols.COVER,

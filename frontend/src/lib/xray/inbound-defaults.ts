@@ -20,6 +20,7 @@ import type { AivpnInboundSettings } from '@/schemas/protocols/inbound/aivpn'; /
 import type { OpenfluxInboundSettings } from '@/schemas/protocols/inbound/openflux';
 import type { MieruInboundSettings } from '@/schemas/protocols/inbound/mieru';
 import type { TrustTunnelInboundSettings } from '@/schemas/protocols/inbound/trusttunnel';
+import type { FreeTurnInboundSettings } from '@/schemas/protocols/inbound/freeturn';
 import type { AnytlsInboundSettings } from '@/schemas/protocols/inbound/anytls';
 import type { WgosocksInboundSettings } from '@/schemas/protocols/inbound/wgosocks'; // LUCX-HOOK: wgobfs SOCKS5-exit
 import type { TproxyInboundSettings } from '@/schemas/protocols/inbound/tproxy';
@@ -487,6 +488,20 @@ export function createDefaultTrustTunnelInboundSettings(): TrustTunnelInboundSet
   };
 }
 
+
+export function createDefaultFreeTurnInboundSettings(): FreeTurnInboundSettings {
+  return {
+    mode: 'tcp',
+    connect: '127.0.0.1:10000',
+    provider: 'vk',
+    obfProfile: 'none',
+    obfKey: '',
+    obfTimingMs: 0,
+    clientListen: '127.0.0.1:9000',
+    callLinks: '',
+  };
+}
+
 // createDefaultMtprotoClient seeds a new MTProto client with a fresh FakeTLS
 // secret fronting the given domain. Mirrors the WireGuard client default: the
 // backend re-derives the secret on save, so this is only for immediate display.
@@ -699,6 +714,7 @@ export type AnyInboundSettings =
   | OpenfluxInboundSettings
   | MieruInboundSettings
   | TrustTunnelInboundSettings
+  | FreeTurnInboundSettings
   | AnytlsInboundSettings
   | WgosocksInboundSettings // LUCX-HOOK: wgobfs SOCKS5-exit
   | TproxyInboundSettings
@@ -754,6 +770,8 @@ export function createDefaultInboundSettings(protocol: string): AnyInboundSettin
       return createDefaultMieruInboundSettings();
     case 'trusttunnel':
       return createDefaultTrustTunnelInboundSettings();
+    case 'freeturn':
+      return createDefaultFreeTurnInboundSettings();
     case 'anytls':
       return createDefaultAnytlsInboundSettings();
     case 'tproxy':

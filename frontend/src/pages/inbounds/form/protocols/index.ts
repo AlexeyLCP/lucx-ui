@@ -17,6 +17,7 @@ export { default as AivpnFields } from './aivpn'; // LUCX-HOOK: AIVPN
 export { default as OpenfluxFields } from './openflux'; // LUCX-HOOK: OpenFlux
 export { default as MieruFields } from './mieru'; // LUCX-HOOK: mieru
 export { default as TrustTunnelFields } from './trusttunnel'; // LUCX-HOOK: TrustTunnel
+export { default as FreeTurnFields } from './freeturn'; // LUCX-HOOK: FreeTurn
 export { default as AnytlsFields } from './anytls'; // LUCX-HOOK: AnyTLS
 export { default as WgosocksFields } from './wgosocks'; // LUCX-HOOK: wgobfs SOCKS5-exit
 export { default as TproxyFields } from './tproxy'; // LUCX-HOOK: Telegram WEB proxy
