@@ -70,6 +70,7 @@ var nodeEligibleProtocols = map[model.Protocol]bool{
 	model.Openflux:    true,
 	model.Mieru:       true,
 	model.TrustTunnel: true,
+	model.FreeTurn:    true,
 	model.Anytls:      true,
 	model.Tproxy:      true,
 	model.Cover:       true,

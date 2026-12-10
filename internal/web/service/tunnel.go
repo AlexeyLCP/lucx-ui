@@ -355,6 +355,7 @@ func (s *TunnelService) Reconcile() {
 	s.reconcileOpenfluxInbounds()
 	s.reconcileMieruInbounds()
 	s.reconcileTrustTunnelInbounds()
+	s.reconcileFreeTurnInbounds()
 	s.reconcileAnytlsInbounds()
 	s.reconcileTproxyInbounds()
 	s.reconcileCoverInbounds()

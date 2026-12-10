@@ -1101,6 +1101,8 @@ func (s *SubService) GetLink(inbound *model.Inbound, email string) string {
 		return s.genMieruLink(inbound, email)
 	case "trusttunnel": // LUCX-HOOK: TrustTunnel per-client tt:// deep link
 		return s.genTrustTunnelLink(inbound, email)
+	case "freeturn": // LUCX-HOOK: FreeTurn per-client TURN URIs
+		return s.genFreeTurnLink(inbound, email)
 	case "olcrtc": // LUCX-HOOK: single-credential olcRTC URI (ignore email)
 		return s.genOlcrtcLink(inbound)
 	case "qwdtt": // LUCX-HOOK: single-credential qWDTT URI (ignore email)
