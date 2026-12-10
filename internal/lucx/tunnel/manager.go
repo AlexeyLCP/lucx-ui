@@ -380,6 +380,8 @@ func removeManagedFiles(key string) {
 	switch {
 	case strings.HasPrefix(key, "trusttunnel-"):
 		core = TrustTunnel
+	case strings.HasPrefix(key, "freeturn-"):
+		core = FreeTurn
 	case strings.HasPrefix(key, "mieruout-"):
 		core = MieruClient
 	case strings.HasPrefix(key, "mieru-"):
@@ -455,7 +457,7 @@ func workDirFilesForSingleInstanceKey(key string) []string {
 }
 
 func isMultiInstanceKey(key string) bool {
-	for _, p := range []string{"trusttunnel-", "mieru-", "naive-", "olcrtc-", "openflux-", "anytls-", "tproxycaddy-", "cover-", "tproxy-", "mtproxy-", "naiveout-", "mieruout-", "ttout-"} {
+	for _, p := range []string{"trusttunnel-", "freeturn-", "mieru-", "naive-", "olcrtc-", "openflux-", "anytls-", "tproxycaddy-", "cover-", "tproxy-", "mtproxy-", "naiveout-", "mieruout-", "ttout-"} {
 		if strings.HasPrefix(key, p) && len(key) > len(p) {
 			return true
 		}
@@ -741,6 +743,11 @@ func (m *Manager) ReconcileMieru(want []Instance) {
 // ReconcileTrustTunnel drives every desired TrustTunnel inbound instance.
 func (m *Manager) ReconcileTrustTunnel(want []Instance) {
 	m.ReconcileWanted(TrustTunnel, "trusttunnel-", string(TrustTunnel), want)
+}
+
+// ReconcileFreeTurn drives every desired FreeTurn inbound instance.
+func (m *Manager) ReconcileFreeTurn(want []Instance) {
+	m.ReconcileWanted(FreeTurn, "freeturn-", string(FreeTurn), want)
 }
 
 // ReconcileAnytls drives every desired AnyTls inbound instance.
