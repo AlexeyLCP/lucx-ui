@@ -389,7 +389,13 @@ func (l *Local) UpdateInbound(ctx context.Context, oldIb, newIb *model.Inbound) 
 }
 
 func isTunnelInboundProto(p model.Protocol) bool {
-	return p == model.Naive || p == model.Olcrtc || p == model.Qwdtt || p == model.Csqtt || p == model.Masterdns || p == model.Aivpn || p == model.Openflux || p == model.Mieru || p == model.TrustTunnel || p == model.FreeTurn || p == model.Anytls || p == model.Tproxy || p == model.Cover || p == model.Gateway || p == model.Telemt
+	return p == model.Naive || p == model.Olcrtc || p == model.Qwdtt || p == model.Csqtt ||
+		p == model.Masterdns || p == model.Aivpn || p == model.Openflux || p == model.Mieru ||
+		p == model.TrustTunnel ||
+		// LUCX-HOOK: FreeTurn is supervised as a sidecar, never sent to Xray.
+		p == model.FreeTurn ||
+		// END LUCX-HOOK
+		p == model.Anytls || p == model.Tproxy || p == model.Cover || p == model.Gateway || p == model.Telemt
 }
 
 // tunnelUpdateDropsRunning reports whether an update must stop the old sidecar

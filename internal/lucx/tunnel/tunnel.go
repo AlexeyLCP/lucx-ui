@@ -210,8 +210,8 @@ func (n Name) BinaryName() string {
 	case TrustTunnelClient:
 		name = fmt.Sprintf("trusttunnel-client-%s-%s", runtime.GOOS, runtime.GOARCH)
 	case FreeTurn:
-		// FreeTurn upstream names its Linux release binaries server-linux-{arch}.
-		name = fmt.Sprintf("server-linux-%s", runtime.GOARCH)
+		// Use the LucX sidecar naming convention; the packer renames the upstream server asset.
+		name = fmt.Sprintf("freeturn-linux-%s", runtime.GOARCH)
 	case Wgo, Wgosocks:
 		// One wgobfs binary serves both cores (Phobos fork of wg-obfuscator).
 		name = fmt.Sprintf("wgobfs-%s-%s", runtime.GOOS, runtime.GOARCH)
