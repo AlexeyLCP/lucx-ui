@@ -53,3 +53,21 @@ func TestEnsureAuthSeed_IdempotentAndPreserve(t *testing.T) {
 		t.Fatalf("preserve dropped domain: %s", got)
 	}
 }
+
+// A blob that is not a JSON object must come back untouched: minting into it
+// would replace the whole settings with the seed alone.
+func TestEnsureAuthSeed_LeavesUnparseableSettingsAlone(t *testing.T) {
+	for _, raw := range []string{`{"clients":[`, `[1,2]`, `not json`} {
+		got, changed := EnsureAuthSeed(raw)
+		if changed || got != raw {
+			t.Fatalf("EnsureAuthSeed(%q) = (%q, %v), want it untouched", raw, got, changed)
+		}
+		if got := PreserveAuthSeed(`{"authSeed":"seed-one"}`, raw); got != raw {
+			t.Fatalf("PreserveAuthSeed rewrote an unparseable blob: %q", got)
+		}
+	}
+	empty, changed := EnsureAuthSeed("")
+	if !changed || AuthSeed(empty) == "" {
+		t.Fatalf("empty settings must still take a seed: %q changed=%v", empty, changed)
+	}
+}

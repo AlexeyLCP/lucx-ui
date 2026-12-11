@@ -22,6 +22,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/crypto/nodetoken"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
+	"github.com/mhsanaei/3x-ui/v3/internal/lucx/tunnel" // LUCX-HOOK: anytls-users node capability
 	"github.com/mhsanaei/3x-ui/v3/internal/util/json_util"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/netsafe"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/wirecodec"
@@ -1220,6 +1221,14 @@ func (r *Remote) HostCheck(ctx context.Context, ib *model.Inbound) (HostCheckSta
 	default:
 		return HostCheckStatus{}, fmt.Errorf("host check status %q", st.Status)
 	}
+}
+
+// SupportsAnytlsUsers reports whether the node renders per-user AnyTLS
+// passwords and keeps both derivations on its users file. The master hands
+// out seed-derived passwords for a node-hosted AnyTLS inbound only then; an
+// older build or a binary without -users-file never advertises the cap.
+func (r *Remote) SupportsAnytlsUsers(ctx context.Context) (bool, error) {
+	return r.nodeSupports(ctx, tunnel.AnytlsUsersCap)
 }
 
 // END LUCX-HOOK

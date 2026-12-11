@@ -1,5 +1,68 @@
 # LucX-UI — Прогресс
 
+## lucx.401 — node-hosted AnyTLS gets revocable per-user passwords (authSeed minted on reconcile)
+
+Follow-up to lucx.400 / Known Issue #9, on the maintainer's go-ahead. A
+node-hosted AnyTLS inbound never had an `authSeed` (`ensureNodeAuthSeed`
+covers naive / mieru / TrustTunnel only, and an inbound adopted from the node
+gets no seed at all), so every link the master served for it carried the
+shared password, which nothing revokes.
+
+- **Mint on reconcile (`ReconcileNode`):** a seedless node-hosted AnyTLS
+  inbound is pushed with a fresh `authSeed`, and the master keeps it only
+  after the node took the push (`keepNodeAnytlsSeed`, compare-and-swap on the
+  settings it was minted from). A refused push leaves the subscription on the
+  shared password; the next tick retries with a new seed. `ReconcileNode`
+  runs on a dirty node, so the traffic-sync job marks one dirty
+  (`NodeNeedsAnytlsSeed`) while a capable node still holds a seedless AnyTLS
+  inbound — the seed lands within a tick or two, no operator action.
+- **Gated by a node capability:** the node advertises `anytls-users` in
+  `X-3x-Node-Caps` (`ConfigEnvelopeMiddleware`) only when its AnyTLS binary
+  takes `-users-file`. An older build or a binary without it never gets a
+  seed — it would serve only the shared password, and minting anyway would
+  hand out dead links.
+- **No issued link stops working:** the node's users file carries BOTH
+  derivations per client (`AnytlsUser.SeedlessPassword`) — the seed-derived
+  line the master's subscription hands out, and the node's own one its
+  subscription issued before the seed arrived. Both vanish when the client is
+  switched off. The overlay maps both password hashes to one user
+  (`loadUsers`), so traffic and online state stay per client.
+- **Adoption keeps the seed:** a snapshot fetched before the seed push landed
+  no longer overwrites the master's settings with a seedless copy
+  (`PreserveAuthSeed` on the adopted settings) — that would have rotated
+  every per-user password on the next tick.
+- `buildInboundForNodePush` stays verbatim
+  (`TestNodePushCarriesSettingsVerbatim` is the tripwire): the seed rides the
+  wire copy only.
+- **Hardening found on the way:** `SetAuthSeed` / `EnsureAuthSeed`
+  (`tunnel/auth.go`) no longer replace settings that are not a JSON object
+  with the seed alone — the blob comes back untouched and `changed` is false
+  (a node can send such a blob; `ensureNodeAuthSeed` benefits too).
+- **Operator-visible:** on a node that advertises the cap the AnyTLS sidecar
+  restarts once when the seed lands (its users file changes), and the
+  master's subscription switches that inbound's links from the shared
+  password to per-user ones at the next fetch. Old shared links and links
+  from the node's own subscription keep working. Nodes on lucx.400 and older
+  are untouched.
+- Tests: tunnel `TestAnytlsUsersSeededKeepsSeedlessLine`; middleware
+  `TestConfigEnvelopeMiddleware_AnytlsUsersCap`; service
+  `TestReconcileNode_SeedsAnytlsOnCapableNode`,
+  `TestReconcileNode_NoAnytlsSeedWithoutCap`,
+  `TestReconcileNode_AnytlsSeedKeptOnlyAfterNodeTookIt`,
+  `TestReconcileNode_NoAnytlsSeedForUnparseableSettings`,
+  `TestKeepNodeAnytlsSeed_SwapsOnlyTheMintedRow`,
+  `TestNormalizeLucxSidecarsOnUpdate_KeepsPushedAnytlsSeed`,
+  `TestSetRemoteTraffic_KeepsAuthSeedOverStaleSnapshot` and the no-seed
+  control; tunnel `TestEnsureAuthSeed_LeavesUnparseableSettingsAlone`. The
+  adoption test was mutation-checked (dropping the preserve hook fails it).
+- **Not verified on a live master + node stand** (Windows dev host): the
+  round-trip is covered against a fake node panel; the one-time sidecar
+  restart and the subscription switch need a Linux stand run.
+
+**lucxVersion:** lucx.401
+
+---
+
 ## lucx.400 — AnyTLS: a switched-off client no longer gets the shared password from the subscription
 
 Tester report (Андрей, 10.12.2026, lucx.399): a client expired, the toggle went
@@ -25,7 +88,7 @@ lucx.342 / lucx.366 / lucx.369.
 - **Still open (not changed here, see Known Issue #9):**
   - node-hosted AnyTLS inbounds are seedless (lucx.375), so their links carry
     the shared password — a link cached before the disable keeps working there
-    until the profile is refreshed;
+    until the profile is refreshed (closed in lucx.401);
   - single-credential tunnels (olcRTC, qWDTT, CSQTT, tproxy, OpenFlux) have
     nothing per client to revoke: a disabled client keeps a cached link.
 - Tests: `TestGetSubs_Anytls_DisabledClientGetsNoLink` (users-file binary and

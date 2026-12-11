@@ -68,11 +68,15 @@ func AuthSeed(settings string) string {
 	return strings.TrimSpace(s.AuthSeed)
 }
 
-// SetAuthSeed writes authSeed without dropping other settings keys.
+// SetAuthSeed writes authSeed without dropping other settings keys. A blob that
+// is not a JSON object comes back untouched: a node can send one, and a
+// rewrite must not replace the whole settings with the seed alone.
 func SetAuthSeed(settings, seed string) string {
 	var m map[string]any
 	if raw := strings.TrimSpace(settings); raw != "" && raw != "{}" {
-		_ = json.Unmarshal([]byte(raw), &m)
+		if json.Unmarshal([]byte(raw), &m) != nil {
+			return settings
+		}
 	}
 	if m == nil {
 		m = map[string]any{}
@@ -94,7 +98,8 @@ func EnsureAuthSeed(settings string) (string, bool) {
 	if _, err := rand.Read(b); err != nil {
 		return settings, false
 	}
-	return SetAuthSeed(settings, hex.EncodeToString(b)), true
+	next := SetAuthSeed(settings, hex.EncodeToString(b))
+	return next, next != settings
 }
 
 // PreserveOmittedClients copies settings.clients from old into new when the

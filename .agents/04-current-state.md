@@ -108,28 +108,28 @@ cut sessions reconnect on their own.
 issue. If a future release really needs it, it is a deliberate change, not a
 bug fix.
 
-### 9. AnyTLS: two revocation holes stay open after lucx.400 — decision pending
+### 9. AnyTLS revocation: what is left after lucx.400 / lucx.401
 
-lucx.400 stopped the subscription from handing the shared password to a
-switched-off client (Pattern 1bg). What is left:
-
-- **Node-hosted inbounds are seedless.** `ensureNodeAuthSeed` mints
-  `authSeed` only for naive / mieru / TrustTunnel (`UsesDerivedAuth`), never
-  for AnyTLS. `anytlsTakesUserPasswords` therefore answers false for every
-  node-hosted AnyTLS inbound and each of its links carries the shared
-  password, which nothing revokes. A client switched off, deleted or expired
-  is cut off there only when his app refreshes the subscription.
-- **Single-credential tunnels** (olcRTC, qWDTT, CSQTT, tproxy, OpenFlux) have
-  one password per inbound: a switched-off client keeps a cached link until
-  the profile is refreshed, and nothing can revoke it earlier.
-
-**Proposed fix for the node hole — not done.** lucx.375 deferred it as an
-operator-visible change. Mint `authSeed` for node-hosted AnyTLS rows (adoption
-plus a one-time backfill) and let the node's users file carry BOTH
-derivations per client: the seed-derived line the master's subscription hands
-out and the node-derived line the node's own subscription issued. No issued
-link stops working (`loadUsers` maps both password hashes to one user), and
-both lines vanish when the client is switched off.
+- **Closed in lucx.400:** the subscription handed the shared password to a
+  switched-off client (Pattern 1bg).
+- **Closed in lucx.401:** node-hosted inbounds were seedless, so every link
+  for them carried the shared password. `ReconcileNode` now pushes a fresh
+  `authSeed` and keeps it only after the node took it; the node advertises
+  `anytls-users` in `X-3x-Node-Caps` only when its binary takes `-users-file`
+  and its build writes both derivations to the users file. An older node or a
+  node without the overlay binary stays on the shared password by design.
+- **Still open:**
+  - a link with the **shared password** that a device cached before
+    lucx.342, or before the node was seeded, keeps working — it is the
+    inbound's own password. Rotate it on the inbound to kill those
+    (Pattern 1bf);
+  - **single-credential tunnels** (olcRTC, qWDTT, CSQTT, tproxy, OpenFlux)
+    have one password per inbound: a switched-off client keeps a cached link
+    until the profile is refreshed, and nothing can revoke it earlier.
+- **Not in scope (by code reading, not verified on a stand):** naive / mieru /
+  TrustTunnel inbounds adopted from a node look seedless too — the push-path
+  mint lost in the v3.6.0 merge was restored for AnyTLS only. The master's
+  links for them would derive from master-side inputs the node never serves.
 
 ---
 

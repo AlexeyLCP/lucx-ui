@@ -16,6 +16,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
+	"github.com/mhsanaei/3x-ui/v3/internal/lucx/tunnel" // LUCX-HOOK: keep authSeed over a stale node snapshot
 	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
 	"github.com/mhsanaei/3x-ui/v3/internal/xray"
@@ -205,9 +206,24 @@ func (s *InboundService) ReconcileNode(ctx context.Context, rt *runtime.Remote, 
 				continue
 			}
 		}
-		if _, err := rt.ReconcileInbound(ctx, runtimeIb, existsOnNode); err != nil {
-			errs = append(errs, fmt.Errorf("reconcile inbound %q: %w", ib.Tag, err))
+		// LUCX-HOOK: a node-hosted AnyTLS inbound rides this push with the
+		// authSeed its revocable per-user passwords derive from (minted after
+		// the alias adoption, which stamps the payload the node really holds).
+		seeded := s.nodeAnytlsSeed(ctx, rt, runtimeIb)
+		if seeded != "" {
+			withSeed := *runtimeIb
+			withSeed.Settings = seeded
+			runtimeIb = &withSeed
 		}
+		// The upstream push, keeping a freshly minted AnyTLS seed only after
+		// the node took it (nodeAnytlsSeed / keepNodeAnytlsSeed).
+		pushed, pushErr := rt.ReconcileInbound(ctx, runtimeIb, existsOnNode)
+		if pushErr != nil {
+			errs = append(errs, fmt.Errorf("reconcile inbound %q: %w", ib.Tag, pushErr))
+		} else if pushed && seeded != "" {
+			keepNodeAnytlsSeed(ib, seeded)
+		}
+		// END LUCX-HOOK
 	}
 	// Before the next clean sync adopts the node's inbounds, "absent locally"
 	// means "not imported yet" — sweeping now would wipe the node at onboarding.
@@ -1071,7 +1087,12 @@ func (s *InboundService) setRemoteTrafficLocked(nodeID int, snap *runtime.Traffi
 			// Adopting the node's settings verbatim would re-add a client the master
 			// deleted moments ago if this snapshot was fetched before the deletion
 			// push landed — filter just-deleted emails out while their tombstone lives.
-			adoptedSettings := snapIb.Settings
+			// LUCX-HOOK: a snapshot fetched before the seed push landed reports
+			// the inbound without the authSeed the master keeps; adopting that
+			// verbatim would drop it and rotate every per-user password on the
+			// next reconcile. The node already holds the seed.
+			adoptedSettings := tunnel.PreserveAuthSeed(c.Settings, snapIb.Settings)
+			// END LUCX-HOOK
 			if stripped, changed := stripTombstonedClients(adoptedSettings); changed {
 				adoptedSettings = stripped
 			}

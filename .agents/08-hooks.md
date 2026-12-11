@@ -35,6 +35,7 @@ i18n: extra keys in all 14 `internal/web/translation/*.json` have **no** HOOK. D
 | `internal/web/service/client_inbound_apply.go` | share-only: no `clients[]`, no `MarshalIndent` of settings |
 | `internal/web/service/client_crud.go` Update | do not broadcast keys/AllowedIPs across tunnel inbounds |
 | `internal/web/service/inbound_node.go` | auto-tag port change → same row + new tag |
+| `internal/web/service/inbound_node.go` `ReconcileNode` | the push is the HOOK-wrapped one: a freshly minted AnyTLS `authSeed` is kept only when the node took it (`pushed`); `buildInboundForNodePush` itself stays verbatim (`TestNodePushCarriesSettingsVerbatim`) |
 | `frontend/.../InboundFormModal.tsx` | **one** Form+Tabs; `AwgInboundIdProvider`; lucx protocols in the list |
 | `frontend/.../qr/QrPanel.tsx` | Happ QR cutoff **2953**, not 2000 (no HOOK) |
 | `frontend/.../clients/ClientInfoModal.tsx` | kernel AWG ConfigBlock (download .conf), not only ClientQrModal |
@@ -88,7 +89,10 @@ i18n: extra keys in all 14 `internal/web/translation/*.json` have **no** HOOK. D
 | `internal/web/controller/dist.go` | lucx static |
 | `internal/web/controller/xray_setting.go` | lucx xray settings |
 | `internal/web/service/inbound.go` | AWG/sidecar create/update, deploy gate |
-| `internal/web/service/inbound_node.go` | share-only node sync, auto-tag |
+| `internal/web/service/inbound_node.go` | share-only node sync, auto-tag; AnyTLS seed on the reconcile push + `PreserveAuthSeed` over a stale snapshot (lucx.401) |
+| `internal/web/runtime/remote.go` | node host check; `SupportsAnytlsUsers` cap lookup (lucx.401) |
+| `internal/web/job/node_traffic_sync_job.go` | mark a node dirty while it holds a seedless AnyTLS inbound on an `anytls-users` node (lucx.401) |
+| `internal/web/middleware/config_envelope.go` | `anytls-users` appended to `X-3x-Node-Caps` when the AnyTLS binary takes a users file (lucx.401) |
 | `internal/web/service/inbound_migration.go` | lucx protocol migrate |
 | `internal/web/service/inbound_protocol.go` + `_test.go` | lucx protocol helpers |
 | `internal/web/service/inbound_sublink.go` | lucx sub links |

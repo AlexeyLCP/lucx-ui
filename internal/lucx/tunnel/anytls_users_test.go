@@ -49,6 +49,37 @@ func TestAnytlsUsersDerivedPerClient(t *testing.T) {
 	}
 }
 
+// A seeded row (a node the master gave an authSeed) serves both derivations:
+// the seed-derived password the master's subscription hands out, and this
+// panel's own one its subscription issued before the seed arrived. A client
+// switched off loses both.
+func TestAnytlsUsersSeededKeepsSeedlessLine(t *testing.T) {
+	settings := `{"password":"shared","clients":[
+		{"email":"a@x","enable":true},{"email":"off@x","enable":false}]}`
+	secret := []byte("node-secret")
+	seedless := AnytlsUsers(secret, &model.Inbound{Id: 7, Protocol: model.Anytls, Settings: settings})
+	if len(seedless) != 1 || seedless[0].SeedlessPassword != "" {
+		t.Fatalf("an unseeded row must keep one line per client: %+v", seedless)
+	}
+	seeded, _ := EnsureAuthSeed(settings)
+	ib := &model.Inbound{Id: 7, Protocol: model.Anytls, Settings: seeded}
+	users := AnytlsUsers(secret, ib)
+	if len(users) != 1 {
+		t.Fatalf("users = %+v", users)
+	}
+	// The link builder and the users file must agree on the password.
+	if users[0].Password != InboundAuthPair(secret, ib, "a@x").Pass {
+		t.Fatalf("link password %q is not on the users file: %q", InboundAuthPair(secret, ib, "a@x").Pass, users[0].Password)
+	}
+	if users[0].Password == seedless[0].Password || users[0].SeedlessPassword != seedless[0].Password {
+		t.Fatalf("seeded row = %+v, want the seed-derived password plus the seedless one %q", users, seedless[0].Password)
+	}
+	want := "a@x:" + users[0].Password + "\na@x:" + seedless[0].Password + "\n"
+	if got := RenderAnytlsUsers(users); got != want {
+		t.Fatalf("users file = %q, want %q", got, want)
+	}
+}
+
 func TestAnytlsBuildArgsUsersAndStats(t *testing.T) {
 	cfg := AnytlsConfig{Port: 443, Password: "p", usersFile: "/d/users", statsFile: "/d/stats.json"}
 	args := strings.Join(cfg.BuildArgs("", "", "/d/password"), " ")

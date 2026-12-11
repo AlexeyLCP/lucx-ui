@@ -4,6 +4,24 @@ Extracted from AGENTS.md. This file is project law.
 
 ---
 
+### Pattern 1bh: a node-hosted AnyTLS inbound hands every client the shared password — FIXED (lucx.401)
+
+- **Symptom:** on the master, every `anytls://` link for an AnyTLS inbound that lives on a node carries the inbound's own (shared) password, so switching a client off, deleting him or letting him expire cuts him off only when his app refreshes the subscription. A local AnyTLS inbound on the same panel is fine (long derived passwords).
+- **Cause:** `settings.authSeed` was never written for AnyTLS — `ensureNodeAuthSeed` covers naive / mieru / TrustTunnel, and an inbound adopted from the node gets no seed at all — so `anytlsTakesUserPasswords` answered false and `genAnytlsLink` served the shared password (the lucx.375 fallback).
+- **Fix (lucx.401):** the traffic-sync job marks a node dirty while it holds a seedless AnyTLS inbound and advertises the `anytls-users` cap; `ReconcileNode` then pushes the inbound with a fresh `authSeed` and keeps it only after the node took the push. The node advertises `anytls-users` in `X-3x-Node-Caps` only when its AnyTLS binary takes `-users-file`; its users file then carries the seed-derived line and its own seedless one, so links issued earlier by either panel keep working.
+- **Check:**
+  1. Central row: `select settings from inbounds where protocol='anytls' and node_id is not null;` — a seeded row has `"authSeed"`.
+  2. Node log / users file: `bin/tunnel/anytls-<id>-data/users` on the node lists each enabled client twice.
+  3. A master link for that inbound now carries a long derived password, not `settings.password`.
+- **No seed after a reconcile:**
+  - the node is on lucx.400 or older, or its AnyTLS binary lacks `-users-file` (no `anytls-users` cap) — by design, the shared password stays;
+  - the node refused the push — the master's log carries `reconcile inbound "<tag>": …`; the subscription stays on the shared password until a push lands.
+- **Seeded, then the node lost the cap** (its AnyTLS binary was replaced by one without `-users-file`, or it was rolled back below lucx.401): the master keeps the seed and keeps serving per-user links for that inbound, which such a node no longer serves. Not self-healing by design — a stripped push would be undone by the node's own `PreserveAuthSeed` and the two panels would flap. Restore the overlay binary, or clear the key on that one row (`json_remove(settings,'$.authSeed')`) and let the next reconcile push it.
+- **Expected once per node inbound:** the AnyTLS sidecar restarts when the seed lands (its users file changes), and the master's subscription switches that inbound's links to per-user passwords on the next fetch.
+- **Lesson:** a credential the server never revokes must not be the fallback for "this panel cannot derive this client's password". Derive on both sides from a shared seed — but only after the far end confirmed it can serve it, or the fallback turns into dead links.
+
+---
+
 ### Pattern 1bg: a switched-off client is back on AnyTLS after a subscription refresh — FIXED (lucx.400)
 
 - **Symptom (Андрей, 10.12.2026, lucx.399):** a client expired, the toggle switched off, yet after re-adding his subscription to Prizrak-Box "almost every connection still works" — AnyTLS included, after the lucx.342 / lucx.366 / lucx.369 fixes.
@@ -11,7 +29,7 @@ Extracted from AGENTS.md. This file is project law.
 - **Fix (lucx.400):** `genAnytlsLink` returns no link for a named client that is disabled or not attached — the guard naive / mieru / TrustTunnel / wgosocks already had.
 - **Check:** fetch the switched-off client's subscription. It must carry no `anytls://` line. A line with the inbound's own password (`anytls://<settings.password>@…`) is this bug; one with a long derived password is a users-file problem (Pattern 1bf).
 - **Not this:**
-  - a client on a node-hosted AnyTLS inbound whose link was issued before the switch-off: those inbounds are seedless, the link carries the shared password and keeps working until the profile is refreshed (Known Issue #9);
+  - a client on a node-hosted AnyTLS inbound whose link was issued before the switch-off: before lucx.401 those inbounds were seedless, the link carried the shared password and kept working until the profile was refreshed (Pattern 1bh);
   - a profile cached from before lucx.342 (shared password by design — rotate the inbound password, Pattern 1bf);
   - single-credential tunnels (olcRTC, qWDTT, CSQTT, tproxy, OpenFlux): nothing per client to revoke.
 - **Lesson:** a credential the server never revokes must not be the fallback for "this client has no credential of his own" — an empty result is exactly what a switched-off client produces. Test revocation with a subscription refresh, not only with the link the client already had.

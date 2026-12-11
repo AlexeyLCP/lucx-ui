@@ -352,6 +352,73 @@ func (s *InboundService) ensureNodeAuthSeed(ib *model.Inbound) {
 	ib.Settings = next
 }
 
+// nodeAnytlsSeed is the settings a node-hosted AnyTLS inbound is pushed with
+// while it has no authSeed: its own settings plus a fresh one, so the master's
+// subscription can hand out per-user passwords the node serves (they derive
+// from the seed on both panels). Empty when there is nothing to mint: not
+// AnyTLS, already seeded, settings that are not a JSON object, or a node that
+// does not advertise anytls-users — an older build or a binary without
+// -users-file serves only the shared password.
+func (s *InboundService) nodeAnytlsSeed(ctx context.Context, rt *runtime.Remote, ib *model.Inbound) string {
+	if ib == nil || ib.Protocol != model.Anytls || tunnel.AuthSeed(ib.Settings) != "" {
+		return ""
+	}
+	supported, err := rt.SupportsAnytlsUsers(ctx)
+	if err != nil {
+		logger.Debugf("anytls authSeed: node capability for inbound %d unknown: %v", ib.Id, err)
+		return ""
+	}
+	if !supported {
+		return ""
+	}
+	seeded, minted := tunnel.EnsureAuthSeed(ib.Settings)
+	if !minted {
+		return ""
+	}
+	return seeded
+}
+
+// keepNodeAnytlsSeed stores the seed the node has just accepted, swapping only
+// a row that still holds the settings the seed was minted from: one edited
+// meanwhile is seeded from its new settings on a later tick. Until then the
+// subscription keeps serving the shared password, so it never hands out a
+// password the node does not know.
+func keepNodeAnytlsSeed(ib *model.Inbound, seeded string) {
+	res := database.GetDB().Model(&model.Inbound{}).
+		Where("id = ? AND settings = ?", ib.Id, ib.Settings).
+		Update("settings", seeded)
+	if res.Error != nil {
+		logger.Warning("authSeed persist failed for inbound", ib.Id, ":", res.Error)
+		return
+	}
+	if res.RowsAffected == 1 {
+		InvalidateSubData()
+	}
+}
+
+// NodeNeedsAnytlsSeed reports a node-hosted AnyTLS inbound that still lacks
+// the authSeed its revocable per-user passwords derive from, on a node that
+// serves per-user passwords. The traffic-sync job uses it to mark the node
+// dirty, so the next reconcile mints and pushes the seed.
+func (s *InboundService) NodeNeedsAnytlsSeed(rt *runtime.Remote, nodeID int) bool {
+	var rows []model.Inbound
+	if err := database.GetDB().Model(&model.Inbound{}).
+		Where("node_id = ? AND protocol = ?", nodeID, model.Anytls).
+		Select("id", "settings").Find(&rows).Error; err != nil || len(rows) == 0 {
+		return false
+	}
+	supported, err := rt.SupportsAnytlsUsers(context.Background())
+	if err != nil || !supported {
+		return false
+	}
+	for i := range rows {
+		if tunnel.AuthSeed(rows[i].Settings) == "" {
+			return true
+		}
+	}
+	return false
+}
+
 // normalizeOlcrtcSettings ensures cryptoKey on save and coerces Telemost to
 // vp8channel (datachannel is rejected by Validate and left the process stopped
 // forever while the form still showed "enabled" — Vlad thrash 2026-08-12).

@@ -8,6 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/mhsanaei/3x-ui/v3/internal/lucx/tunnel" // LUCX-HOOK: anytls-users node capability
 	"github.com/mhsanaei/3x-ui/v3/internal/util/wirecodec"
 )
 
@@ -23,6 +24,13 @@ const maxDecodedConfigBytes = 8 << 20
 func ConfigEnvelopeMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Header(wirecodec.CapsHeader, wirecodec.NodeCaps)
+		// LUCX-HOOK: a node whose AnyTLS binary takes per-user passwords says
+		// so; only then does the master hand out seed-derived passwords for
+		// its node-hosted AnyTLS inbounds (see InboundService.nodeAnytlsSeed).
+		if tunnel.AnytlsSupportsUsers() {
+			c.Header(wirecodec.CapsHeader, wirecodec.NodeCaps+","+tunnel.AnytlsUsersCap)
+		}
+		// END LUCX-HOOK
 
 		enc := c.GetHeader("Content-Encoding")
 		sum := c.GetHeader(wirecodec.HashHeader)

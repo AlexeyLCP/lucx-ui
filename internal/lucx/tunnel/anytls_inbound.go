@@ -192,8 +192,16 @@ func logAnytlsDegradedOnce(reason string) {
 
 // AnytlsUser is one attached client and its derived AnyTLS password.
 type AnytlsUser struct {
-	Email    string
+	Email string
+	// Password is what the subscription hands out: derived from authSeed when
+	// the settings carry one (a node the master seeded), otherwise from this
+	// panel's secret and the inbound id.
 	Password string
+	// SeedlessPassword is the same client's password without the seed — the
+	// one this panel's own subscription issued before the seed arrived. It
+	// stays on the users file so those links keep working; both lines vanish
+	// together when the client is switched off.
+	SeedlessPassword string
 }
 
 // AnytlsUsers lists the enabled clients of ib with their derived passwords.
@@ -208,6 +216,7 @@ func AnytlsUsers(secret []byte, ib *model.Inbound) []AnytlsUser {
 		} `json:"clients"`
 	}
 	_ = json.Unmarshal([]byte(ib.Settings), &s)
+	seeded := AuthSeed(ib.Settings) != ""
 	var out []AnytlsUser
 	seen := map[string]bool{}
 	for _, c := range s.Clients {
@@ -217,7 +226,11 @@ func AnytlsUsers(secret []byte, ib *model.Inbound) []AnytlsUser {
 			continue
 		}
 		seen[email] = true
-		out = append(out, AnytlsUser{Email: email, Password: InboundAuthPair(secret, ib, email).Pass})
+		u := AnytlsUser{Email: email, Password: InboundAuthPair(secret, ib, email).Pass}
+		if seeded {
+			u.SeedlessPassword = AnytlsClientAuth(secret, ib.Id, email).Pass
+		}
+		out = append(out, u)
 	}
 	return out
 }
@@ -227,6 +240,9 @@ func RenderAnytlsUsers(users []AnytlsUser) string {
 	var b strings.Builder
 	for _, u := range users {
 		b.WriteString(u.Email + ":" + u.Password + "\n")
+		if u.SeedlessPassword != "" {
+			b.WriteString(u.Email + ":" + u.SeedlessPassword + "\n")
+		}
 	}
 	return b.String()
 }

@@ -539,6 +539,13 @@ func (j *NodeTrafficSyncJob) syncOne(mgr *runtime.Manager, n *model.Node, doIpSy
 	if changed {
 		j.structural.set()
 	}
+	// LUCX-HOOK: a seedless node-hosted AnyTLS inbound needs one reconcile to
+	// get its authSeed; the seed is kept only after the node took the push.
+	if !dirty && j.inboundService.NodeNeedsAnytlsSeed(rt, n.Id) {
+		if markErr := j.nodeService.MarkNodeDirty(n.Id); markErr != nil {
+			logger.Warningf("node traffic sync: mark dirty for an AnyTLS seed on %s failed: %v", n.Name, markErr)
+		}
+	}
 	j.recordNodeClientSpeed(n.Id, snap)
 	if !dirty && n.InboundsAdoptedAt == 0 && syncCanAdopt {
 		if markErr := j.nodeService.MarkNodeInboundsAdopted(n.Id); markErr != nil {

@@ -155,6 +155,13 @@ func AnytlsSupportsUsers() bool {
 	return anytlsUsersOK
 }
 
+// AnytlsUsersCap is the node capability (X-3x-Node-Caps) a panel advertises
+// when it serves per-user AnyTLS passwords and keeps both derivations on the
+// users file. The master hands out seed-derived passwords for a node-hosted
+// inbound only to a node that advertises it; an older build or a binary
+// without -users-file keeps the shared password.
+const AnytlsUsersCap = "anytls-users"
+
 // AnytlsSupportsProxyProtocol: the binary reads the SNI gateway's PROXY v1
 // header (from loopback peers only), so it sees the real client IP.
 func AnytlsSupportsProxyProtocol() bool {
