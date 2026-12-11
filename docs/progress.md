@@ -1,5 +1,27 @@
 # LucX-UI — Прогресс
 
+## lucx.402 — contract cell for SupportsAnytlsUsers + toolchain/x/net bump (govulncheck)
+
+CI on main went red right after lucx.401: `TestMasterNodeContract` requires
+every exported `runtime.Remote` method to have a contract cell, and
+`govulncheck` picked up the Go vulnerabilities published on 10–11.12.
+
+- `node_contract_test.go`: a cell for `SupportsAnytlsUsers` — an error-free
+  read of the node's caps header is the contract; the boolean follows the
+  node's own AnyTLS binary, so the cell does not assert it (the contract
+  node serves the production router, whose caps depend on the host).
+- go.mod: toolchain `go 1.27.5`, `golang.org/x/net v0.64.0` (+`x/crypto
+  v0.60.0`) — closes GO-2026-7052/7051 (x/net) and GO-2026-7049/7039/7038/7037
+  (net/http, mime/multipart, encoding/json of go1.27.4). Every workflow reads
+  the toolchain from `go-version-file: go.mod`, so CI / release / mutation
+  pick 1.27.5 with no workflow edits.
+- `TestMasterNodeContract` green under 1.27.5; build + gofumpt clean. Full
+  local Windows runs keep hitting the known TempDir-cleanup flake only.
+
+**lucxVersion:** lucx.402
+
+---
+
 ## lucx.401 — node-hosted AnyTLS gets revocable per-user passwords (authSeed minted on reconcile)
 
 Follow-up to lucx.400 / Known Issue #9, on the maintainer's go-ahead. A
