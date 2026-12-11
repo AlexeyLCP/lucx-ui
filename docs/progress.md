@@ -1,5 +1,22 @@
 # LucX-UI — Прогресс
 
+## lucx.403 — scanguard: Collect returns a stable order (CI flake)
+
+`Collect` ranged over the blocked-prefix map, so the returned v4/v6 slices
+came back in map order — `TestCollect/whitelist_source_subtracts_from_blocklist`
+asserts `v4[0]` and failed roughly half the runs (locally, and on CI: the
+race and go-test jobs of the lucx.402 push). The ipset restore sorts its own
+body, so only the function's output was unstable.
+
+- Sort both slices by `netip.Prefix.Compare` before returning; the installed
+  set is unchanged, only the order callers see. The test's expectation now
+  pins the ascending order.
+- `go test ./internal/lucx/scanguard/ -count=8` green.
+
+**lucxVersion:** lucx.403
+
+---
+
 ## lucx.402 — contract cell for SupportsAnytlsUsers + toolchain/x/net bump (govulncheck)
 
 CI on main went red right after lucx.401: `TestMasterNodeContract` requires

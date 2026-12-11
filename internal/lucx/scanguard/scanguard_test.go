@@ -159,8 +159,9 @@ func TestCollect(t *testing.T) {
 			t.Fatalf("unexpected error: %v", err)
 		}
 		// 1.2.3.0/24 is covered by the fetched whitelist 1.2.3.0/16 and must
-		// not reach the DROP sets; the other blocked prefixes stay.
-		want4 := []netip.Prefix{netip.MustParsePrefix("203.0.113.5/32"), netip.MustParsePrefix("4.4.4.4/32")}
+		// not reach the DROP sets; the other blocked prefixes stay, ascending
+		// (Collect sorts its output deterministically).
+		want4 := []netip.Prefix{netip.MustParsePrefix("4.4.4.4/32"), netip.MustParsePrefix("203.0.113.5/32")}
 		if len(v4) != len(want4) {
 			t.Fatalf("v4 = %v, want %v", v4, want4)
 		}

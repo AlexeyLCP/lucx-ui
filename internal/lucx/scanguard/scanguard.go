@@ -19,6 +19,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 )
@@ -264,6 +265,10 @@ func Collect(cfg Config) (v4, v6 []netip.Prefix, skipped int, err error) {
 			v6 = append(v6, p)
 		}
 	}
+	// The map range above is unordered; sort so callers and tests see one
+	// stable order (the ipset restore sorts again on its own).
+	slices.SortFunc(v4, netip.Prefix.Compare)
+	slices.SortFunc(v6, netip.Prefix.Compare)
 	return v4, v6, skipped, nil
 }
 
