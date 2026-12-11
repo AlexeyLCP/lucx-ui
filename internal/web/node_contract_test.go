@@ -398,6 +398,14 @@ func TestMasterNodeContract(t *testing.T) {
 					return nil
 				}, nil},
 				// END LUCX-HOOK
+				// LUCX-HOOK: the anytls-users capability rides the node's caps
+				// header (lucx.401). An error-free answer is the contract; the
+				// boolean follows the node's own AnyTLS binary, which this
+				// environment may or may not carry.
+				{"anytls-users capability rides the caps header", []string{"SupportsAnytlsUsers"}, func() error {
+					_, err := master.SupportsAnytlsUsers(ctx)
+					return err
+				}, nil},
 				{"DelInbound removes the inbound", []string{"DelInbound"}, func() error {
 					return master.DelInbound(ctx, masterInbound("updated", false))
 				}, func(t *testing.T) {
