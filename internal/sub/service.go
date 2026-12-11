@@ -4027,6 +4027,16 @@ func (s *SubService) genAnytlsLink(inbound *model.Inbound, email string) string 
 	if strings.TrimSpace(cfg.Password) == "" {
 		return ""
 	}
+	// LUCX-HOOK: a named client the inbound no longer lists (switched off by
+	// the expiry job or by hand) gets no link. His per-user password is gone
+	// and the shared fallback below is never revoked on the server, so it
+	// re-armed an expired subscriber on every subscription refresh.
+	if strings.TrimSpace(email) != "" {
+		if c, ok := s.clientForLink(inbound, email); !ok || !c.Enable {
+			return ""
+		}
+	}
+	// END LUCX-HOOK
 	if pass := s.anytlsClientPassword(inbound, email); pass != "" {
 		cfg.Password = pass
 	}

@@ -1,5 +1,41 @@
 # LucX-UI — Прогресс
 
+## lucx.400 — AnyTLS: a switched-off client no longer gets the shared password from the subscription
+
+Tester report (Андрей, 10.12.2026, lucx.399): a client expired, the toggle went
+off, and after re-adding his subscription to Prizrak-Box "almost every
+connection still works" — AnyTLS among them, for the third time after
+lucx.342 / lucx.366 / lucx.369.
+
+- **Cause:** `genAnytlsLink` asked `anytlsClientPassword` for the client's own
+  password and kept the shared inbound password whenever that came back empty.
+  Empty also means "this client is disabled or no longer attached", so a
+  switched-off client's subscription carried `anytls://<shared password>@…` —
+  the one credential the server never revokes. Every earlier fix revoked the
+  per-user password on the server and held only until the client's next
+  subscription refresh (auto-update interval, or re-adding the sub), which
+  re-armed him with a fresh shared-password link. Naive, mieru, TrustTunnel
+  and wgosocks already returned no link for a disabled client; AnyTLS was the
+  last per-client sidecar without that check. The same path handed the shared
+  password to a client frozen by the IP limit.
+- **Fix:** `genAnytlsLink` returns no link for a named client that is disabled
+  or not attached to the inbound, before the shared fallback. An empty email
+  (operator export of a single-credential inbound) and enabled clients are
+  unchanged. Rule 0: no issued credential changes.
+- **Still open (not changed here, see Known Issue #9):**
+  - node-hosted AnyTLS inbounds are seedless (lucx.375), so their links carry
+    the shared password — a link cached before the disable keeps working there
+    until the profile is refreshed;
+  - single-credential tunnels (olcRTC, qWDTT, CSQTT, tproxy, OpenFlux) have
+    nothing per client to revoke: a disabled client keeps a cached link.
+- Tests: `TestGetSubs_Anytls_DisabledClientGetsNoLink` (users-file binary and
+  old binary: a disabled client gets no `anytls://`, the other client keeps
+  his link). `go test ./internal/sub/` green, vet + gofumpt clean.
+
+**lucxVersion:** lucx.400
+
+---
+
 ## lucx.399 — scanguard: an explicitly cleared whitelist survives the refresh
 
 Tester report (lucx.397): clearing the whitelist sources in the UI and saving

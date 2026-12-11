@@ -7,6 +7,7 @@
 package sub
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -17,8 +18,9 @@ import (
 )
 
 // Each subscriber gets an AnyTLS link with their own password — the one the
-// server's users file holds — once the binary supports it; before that, and
-// for clients the server doesn't list, the shared password.
+// server's users file holds — once the binary supports it; before that the
+// shared password. A client the server doesn't list gets no link at all
+// (TestGetSubs_Anytls_DisabledClientGetsNoLink).
 func TestGetSubs_Anytls_PerUserPassword(t *testing.T) {
 	initSubDB(t)
 	db := database.GetDB()
@@ -71,6 +73,67 @@ func TestGetSubs_Anytls_PerUserPassword(t *testing.T) {
 	}
 	if !strings.Contains(l1, "sni=a.example.com") {
 		t.Fatalf("link lost its sni: %s", l1)
+	}
+}
+
+// A client the server no longer lists — switched off by the expiry job or by
+// hand — gets NO AnyTLS link. The per-user password is gone, and the old
+// fallback served the shared inbound password instead, which the server never
+// revokes: an expired subscriber re-fetching his subscription (Андрей,
+// lucx.399) was re-armed with a working credential on every refresh.
+func TestGetSubs_Anytls_DisabledClientGetsNoLink(t *testing.T) {
+	for _, usersFile := range []bool{true, false} {
+		t.Run(fmt.Sprintf("usersFile=%v", usersFile), func(t *testing.T) {
+			initSubDB(t)
+			db := database.GetDB()
+			ib := &model.Inbound{
+				UserId: 1, Tag: "anytls-in", Enable: true, Port: 443, Remark: "Anytls", Protocol: model.Anytls,
+				Settings: `{"password":"shared-pass","sni":"a.example.com",` +
+					`"clients":[{"email":"u1@x","enable":true},{"email":"u2@x","enable":true}]}`,
+			}
+			if err := db.Create(ib).Error; err != nil {
+				t.Fatal(err)
+			}
+			for _, c := range []struct{ email, sub string }{{"u1@x", "s1"}, {"u2@x", "s2"}} {
+				rec := &model.ClientRecord{Email: c.email, SubID: c.sub, Enable: true}
+				if err := db.Create(rec).Error; err != nil {
+					t.Fatal(err)
+				}
+				if err := db.Create(&model.ClientInbound{ClientId: rec.Id, InboundId: ib.Id}).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			link := func(subID string) string {
+				links, _, _, _, err := NewSubService("").GetSubs(subID, "sub.example.com")
+				if err != nil {
+					t.Fatal(err)
+				}
+				return strings.Join(links, "\n")
+			}
+			defer tunnel.SetAnytlsCapsForTest(usersFile, usersFile)()
+
+			if !strings.HasPrefix(link("s2"), "anytls://") {
+				t.Fatalf("an enabled client must get his link, got %q", link("s2"))
+			}
+
+			// What disableInvalidClients does to an expired client: the stats
+			// row and the stored settings entry both flip to enable=false.
+			if err := db.Model(&model.ClientRecord{}).Where("email = ?", "u2@x").Update("enable", false).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Model(&model.Inbound{}).Where("id = ?", ib.Id).
+				Update("settings", `{"password":"shared-pass","sni":"a.example.com",`+
+					`"clients":[{"email":"u1@x","enable":true},{"email":"u2@x","enable":false}]}`).Error; err != nil {
+				t.Fatal(err)
+			}
+
+			if got := link("s2"); strings.Contains(got, "anytls://") {
+				t.Fatalf("a disabled client got a working link (the shared password is never revoked): %q", got)
+			}
+			if got := link("s1"); !strings.HasPrefix(got, "anytls://") {
+				t.Fatalf("the other client lost his link: %q", got)
+			}
+		})
 	}
 }
 

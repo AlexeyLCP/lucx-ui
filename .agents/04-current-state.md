@@ -108,5 +108,28 @@ cut sessions reconnect on their own.
 issue. If a future release really needs it, it is a deliberate change, not a
 bug fix.
 
+### 9. AnyTLS: two revocation holes stay open after lucx.400 — decision pending
+
+lucx.400 stopped the subscription from handing the shared password to a
+switched-off client (Pattern 1bg). What is left:
+
+- **Node-hosted inbounds are seedless.** `ensureNodeAuthSeed` mints
+  `authSeed` only for naive / mieru / TrustTunnel (`UsesDerivedAuth`), never
+  for AnyTLS. `anytlsTakesUserPasswords` therefore answers false for every
+  node-hosted AnyTLS inbound and each of its links carries the shared
+  password, which nothing revokes. A client switched off, deleted or expired
+  is cut off there only when his app refreshes the subscription.
+- **Single-credential tunnels** (olcRTC, qWDTT, CSQTT, tproxy, OpenFlux) have
+  one password per inbound: a switched-off client keeps a cached link until
+  the profile is refreshed, and nothing can revoke it earlier.
+
+**Proposed fix for the node hole — not done.** lucx.375 deferred it as an
+operator-visible change. Mint `authSeed` for node-hosted AnyTLS rows (adoption
+plus a one-time backfill) and let the node's users file carry BOTH
+derivations per client: the seed-derived line the master's subscription hands
+out and the node-derived line the node's own subscription issued. No issued
+link stops working (`loadUsers` maps both password hashes to one user), and
+both lines vanish when the client is switched off.
+
 ---
 

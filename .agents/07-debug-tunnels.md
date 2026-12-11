@@ -4,6 +4,20 @@ Extracted from AGENTS.md. This file is project law.
 
 ---
 
+### Pattern 1bg: a switched-off client is back on AnyTLS after a subscription refresh — FIXED (lucx.400)
+
+- **Symptom (Андрей, 10.12.2026, lucx.399):** a client expired, the toggle switched off, yet after re-adding his subscription to Prizrak-Box "almost every connection still works" — AnyTLS included, after the lucx.342 / lucx.366 / lucx.369 fixes.
+- **Cause:** the subscription served the SHARED inbound password to a client the server had switched off. `genAnytlsLink` kept `cfg.Password` whenever `anytlsClientPassword` returned `""`, and `""` also means "client disabled or detached". The earlier fixes removed the per-user password on the server; that held only until the client's next subscription refresh (auto-update interval, or re-adding the sub), which replaced the dead per-user link with a fresh shared-password one. The IP-limit freeze went through the same path.
+- **Fix (lucx.400):** `genAnytlsLink` returns no link for a named client that is disabled or not attached — the guard naive / mieru / TrustTunnel / wgosocks already had.
+- **Check:** fetch the switched-off client's subscription. It must carry no `anytls://` line. A line with the inbound's own password (`anytls://<settings.password>@…`) is this bug; one with a long derived password is a users-file problem (Pattern 1bf).
+- **Not this:**
+  - a client on a node-hosted AnyTLS inbound whose link was issued before the switch-off: those inbounds are seedless, the link carries the shared password and keeps working until the profile is refreshed (Known Issue #9);
+  - a profile cached from before lucx.342 (shared password by design — rotate the inbound password, Pattern 1bf);
+  - single-credential tunnels (olcRTC, qWDTT, CSQTT, tproxy, OpenFlux): nothing per client to revoke.
+- **Lesson:** a credential the server never revokes must not be the fallback for "this client has no credential of his own" — an empty result is exactly what a switched-off client produces. Test revocation with a subscription refresh, not only with the link the client already had.
+
+---
+
 ### Pattern 1bf: a deleted client keeps full AnyTLS access — FIXED (lucx.366)
 
 - **Symptom (Андрей / Сила Растений, Boosty, 18.11.2026, lucx.360):** deleting a client from the panel kills his VLESS connections (timeouts, as expected) but every AnyTLS connection of the same user stays alive and working through Prizrak Box.
