@@ -69,7 +69,7 @@ The panel **supervises external processes** and ships optional geo datasets. Not
 | `bin/masterdns-linux-*` — [masterking32/MasterDnsVPN](https://github.com/masterking32/MasterDnsVPN) server (pin `5f83ee9`) | MasterDNSVPN DNS-tunnel core | Upstream MIT-family (see repo) |
 | `bin/aivpn-linux-*` — [infosave2007/aivpn](https://github.com/infosave2007/aivpn) `aivpn-server` (pin `v1.2.0` / `80deb78`) | AIVPN anti-DPI UDP VPN gateway | **MIT** |
 | `bin/trusttunnel-linux-*` — [TrustTunnel/TrustTunnel](https://github.com/TrustTunnel/TrustTunnel) `trusttunnel_endpoint` | TrustTunnel endpoint | **Apache-2.0** |
-| `bin/wgobfs-linux-*` — [Ground-Zerro/Phobos](https://github.com/Ground-Zerro/Phobos) `src/phobos-obfuscator` (pin `22aedefd`; derived from [ClusterM/wg-obfuscator](https://github.com/ClusterM/wg-obfuscator)) | WireGuard obfuscation presets + SOCKS5-exit (wgobfs) | **GPL-3.0** |
+| `bin/wgobfs-linux-*` — [Ground-Zerro/Phobos](https://github.com/Ground-Zerro/Phobos) `src/phobos-obfuscator` (pin `8260752` / release 1.5.0; derived from [ClusterM/wg-obfuscator](https://github.com/ClusterM/wg-obfuscator)) | WireGuard obfuscation presets + SOCKS5-exit (wgobfs) | **GPL-3.0** |
 | [amnezia-vpn](https://github.com/amnezia-vpn) kernel module & tools | AmneziaWG / AWG3 (installed by host scripts, not the panel binary) | **GPL-2.0** (kernel module) |
 | `bin/geoip.dat` / `geosite.dat` — [Loyalsoldier/v2ray-rules-dat](https://github.com/Loyalsoldier/v2ray-rules-dat) | Stock geodata | Upstream (see repo) |
 | `bin/geoip_IR.dat` / `geosite_IR.dat` — [chocolate4u/Iran-v2ray-rules](https://github.com/chocolate4u/Iran-v2ray-rules) | IR geodata | Upstream (see repo) |

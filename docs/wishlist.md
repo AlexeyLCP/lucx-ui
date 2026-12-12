@@ -58,7 +58,7 @@ sharing links, because changing it changes newly generated links. Use the
 Telemt card in Settings → Cores to install a pinned sidecar binary and inspect
 its logs/status.
 
-MTProto Zig is an opt-in Telegram WEB backend pinned to upstream `v1.15.4`.
+MTProto Zig is an opt-in Telegram WEB backend pinned to upstream `v1.15.7`.
 Legacy `tproxy-server + MTProxy` remains the default. Switching to MTProto Zig
 can require new WEB links and must be tested with the target Telegram Desktop
 client and a real TLS/WEB relay topology; the panel's process status alone is

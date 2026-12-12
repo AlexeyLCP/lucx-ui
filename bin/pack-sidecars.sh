@@ -29,14 +29,12 @@ if ! have "caddy-naive-linux-${ARCH}"; then
         mv /tmp/caddy-forwardproxy-naive/caddy "${DEST}/caddy-naive-linux-amd64"
         rm -rf /tmp/caddy-forwardproxy-naive /tmp/caddy-naive.tar.xz
     else
-        # xcaddy path builds against the caddy v2.11.7 TAG; forwardproxy
-        # e747854e (naive2) calls caddyhttp.IdleTimeoutsFromContext which
-        # exists only on caddy main (post-2.11.7), so xcaddy builds use the
-        # v2.11.7-naive commit. The amd64 prebuilt tarball above is naive2.
-        # Revisit when caddy tags a release carrying that symbol.
+        # xcaddy path: caddy v2.11.9 carries caddyhttp.IdleTimeoutsFromContext,
+        # so the naive2 (e747854e) forwardproxy builds against the tag — the
+        # same source as the amd64 prebuilt tarball above.
         go install github.com/caddyserver/xcaddy/cmd/xcaddy@v0.4.7
-        CGO_ENABLED=0 GOOS=linux GOARCH="${ARCH}" "$(go env GOPATH)/bin/xcaddy" build v2.11.7 \
-            --with github.com/caddyserver/forwardproxy=github.com/klzgrad/forwardproxy@c096d6a00cb28e019cc1995b04bdc6a9311d8024 \
+        CGO_ENABLED=0 GOOS=linux GOARCH="${ARCH}" "$(go env GOPATH)/bin/xcaddy" build v2.11.9 \
+            --with github.com/caddyserver/forwardproxy=github.com/klzgrad/forwardproxy@e747854e78743dba85c039b38ed185fb11d93667 \
             --output "${DEST}/caddy-naive-linux-${ARCH}"
     fi
     chmod +x "${DEST}/caddy-naive-linux-${ARCH}"
@@ -60,9 +58,10 @@ if ! have "naive-client-linux-${ARCH}"; then
     rm -rf /tmp/naiveclient "/tmp/${naive_xz}"
 fi
 
-# olcRTC core = ghostlane-project/olcrtc v0.15.1 (42dd44d2), the actively
-# maintained fork of archived openlibrecommunity/olcrtc (#157). V0.15.1 ends a
-# vk-calls signaling socket gone silent for 30 s so the session rejoins.
+# olcRTC core = ghostlane-project/olcrtc v0.17.0 (00189eff), the actively
+# maintained fork of archived openlibrecommunity/olcrtc (#157). V0.15.1 ended a
+# vk-calls signaling socket gone silent for 30 s so the session rejoins;
+# v0.17.0 adds the DION and ktalk providers plus jitsi relay/keepalive fixes.
 # Wire format (OLC2 records, OLVC5 frames), the srv YAML schema (mode/auth/
 # room/crypto/net/vp8/sei/video/socks.proxy_*/liveness/debug) and the olcrtc://
 # URI grammar are unchanged from the archived engine, so the panel's
@@ -71,7 +70,7 @@ fi
 if ! have "olcrtc-linux-${ARCH}"; then
     git init -q /tmp/olcrtc
     git -C /tmp/olcrtc remote add origin https://github.com/ghostlane-project/olcrtc.git
-    git -C /tmp/olcrtc fetch -q --depth 1 origin 42dd44d28883bd42d31dbed9fee5313599a23406
+    git -C /tmp/olcrtc fetch -q --depth 1 origin 00189effcb03c7a3ca1f5a8d0dc46b8f64283b7e
     git -C /tmp/olcrtc checkout -q FETCH_HEAD
     (
         cd /tmp/olcrtc
@@ -89,7 +88,9 @@ if ! have "telemt-linux-${ARCH}"; then
         arm64) telemt_tgt="aarch64-unknown-linux-musl" ;;
         *) echo "no telemt for ${ARCH}" >&2; exit 1 ;;
     esac
-    TELEMT_REF="61afd6c7024b9c4b48497b53109f3eebb899320a"
+    # 3.5.17: strict config keys stay opt-in (general.config_strict), so the
+    # panel's rendered TOML keeps loading; adds retry-jitter + Retry-After.
+    TELEMT_REF="66708d2866f3f3a4541c4fa67984d408e71a8af4"
     git init -q /tmp/telemt
     git -C /tmp/telemt remote add origin https://github.com/telemt/telemt.git
     git -C /tmp/telemt fetch -q --depth 1 origin "$TELEMT_REF"
@@ -111,13 +112,13 @@ if ! have "mtproto-zig-linux-${ARCH}"; then
         arm64) zig_tgt="aarch64-linux" ;;
         *) echo "no mtproto-zig for ${ARCH}" >&2; exit 1 ;;
     esac
-    # v1.15.4 needs Zig 0.16.0 (build.zig uses the 0.16 Run API). Both matrix
+    # v1.15.x needs Zig 0.16.0 (build.zig uses the 0.16 Run API). Both matrix
     # jobs run on ubuntu-latest (x86_64) and cross-compile; 0.14.1 stays on PATH.
     ZIG16_DIR="/tmp/zig-0.16.0-mtproto"
     rm -rf "$ZIG16_DIR" && mkdir -p "$ZIG16_DIR"
     fetch -O /tmp/zig16.tar.xz "https://ziglang.org/download/0.16.0/zig-x86_64-linux-0.16.0.tar.xz"
     tar -xJf /tmp/zig16.tar.xz -C "$ZIG16_DIR" --strip-components=1
-    ZIG_REF="v1.15.4"
+    ZIG_REF="v1.15.7"
     git init -q /tmp/mtproto-zig
     git -C /tmp/mtproto-zig remote add origin https://github.com/sleep3r/mtproto.zig.git
     git -C /tmp/mtproto-zig fetch -q --depth 1 origin "$ZIG_REF"
@@ -147,15 +148,16 @@ if ! have "masterdns-linux-${ARCH}"; then
     rm -rf /tmp/masterdns
 fi
 
-# AIVPN server (infosave2007/aivpn, MIT, rust). PIN v1.3.1 — wire-compatible
-# with our v1.2.0 configs (1.3.x keeps the 1.3.0 wire format, connection keys
-# and server configuration); bump ships the RUSTSEC-2026-0592 URL-parser fix.
+# AIVPN server (infosave2007/aivpn, MIT, rust). PIN v1.3.3 — wire-compatible
+# with our v1.2.0 configs (1.3.x keeps the wire format, connection keys and
+# server configuration; 1.3.3 changes desktop clients only). 1.3.1 shipped the
+# RUSTSEC-2026-0592 URL-parser fix.
 # Ships prebuilt: aivpn-server-linux-x86_64 (any glibc x86_64) and
 # aivpn-server-linux-aarch64-musl (static).
 if ! have "aivpn-linux-${ARCH}"; then
     case "$ARCH" in
-        amd64) aivpn_url="https://github.com/infosave2007/aivpn/releases/download/v1.3.1/aivpn-server-linux-x86_64" ;;
-        arm64) aivpn_url="https://github.com/infosave2007/aivpn/releases/download/v1.3.1/aivpn-server-linux-aarch64-musl" ;;
+        amd64) aivpn_url="https://github.com/infosave2007/aivpn/releases/download/v1.3.3/aivpn-server-linux-x86_64" ;;
+        arm64) aivpn_url="https://github.com/infosave2007/aivpn/releases/download/v1.3.3/aivpn-server-linux-aarch64-musl" ;;
         *) echo "no aivpn for ${ARCH}" >&2; exit 1 ;;
     esac
     fetch -O "${DEST}/aivpn-linux-${ARCH}" "${aivpn_url}"
@@ -169,16 +171,17 @@ fi
 mkdir -p "${DEST}/tunnel/aivpn-masks"
 cp -f "${ROOT}/third_party/sidecars/masks/"*.json "${DEST}/tunnel/aivpn-masks/"
 
-# OpenFlux exit (p1neappleXpress/OpenFlux). PIN v0.13.0 (4f9c786) — not
+# OpenFlux exit (p1neappleXpress/OpenFlux). PIN v0.17.1 (f492a1a3) — not
 # unpinned main (#148). The .conf contract (Role/Mode/Codec/EncryptionKeyFile/
-# CookieStore/URL + [Transport] Type/Priority/URL/Listen) and the openflux://v1
-# envelope (name/negotiate/codec/secret/context/transports) are unchanged
-# against the previous ba31d0fc pin; v0.13.0 adds shareable carriers
-# (vyandex, boards, telemost, avito) the panel form exposes.
+# CookieStore/URL + [Transport] Type/Priority/URL/Dial/Listen) and the
+# openflux://v1 envelope are unchanged from the v0.13.0 pin; v0.14–v0.17 are
+# transport-speed and direct-first-carrier work (MTU follows live carriers,
+# bounded queues), plus new carriers (mailru, bitrix24) the panel may expose
+# later. Bonding in a stored .conf logs "no longer supported" and fails over.
 if ! have "openflux-linux-${ARCH}"; then
     git init -q /tmp/openflux
     git -C /tmp/openflux remote add origin https://github.com/p1neappleXpress/OpenFlux.git
-    git -C /tmp/openflux fetch -q --depth 1 origin 4f9c786cdd1d9fcd0c133e2e0fec0c5a12522610
+    git -C /tmp/openflux fetch -q --depth 1 origin f492a1a33b7581ad8f88118f97e0b866adda3cdc
     git -C /tmp/openflux checkout -q FETCH_HEAD
     (
         cd /tmp/openflux
@@ -215,13 +218,16 @@ if ! have "csqtt-linux-${ARCH}"; then
     rm -rf /tmp/csqtt
 fi
 
-# qWDTT (SpaceNeuroX/proxy-turn-vk-android, Go). PIN 7345d565 — not unpinned;
-# carries our subnet patch (third_party/patches/qwdtt-subnet.patch).
+# qWDTT (SpaceNeuroX/proxy-turn-vk-android, Go). PIN 81179e54 (v1.5.1) — not
+# unpinned; carries our subnet patch (third_party/patches/qwdtt-subnet.patch,
+# applies clean to v1.5.1; server/main.go flags unchanged). v1.5.x answers
+# VK closing anonymous call joins (02.12.2026): account / VK-Teams guest
+# credential paths live in the Go CLIENT, the ./server argv stays the same.
 rm -f "${DEST}/qwdtt-linux-${ARCH}"
 if ! have "qwdtt-linux-${ARCH}"; then
     git init -q /tmp/qwdtt
     git -C /tmp/qwdtt remote add origin https://github.com/SpaceNeuroX/proxy-turn-vk-android.git
-    git -C /tmp/qwdtt fetch -q --depth 1 origin 7345d56543fc6c071f799b40f8819c4d61dbc789
+    git -C /tmp/qwdtt fetch -q --depth 1 origin 81179e5476d5a761872479383e82a7404f64beb0
     git -C /tmp/qwdtt checkout -q FETCH_HEAD
     git -C /tmp/qwdtt apply "${ROOT}/third_party/patches/qwdtt-subnet.patch"
     (
@@ -268,11 +274,12 @@ if ! have "trusttunnel-client-linux-${ARCH}"; then
     rm -rf /tmp/ttclient "/tmp/${ttc_tgz}"
 fi
 
-# wgobfs — Phobos fork of ClusterM wg-obfuscator (GPL-3.0, C). PIN 22aedefd
-# (reactive bump policy). Local packing uses the host cc (or WGOBFS_CC); the
-# release workflow cross-builds the musl static via zig — see release.yml.
+# wgobfs — Phobos fork of ClusterM wg-obfuscator (GPL-3.0, C). PIN 82607524
+# (release 1.5.0; reactive bump policy). Local packing uses the host cc (or
+# WGOBFS_CC); the release workflow cross-builds the musl static via zig —
+# see release.yml.
 if ! have "wgobfs-linux-${ARCH}"; then
-    WGOBFS_PIN=22aedefda053062dc58c036072d2da6e216d5a34
+    WGOBFS_PIN=826075248530ba9ec056d3772e7b78cceb428fb0
     git init -q /tmp/phobos
     git -C /tmp/phobos remote add origin https://github.com/Ground-Zerro/Phobos.git
     git -C /tmp/phobos fetch -q --depth 1 origin "${WGOBFS_PIN}"
@@ -312,16 +319,15 @@ fi
 
 # Caddy L4 SNI mux — merged build: l4 routing + forwardproxy (naive/cover
 # sites live inside the gateway Caddyfile) + caddylucx l4chan bridge.
-# PIN: caddy v2.11.7 (caddy-l4 4ad6aec1 requires it; #476). l4 post-v0.1.2
+# PIN: caddy v2.11.9 (IdleTimeoutsFromContext is in the tag, so forwardproxy
+# naive2 e747854e builds against it) + caddy-l4 v0.1.3 (tagged; l4 post-v0.1.2
 # fixes: UDP session goroutine leak on shutdown, hijacked-conn prefetch pool,
-# proxy_protocol policy pass-through, half_close_timeout, TLS handshake_timeout.
-# forwardproxy stays on c096d6a0 (v2.11.7-naive): e747854e needs the caddy-main
-# symbol caddyhttp.IdleTimeoutsFromContext, absent from the v2.11.7 tag.
+# proxy_protocol policy pass-through, half_close_timeout, TLS handshake_timeout).
 if ! have "caddy-layer4-linux-${ARCH}"; then
     go install github.com/caddyserver/xcaddy/cmd/xcaddy@v0.4.7
-    CGO_ENABLED=0 GOOS=linux GOARCH="${ARCH}" "$(go env GOPATH)/bin/xcaddy" build v2.11.7 \
-        --with github.com/mholt/caddy-l4@4ad6aec1ccc6711df47ca444d9b5364b79ea3170 \
-        --with github.com/caddyserver/forwardproxy=github.com/klzgrad/forwardproxy@c096d6a00cb28e019cc1995b04bdc6a9311d8024 \
+    CGO_ENABLED=0 GOOS=linux GOARCH="${ARCH}" "$(go env GOPATH)/bin/xcaddy" build v2.11.9 \
+        --with github.com/mholt/caddy-l4@v0.1.3 \
+        --with github.com/caddyserver/forwardproxy=github.com/klzgrad/forwardproxy@e747854e78743dba85c039b38ed185fb11d93667 \
         --with "github.com/lucx-ui/caddylucx=${ROOT}/caddylucx" \
         --output "${DEST}/caddy-layer4-linux-${ARCH}"
     chmod +x "${DEST}/caddy-layer4-linux-${ARCH}"

@@ -247,8 +247,10 @@ jobs:
           }
 
       # LUCX-HOOK: wgobfs — Phobos fork of ClusterM wg-obfuscator (GPL-3.0, C).
-      # PIN 22aedefd (reactive bump policy, lucx.309): the fork adds mode=socks5,
-      # MEDIA/TLS masking and socks5-users on top of upstream STUN/AUTO/NONE.
+      # PIN 82607524 (release 1.5.0; reactive bump policy, lucx.309): the fork
+      # adds mode=socks5, MEDIA/TLS masking and socks5-users on top of upstream
+      # STUN/AUTO/NONE. obfuscation.h is unchanged since 22aedefd, so the
+      # avx512 sed below still applies.
       # zig (already set up for CSQTT) cross-compiles the musl static build.
       - name: Build wgobfs (Phobos fork)
         run: |
@@ -259,7 +261,7 @@ jobs:
             arm64) ZT=aarch64-linux-musl ;;
             *) echo "no wgobfs for $P" >&2; exit 1 ;;
           esac
-          WGOBFS_PIN=22aedefda053062dc58c036072d2da6e216d5a34
+          WGOBFS_PIN=826075248530ba9ec056d3772e7b78cceb428fb0
           rm -rf /tmp/phobos && git init -q /tmp/phobos
           git -C /tmp/phobos remote add origin https://github.com/Ground-Zerro/Phobos.git
           git -C /tmp/phobos fetch -q --depth 1 origin "$WGOBFS_PIN"

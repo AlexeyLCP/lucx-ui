@@ -1,5 +1,54 @@
 # LucX-UI — Прогресс
 
+## lucx.404 — upstream bump: Phobos 1.5.0, olcRTC 0.17.0, qWDTT 1.5.1, AIVPN 1.3.3, OpenFlux 0.17.1, telemt 3.5.17, mtproto.zig 1.15.7, caddy 2.11.9 / l4 0.1.3 / naive2
+
+All sidecar pins moved to the latest stable upstream releases (operator
+request, 12.12.2026).
+
+- **wgobfs / Phobos** `22aedefd` → **1.5.0** (`82607524`): panel-side fixes in
+  the fork (socks5 credentials always required, spawn recovery, WARP rollback);
+  the C core INI contract (`mode/target/key/masking/media-*`/`max-dummy`/
+  `idle-timeout`) is unchanged, new keys (`obfuscate-bytes`, `in-timeout`,
+  `threads`) are additive with defaults — `wgo.go` renderers need no edits.
+  `obfuscation.h` unchanged, the zig `avx512f,evex512` sed stays valid.
+  Pins updated in both `bin/pack-sidecars.sh` and `.github/workflows/release.yml`.
+- **olcRTC** `42dd44d2` (v0.15.1) → **v0.17.0** (`00189eff`): adds DION + ktalk
+  providers and jitsi relay/keepalive fixes; OLC2 wire, srv YAML schema and the
+  `olcrtc://` grammar unchanged — the panel's RenderYAML/ClientURI need no
+  edits. CI smoke still asserts the six panel providers are accepted.
+- **qWDTT** `7345d565` (v1.4.5) → **v1.5.1** (`81179e54`): upstream answers VK
+  closing anonymous call joins (02.12.2026) — the account/VK-Teams credential
+  paths live in the Go client; `./server` argv (`server/main.go`) is unchanged,
+  and `qwdtt-subnet.patch` applies clean to the new tree (test-applied).
+- **AIVPN** v1.3.1 → **v1.3.3**: per upstream notes the 1.3.x wire format,
+  connection keys and server configuration are unchanged (1.3.3 is desktop
+  clients + web panel); asset names identical.
+- **OpenFlux** `4f9c786c` (v0.13.0) → **v0.17.1** (`f492a1a3`): the `.conf`
+  contract (Role/Mode/Codec/EncryptionKeyFile/CookieStore/URL + `[Transport]`
+  Type/Priority/URL/Dial/Listen) and the `openflux://v1` envelope are
+  unchanged; v0.14–v0.17 are transport-speed / direct-first-carrier work.
+  Stored `.conf` values stay valid; `Bonding =` now logs "no longer supported".
+- **telemt** `61afd6c7` (3.5.15) → **3.5.17** (`66708d28`): strict config keys
+  are opt-in (`general.config_strict`), so the rendered TOML keeps loading.
+- **mtproto.zig** v1.15.4 → **v1.15.7** (still Zig 0.16.0 build).
+- **Caddy trio** — caddy `v2.11.7` → **v2.11.9**, caddy-l4 `4ad6aec1` →
+  **v0.1.3** (tagged), forwardproxy `c096d6a0` (v2.11.7-naive) → **naive2**
+  (`e747854e`) in BOTH xcaddy paths (arm64 caddy-naive + caddy-layer4):
+  v2.11.9 finally carries `caddyhttp.IdleTimeoutsFromContext`, so the naive2
+  source builds against the tag and every arch now runs the same source as the
+  amd64 prebuilt tarball. `caddylucx/go.mod` follows (build + vet green).
+
+Vendored amd64 cores that ship in the tarball were rebuilt from the new pins
+(`third_party/sidecars/linux-amd64/*.gz`): **olcrtc**, **qwdtt** (+subnet
+patch), and **mieru**/**mieru-client** — the mieru gz were still on v3.39.0
+while the script already pinned v3.40.0, the exact stale-vendored trap of
+issue #183. AIVPN masks stay vendored from v1.2.0 (the 1.3.x releases ship no
+`masks.tar.gz`; arch-independent JSONs unchanged).
+
+**lucxVersion:** lucx.404
+
+---
+
 ## lucx.403 — scanguard: Collect returns a stable order (CI flake)
 
 `Collect` ranged over the blocked-prefix map, so the returned v4/v6 slices
