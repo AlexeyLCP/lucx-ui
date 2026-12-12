@@ -334,7 +334,11 @@ jobs:
           P="${{ matrix.platform }}"
           BIN="x-ui/bin/olcrtc-linux-${P}"
           test -x "$BIN"
-          for provider in jitsi telemost wbstream salutejazz vkcalls mtslink; do
+          for provider in jitsi telemost wbstream salutejazz vkcalls mtslink dion ktalk; do
+            transport=vp8channel
+            if [ "$provider" = salutejazz ] || [ "$provider" = ktalk ]; then
+              transport=datachannel
+            fi
             cat > /tmp/olcrtc-smoke.yaml <<EOF
           mode: srv
           auth:
@@ -344,7 +348,7 @@ jobs:
           crypto:
             key: 0000000000000000000000000000000000000000000000000000000000000000
           net:
-            transport: vp8channel
+            transport: ${transport}
           vp8:
             fps: 30
             batch_size: 16
