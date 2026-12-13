@@ -1,5 +1,34 @@
 # LucX-UI — Прогресс
 
+## lucx.405 — PR merge wave: olcRTC DION/ktalk UI + dependency refresh
+
+Ten PRs merged to main; the dev channel carries them all.
+
+- **#275 (Aitamij)** — olcRTC gains **dion** and **ktalk** in the panel: the
+  Zod schemas, the inbound form and the Tunnels card expose them; the Go
+  transport/provider matrix (`olcrtcTransportOK`, `CoerceOlcrtcTransport`,
+  `Validate`) accepts dion (vp8channel only) and ktalk (datachannel only);
+  tests extended; the CI provider smoke adds both (ktalk/salutejazz pinned to
+  datachannel); `qwdtt-subnet.patch` re-anchored against the v1.5.1 tree
+  (hunk offsets only — the 10.68.66.1/16 substance is unchanged).
+- **Dependencies** (dependabot): x/crypto v0.61.0 (#279), klauspost/compress
+  v1.20.2 in caddylucx (#274), fasthttp v1.82.0 (#283), modelcontextprotocol
+  go-sdk v1.9.1 (#284), antd v6.7.3 (#282), react-router v8.5.4 (#286),
+  @noble/ciphers v2.5.0 (#288), react-query-devtools v5.108.7 (#285).
+- **Closed by dependabot as obsolete**: x/sys (#280), x/text (#281) — the
+  versions already arrived transitively with #279.
+- **Deferred**: storybook 11 (#287) — the major bump breaks the frontend
+  build; needs the upstream migration guide. Dev-only, never ships.
+
+Known CI flake surfaced by the wave: `TestKillStrayTunnelProcesses*` times
+out at 30 s under runner load and failed go-test on three unrelated npm PRs
+(#285/#286 and one rerun) — every rerun passed. Backlog: widen the deadline
+or retry once in the test.
+
+**lucxVersion:** lucx.405
+
+---
+
 ## lucx.404 — upstream bump: Phobos 1.5.0, olcRTC 0.17.0, qWDTT 1.5.1, AIVPN 1.3.3, OpenFlux 0.17.1, telemt 3.5.17, mtproto.zig 1.15.7, caddy 2.11.9 / l4 0.1.3 / naive2
 
 All sidecar pins moved to the latest stable upstream releases (operator
