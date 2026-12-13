@@ -8,7 +8,7 @@ import { z } from 'zod';
 
 export const OlcrtcInboundSettingsSchema = z.object({
   provider: z
-    .enum(['jitsi', 'telemost', 'wbstream', 'salutejazz', 'vkcalls', 'mtslink'])
+    .enum(['jitsi', 'telemost', 'wbstream', 'salutejazz', 'vkcalls', 'mtslink', 'dion', 'ktalk'])
     .default('jitsi'),
   roomId: z.string().default(''),
   cryptoKey: z.string().default(''),

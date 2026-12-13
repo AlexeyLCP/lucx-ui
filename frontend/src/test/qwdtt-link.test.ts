@@ -104,6 +104,45 @@ describe('genOlcrtcLink', () => {
     );
   });
 
+  it('builds olcrtc:// for dion and ktalk', () => {
+    const key = 'a'.repeat(64);
+    const dion = {
+      protocol: 'olcrtc',
+      port: 0,
+      listen: '',
+      settings: {
+        provider: 'dion',
+        roomId: 'https://dion.vc/event/abc-def-ghi',
+        cryptoKey: key,
+        transport: 'vp8channel',
+        vp8Fps: 60,
+        vp8Batch: 64,
+      },
+      streamSettings: {},
+      sniffing: {},
+    } as unknown as Inbound;
+    expect(genOlcrtcLink({ inbound: dion })).toBe(
+      `olcrtc://dion?vp8channel<vp8-fps=60&vp8-batch=64>@https://dion.vc/event/abc-def-ghi#${key}`,
+    );
+
+    const ktalk = {
+      protocol: 'olcrtc',
+      port: 0,
+      listen: '',
+      settings: {
+        provider: 'ktalk',
+        roomId: 'https://acme.ktalk.ru/room',
+        cryptoKey: key,
+        transport: 'datachannel',
+      },
+      streamSettings: {},
+      sniffing: {},
+    } as unknown as Inbound;
+    expect(genOlcrtcLink({ inbound: ktalk })).toBe(
+      `olcrtc://ktalk?datachannel@https://acme.ktalk.ru/room#${key}`,
+    );
+  });
+
   it('builds seichannel and videochannel payloads', () => {
     const key = 'a'.repeat(64);
     const base = {

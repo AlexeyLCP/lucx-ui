@@ -63,7 +63,7 @@ export const OlcrtcConfigSchema = z.object({
   remark: z.string().default(''),
   enabled: z.boolean().default(false),
   provider: z
-    .enum(['jitsi', 'telemost', 'wbstream', 'salutejazz', 'vkcalls', 'mtslink'])
+    .enum(['jitsi', 'telemost', 'wbstream', 'salutejazz', 'vkcalls', 'mtslink', 'dion', 'ktalk'])
     .default('jitsi'),
   roomId: z.string().default(''),
   cryptoKey: z.string().default(''),

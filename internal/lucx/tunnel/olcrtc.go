@@ -25,7 +25,7 @@ type OlcrtcConfig struct {
 	Remark  string `json:"remark"`
 	Enabled bool   `json:"enabled"`
 
-	// Provider is the meet auth backend: jitsi | telemost | wbstream | vkcalls | mtslink.
+	// Provider is the meet auth backend: jitsi | telemost | wbstream | salutejazz | vkcalls | mtslink | dion | ktalk.
 	Provider string `json:"provider"`
 	// RoomID is the full room URL (jitsi) or room identifier (telemost/wb).
 	RoomID string `json:"roomId"`
@@ -139,10 +139,13 @@ func (c OlcrtcConfig) Merge() OlcrtcConfig {
 func olcrtcTransportOK(provider, transport string) bool {
 	switch transport {
 	case "datachannel":
-		// salutejazz carries data on the room's data channels only — its
-		// compatibility matrix refuses the three video transports.
-		return provider == "jitsi" || provider == "salutejazz"
-	case "vp8channel", "videochannel":
+		// salutejazz and ktalk carry data on the room's data channels only —
+		// their compatibility matrix refuses the three video transports.
+		return provider == "jitsi" || provider == "salutejazz" || provider == "ktalk"
+	case "vp8channel":
+		// dion carries only the vp8channel transport.
+		return provider == "jitsi" || provider == "telemost" || provider == "wbstream" || provider == "vkcalls" || provider == "mtslink" || provider == "dion"
+	case "videochannel":
 		return provider == "jitsi" || provider == "telemost" || provider == "wbstream" || provider == "vkcalls" || provider == "mtslink"
 	case "seichannel":
 		return provider == "jitsi" || provider == "wbstream"
@@ -153,6 +156,10 @@ func olcrtcTransportOK(provider, transport string) bool {
 
 func CoerceOlcrtcTransport(c OlcrtcConfig) OlcrtcConfig {
 	if olcrtcTransportOK(c.Provider, c.Transport) {
+		return c
+	}
+	if c.Provider == "salutejazz" || c.Provider == "ktalk" {
+		c.Transport = "datachannel"
 		return c
 	}
 	c.Transport = "vp8channel"
@@ -166,9 +173,9 @@ func (c OlcrtcConfig) Validate() error {
 		return errors.New("olcrtc: room id is required")
 	}
 	switch c.Provider {
-	case "jitsi", "telemost", "wbstream", "salutejazz", "vkcalls", "mtslink":
+	case "jitsi", "telemost", "wbstream", "salutejazz", "vkcalls", "mtslink", "dion", "ktalk":
 	default:
-		return errors.New("olcrtc: provider must be jitsi | telemost | wbstream | salutejazz | vkcalls | mtslink")
+		return errors.New("olcrtc: provider must be jitsi | telemost | wbstream | salutejazz | vkcalls | mtslink | dion | ktalk")
 	}
 	switch c.Transport {
 	case "datachannel", "vp8channel", "seichannel", "videochannel":

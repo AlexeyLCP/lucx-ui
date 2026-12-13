@@ -1,5 +1,5 @@
 diff --git a/server/core.go b/server/core.go
-index b745846..baa2a00 100644
+index 5e8e8ef..8e31368 100644
 --- a/server/core.go
 +++ b/server/core.go
 @@ -2,7 +2,7 @@ package main
@@ -12,10 +12,10 @@ index b745846..baa2a00 100644
  	defaultInternalWGPort = 56001
  	wgMTU                 = 1280
 diff --git a/server/database_bot.go b/server/database_bot.go
-index c565267..8919f46 100644
+index f8a4d03..cee958d 100644
 --- a/server/database_bot.go
 +++ b/server/database_bot.go
-@@ -583,6 +583,7 @@ func initDB(dir, mainPass, adminID, botToken string) {
+@@ -458,6 +458,7 @@ func initDB(dir, mainPass, adminID, botToken string) {
  	if db.Devices == nil {
  		db.Devices = make(map[string]*ClientDevice)
  	}
@@ -23,7 +23,7 @@ index c565267..8919f46 100644
  	db.MainPassword = mainPass
  	db.AdminID = adminID
  	db.BotToken = botToken
-@@ -644,6 +645,14 @@ func isPasswordExpired(entry *PasswordEntry) bool {
+@@ -519,6 +520,14 @@ func isPasswordExpired(entry *PasswordEntry) bool {
  	return time.Now().Unix() > entry.ExpiresAt
  }
  
@@ -38,7 +38,7 @@ index c565267..8919f46 100644
  func getNextIP() string {
  	used := make(map[string]bool)
  	for _, dev := range db.Devices {
-@@ -651,8 +660,8 @@ func getNextIP() string {
+@@ -526,8 +535,8 @@ func getNextIP() string {
  	}
  	for b3 := 0; b3 <= 255; b3++ {
  		for b4 := 1; b4 <= 254; b4++ {
