@@ -9,9 +9,11 @@
 package tunnel
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -140,16 +142,38 @@ func startNamedHelper(t *testing.T, name string) *exec.Cmd {
 // waitForProcExe blocks until /proc/<pid>/exe reports name, so the sweep is
 // never run against a process the kernel has not finished exec'ing. A loaded
 // runner can take a while to resolve the link, hence the generous deadline.
+// A pid that died or went zombie before the name showed up fails the test
+// immediately — that is an exec failure (noexec tmp, OOM), not latency, and
+// waiting the full deadline only hides it.
 func waitForProcExe(t *testing.T, pid int, name string) {
 	t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
+	deadline := time.Now().Add(90 * time.Second)
 	for time.Now().Before(deadline) {
 		if procExeBase(pid) == name {
 			return
 		}
+		if isZombieOrGone(pid) {
+			t.Fatalf("helper pid %d exited before /proc/%d/exe reported %q — exec failed (noexec tmp dir, OOM)?", pid, pid, name)
+		}
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("/proc/%d/exe never reported %q", pid, name)
+}
+
+// isZombieOrGone reports whether the pid no longer runs: the process is
+// gone, or it is a zombie (exited, not yet reaped by the test cleanup).
+func isZombieOrGone(pid int) bool {
+	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		return true // /proc entry is gone: the process is dead
+	}
+	s := string(data)
+	// comm may contain spaces and parens; the state letter follows " ) ".
+	i := strings.LastIndexByte(s, ')')
+	if i < 0 || i+2 >= len(s) {
+		return false
+	}
+	return s[i+2:i+3] == "Z"
 }
 
 // processAlive reports whether pid still exists, using the null signal.

@@ -1,5 +1,25 @@
 # LucX-UI — Прогресс
 
+## lucx.411 — test(tunnel): KillStray helpers fail fast on a dead pid (CI flake)
+
+`waitForProcExe` burned its whole 30 s deadline polling `/proc/<pid>/exe`
+even when the helper had already died — under a starved runner (the merge
+wave ran three Release workflows in parallel) the exec of the copied sleep
+binary lagged or failed outright, and `TestKillStrayTunnelProcesses*`
+failed three times on unrelated PRs (#285/#286 reruns).
+
+- The poll now fails immediately when the pid is gone or a zombie
+  (`/proc/<pid>/stat` state field — the child is unreaped until cleanup),
+  with a message naming the likely cause (noexec tmp dir, OOM).
+- Deadline 30 s → 90 s for genuinely slow exec on loaded runners.
+
+Linux-only test file (//go:build linux): verified by `GOOS=linux go vet`
+and gofumpt; runtime check happens on CI.
+
+**lucxVersion:** lucx.411
+
+---
+
 ## lucx.410 — chore(deps): frontend lockfile minimatch 11.0.9 → 11.0.13 (Dependabot alert #35, low)
 
 Transitive bump (glob@14 via storybook tooling, @swagger-api/apidom-reference
