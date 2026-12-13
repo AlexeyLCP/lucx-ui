@@ -1,5 +1,36 @@
 # LucX-UI — Прогресс
 
+## lucx.406 — fix(scanguard): whitelist holes carved out of blocked prefixes (#271)
+
+`Collect` dropped a blocked prefix only when a whitelist entry was broader
+than or equal to it (`coveredBy`). A narrower whitelist prefix strictly
+inside a blocked one was silently ignored — the whole block stayed in the
+DROP set and clients in the whitelisted subrange lost connectivity (issue
+#271, code-level audit by XaksFlaX).
+
+- `subtractPrefix`: carves whitelisted holes out of a blocked prefix and
+  returns the remaining coverage as maximal merged pieces (/16 − /24 →
+  8 prefixes, not 255 /24s). Descends only into children containing a hole,
+  so the cost is hits × depth, not the address space.
+- `subtractBudget` (512): a split that would exceed the cap keeps the whole
+  blocked prefix (the pre-406 behavior) — fragmented holes (hundreds of
+  scattered /32s) must not explode into an ipset split storm. Fail-safe by
+  design: one broad drop beats thousands of fragments.
+- `coveredBy` keeps its fast path (broader/equal ⇒ drop whole block); the
+  old "partial overlaps are kept" comment now points at subtractPrefix —
+  CIDR pairs are either disjoint or nested, there is no third case.
+- Both firewall backends consume `Collect` output, so ipset and nft paths
+  get the carved lists with no changes of their own.
+- Tests (`whitelist_overlap_test.go`): the #271 repro (/16 − /24 → 8 exact
+  pieces + per-/24 coverage check), an exact /30 walk, IPv6 (/126 − /128),
+  disjoint whitelist untouched, /8 − /24 = 16 pieces, and the budget case
+  (256 scattered /32 holes in a /16 → whole block kept). Full scanguard +
+  awg + tunnel suites green; gofumpt clean.
+
+**lucxVersion:** lucx.406
+
+---
+
 ## lucx.405 — PR merge wave: olcRTC DION/ktalk UI + dependency refresh
 
 Ten PRs merged to main; the dev channel carries them all.

@@ -259,10 +259,18 @@ func Collect(cfg Config) (v4, v6 []netip.Prefix, skipped int, err error) {
 			skipped++
 			continue
 		}
-		if p.Addr().Is4() {
-			v4 = append(v4, p)
-		} else {
-			v6 = append(v6, p)
+		// A whitelisted prefix strictly inside p carves a hole: the piece
+		// list is the remaining coverage around it. nil keeps the whole p.
+		pieces := subtractPrefix(p, whitelist)
+		if len(pieces) == 0 {
+			pieces = append(pieces, p)
+		}
+		for _, piece := range pieces {
+			if piece.Addr().Is4() {
+				v4 = append(v4, piece)
+			} else {
+				v6 = append(v6, piece)
+			}
 		}
 	}
 	// The map range above is unordered; sort so callers and tests see one
@@ -385,7 +393,9 @@ func unsafePrefix(p netip.Prefix) bool {
 }
 
 // coveredBy reports whether p equals or sits fully inside any prefix of the
-// set. Partial overlaps are kept — CIDR subtraction is not worth the code.
+// set. Whitelist entries strictly inside p are handled by subtractPrefix —
+// a CIDR pair is either disjoint or one contains the other, so "partial
+// overlap" means exactly that case.
 func coveredBy(p netip.Prefix, set map[netip.Prefix]struct{}) bool {
 	for wl := range set {
 		if wl.Addr().BitLen() != p.Addr().BitLen() {
@@ -396,4 +406,79 @@ func coveredBy(p netip.Prefix, set map[netip.Prefix]struct{}) bool {
 		}
 	}
 	return false
+}
+
+// subtractBudget caps how many pieces one blocked prefix may be split into
+// while carving whitelist holes. Beyond it the whole prefix stays in the
+// DROP set: a /8 with a single /32 hole would otherwise explode into 2^24
+// ipset elements. /16-class blocks minus a /24 hole (255 pieces) fit well
+// below the cap.
+const subtractBudget = 512
+
+// subtractPrefix carves whitelisted prefixes strictly inside p out of it and
+// returns the remaining coverage; nil when there is no hole, or when the
+// split would exceed subtractBudget pieces — the caller then keeps the whole
+// p (the pre-lucx.406 behavior, fail-safe rather than a split storm).
+func subtractPrefix(p netip.Prefix, whitelist map[netip.Prefix]struct{}) []netip.Prefix {
+	bits := p.Addr().BitLen()
+	hole := false
+	for w := range whitelist {
+		if w.Addr().BitLen() == bits && w.Bits() > p.Bits() && p.Contains(w.Addr()) {
+			hole = true
+			break
+		}
+	}
+	if !hole {
+		return nil
+	}
+	var out []netip.Prefix
+	// Descend only into children that contain a hole; everything else is
+	// emitted whole, so the cost is hits × depth, not the address space.
+	var walk func(cur netip.Prefix) bool
+	walk = func(cur netip.Prefix) bool {
+		if _, hit := whitelist[cur]; hit {
+			return true // the whole piece is whitelisted: emit nothing
+		}
+		hasHole := false
+		for w := range whitelist {
+			if w.Addr().BitLen() == bits && w.Bits() > cur.Bits() && cur.Contains(w.Addr()) {
+				hasHole = true
+				break
+			}
+		}
+		if !hasHole {
+			out = append(out, cur)
+			return true
+		}
+		if len(out)+2 > subtractBudget {
+			return false
+		}
+		if !walk(half(cur, false)) || !walk(half(cur, true)) {
+			return false
+		}
+		return true
+	}
+	if !walk(p) {
+		return nil
+	}
+	return out
+}
+
+// half returns the left (high=false) or right (high=true) child prefix of
+// cur at one more bit of precision. cur.Addr() is the network address, so
+// its split bit is already clear.
+func half(cur netip.Prefix, high bool) netip.Prefix {
+	bit := cur.Bits()
+	if cur.Addr().Is4() {
+		b := cur.Addr().As4()
+		if high {
+			b[bit/8] |= 1 << (7 - uint(bit)%8)
+		}
+		return netip.PrefixFrom(netip.AddrFrom4(b), bit+1)
+	}
+	b := cur.Addr().As16()
+	if high {
+		b[bit/8] |= 1 << (7 - uint(bit)%8)
+	}
+	return netip.PrefixFrom(netip.AddrFrom16(b), bit+1)
 }
