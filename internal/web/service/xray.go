@@ -2726,6 +2726,18 @@ func (s *XrayService) applyHotConfig(process *xray.Process, newCfg *xray.Config,
 		return hotClientsRemoved, nil
 	}
 
+	// LUCX-HOOK: XHTTP+REALITY handlers added through the HandlerService API
+	// come up half-initialized (TCP accepts, REALITY never answers — #241,
+	// hit at every boot when the panel hot-applies the fresh render over the
+	// core started from the persisted config). A full restart rebuilds the
+	// handler correctly, so declare the addition unsupported and let the
+	// caller fall through to one. Same lesson as the awgo outbound
+	// force-restart in awg_outbound.go.
+	if hotApplyNeedsFullRestart(diff) {
+		return hotUnsupported, nil
+	}
+	// END LUCX-HOOK
+
 	if tuicRequiresOrdinaryRemoval(oldCfg, diff.TuicRelayChanges) {
 		return hotUnsupported, nil
 	}

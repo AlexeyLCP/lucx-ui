@@ -1,5 +1,40 @@
 # LucX-UI — Прогресс
 
+## lucx.408 — fix(xray): XHTTP+REALITY inbounds are never hot-added through the core API (#241)
+
+After a host reboot the core could start from the persisted config while the
+panel hot-applied the fresh render through the HandlerService API. An
+XHTTP+REALITY inbound added that way came up half-initialized: the listener
+accepted TCP, but the REALITY state machine never answered — clients timed
+out at ~1 s with no Reality lines in the log, and a full `systemctl restart
+x-ui` fixed it (#241). The same dead handler hits any runtime change that
+re-adds such an inbound through the API.
+
+- `hotApplyNeedsFullRestart` (new LucX guard, `hot_apply_guards.go`): a hot
+  diff that ADDS an inbound with `network: xhttp` or `security: reality`
+  (raw `streamSettings` probe of every `AddedInbounds` entry) is declared
+  unsupported. The LUCX-HOOK in `applyHotConfig` returns `hotUnsupported`,
+  and the caller falls through to a full Xray restart — the same pattern as
+  the TUIC ordinary-removal guard and the awgo-outbound force-restart lesson
+  (awg_outbound.go: "hot-apply said no restart needed but it did not work").
+- User-only diffs on already-running handlers still hot-apply: the bug is
+  in building the handler through the API, not in AlterInbound on a live
+  one.
+- Tests (`hot_apply_guards_test.go`): xhttp+reality / reality-over-tcp /
+  plain-xhttp additions → restart; plain vless and user-only diffs → hot;
+  removed+re-added (an edit) → restart; malformed JSON → hot (fail-open).
+  Guard unit test green; the full service-package suite on the Windows dev
+  box flakes randomly (port races between real test cores — different
+  random set at the pre-change baseline, incl. the same tests), so CI on
+  Linux remains the gate for it.
+
+Issue #241 — fix implements the reporter's option 1 (restart on changes to
+streamSettings/reality/xhttp inbounds instead of hot-applying).
+
+**lucxVersion:** lucx.408
+
+---
+
 ## lucx.407 — fix(naive): ACME site address leads with the catch-all :443 (#276)
 
 A naive inbound with `useAcme: true` rendered the site address as the bare
