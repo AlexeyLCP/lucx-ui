@@ -299,13 +299,15 @@ func (c MieruConfig) ClientLink(host string, pair AuthPair, remark string) strin
 	if tp := c.TrafficPattern.LinkParam(); tp != "" {
 		q = append(q, "traffic-pattern="+tp)
 	}
-	// The upstream "simple" link keeps the port in the query only; parsers that
-	// read the authority port (Husi-style clients) then miss it, so the primary
-	// port rides in both places.
+	// The upstream "simple" link keeps the port in the query ONLY
+	// (enfein/mieru pkg/appctl/url.go). ZeroBlock/sing-box rejects an
+	// authority port outright — "ports must be query parameters" (#213) —
+	// while query-only worked for the official clients, Throne and Hiddify
+	// before the dual-port attempt. Husi-style readers that skip the query
+	// port dial their default port: their deviation, and only off-default
+	// ports are affected.
 	authority := strings.TrimPrefix(strings.TrimSuffix(host, "]"), "[")
-	if port := MieruPrimaryPort(c); port > 0 {
-		authority = net.JoinHostPort(authority, strconv.Itoa(port))
-	} else if ip := net.ParseIP(host); ip != nil && ip.To4() == nil {
+	if ip := net.ParseIP(host); ip != nil && ip.To4() == nil {
 		authority = "[" + host + "]"
 	}
 	u := url.URL{
