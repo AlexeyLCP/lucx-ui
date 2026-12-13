@@ -1,5 +1,17 @@
 # LucX-UI — Прогресс
 
+## lucx.410 — chore(deps): frontend lockfile minimatch 11.0.9 → 11.0.13 (Dependabot alert #35, low)
+
+Transitive bump (glob@14 via storybook tooling, @swagger-api/apidom-reference
+via swagger-ui-react) past the patched range — clears the last open
+Dependabot alert; no importers ship minimatch in the vite bundle. Lockfile
+surgery (delete the entry, npm install re-resolves in-range) since
+`npm update minimatch` does not traverse transitive deps.
+
+**lucxVersion:** lucx.410
+
+---
+
 ## lucx.409 — fix(mieru): mierus:// link back to the upstream spec — port in the query only (#213)
 
 The per-client `mierus://` link carried the primary port in the authority as
