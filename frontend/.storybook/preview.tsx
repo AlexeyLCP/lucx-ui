@@ -46,10 +46,14 @@ export const withTheme: Decorator = (Story, context) => {
 
 const preview: Preview = {
   decorators: [withTheme],
+  // Storybook 11: the seed value moved out of globalTypes.defaultValue into
+  // the top-level initialGlobals export.
+  initialGlobals: {
+    theme: 'light',
+  },
   globalTypes: {
     theme: {
       description: 'Ant Design theme',
-      defaultValue: 'light',
       toolbar: {
         title: 'Theme',
         icon: 'circlehollow',

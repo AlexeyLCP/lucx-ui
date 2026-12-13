@@ -1,5 +1,30 @@
 # LucX-UI — Прогресс
 
+## lucx.412 — feat(deps): storybook 10.6.9 → 11.0.5 (#287)
+
+Closes #287: the whole storybook family (storybook, addon-a11y, addon-docs,
+addon-vitest, react-vite) moves to ^11.0.5 in one commit — dependabot's
+single-package bump (#287) died on the storybook@11 ↔ @storybook/*@10 peer
+conflict at `npm ci` (ERESOLVE, 10 s into every build).
+
+- Two real migration changes, nothing else: `.storybook/preview.tsx` —
+  the global seed moved out of `globalTypes.theme.defaultValue` into the
+  top-level `initialGlobals` export (SB11 removed `ToolbarArgType.
+  defaultValue`); `@testing-library/{jest-dom,react,user-event}` are now
+  DECLARED devDependencies — they used to arrive transitively through
+  storybook 10's tree, and v11 stopped shipping them, which broke the test
+  imports on a fresh install (a latent package.json bug the migration
+  exposed).
+- Verified on the branch: `npm run typecheck` clean, `npm run build`
+  (panel vite) green, `npm run build-storybook` on v11 green, vitest
+  `--project=unit` 119 files / 1809 tests green.
+- Fresh package-lock (the old lock pinned the family at 10.x and npm could
+  not reconcile the peers on top of it).
+
+**lucxVersion:** lucx.412
+
+---
+
 ## lucx.411 — test(tunnel): KillStray helpers fail fast on a dead pid (CI flake)
 
 `waitForProcExe` burned its whole 30 s deadline polling `/proc/<pid>/exe`
