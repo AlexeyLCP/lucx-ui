@@ -285,14 +285,14 @@ func TestRenderCaddyfileAcme(t *testing.T) {
 	cfg.AuthPass = "p"
 
 	got := cfg.RenderCaddyfile(nil, "")
-	if !strings.Contains(got, `"n.example.org" {`) {
-		t.Errorf("ACME site address must be the domain:\n%s", got)
+	// The catch-all must come FIRST: a hostname-only address makes Caddy
+	// insert an implicit host matcher, and naive's CONNECT carries the
+	// target host — forward_proxy never runs (#276).
+	if !strings.Contains(got, `:443, "n.example.org" {`) {
+		t.Errorf("ACME site must lead with the catch-all :443:\n%s", got)
 	}
 	if !strings.Contains(got, `tls "admin@example.org"`) {
 		t.Errorf("ACME email missing:\n%s", got)
-	}
-	if strings.Contains(got, ":443,") {
-		t.Errorf("ACME mode must not add a bare :443 address:\n%s", got)
 	}
 	if strings.Contains(got, "auto_https off") {
 		t.Errorf("ACME mode must keep automatic HTTPS for HTTP-01:\n%s", got)

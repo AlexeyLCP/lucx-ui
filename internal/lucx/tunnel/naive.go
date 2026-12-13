@@ -318,6 +318,16 @@ func (c NaiveConfig) writeSite(b *strings.Builder, bind string, extraAuth []Auth
 
 	var addrs []string
 	if c.UseAcme {
+		// The catch-all :port must come FIRST: Caddy turns a hostname-only
+		// site address into an implicit host matcher, and a naive CONNECT
+		// carries the target host (api.example.org:443) — the matcher
+		// rejects it before forward_proxy runs and the tunnel dies with
+		// "padding type: None" (klzgrad/naiveproxy#639, #276). The domain
+		// second still drives automatic certificate management. Validation
+		// pins UseAcme to port 443; the gateway resolves ACME to cert files
+		// before RenderSite (gatewaySiteBlock), so this branch is only for
+		// the standalone site.
+		addrs = append(addrs, ":"+strconv.Itoa(c.Port))
 		addrs = append(addrs, caddyToken(domain))
 	} else {
 		addrs = append(addrs, ":"+strconv.Itoa(c.Port))

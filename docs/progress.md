@@ -1,5 +1,37 @@
 # LucX-UI — Прогресс
 
+## lucx.407 — fix(naive): ACME site address leads with the catch-all :443 (#276)
+
+A naive inbound with `useAcme: true` rendered the site address as the bare
+hostname, so Caddy inserted an implicit host matcher. The naive client's
+CONNECT carries the **target** host (`api.ipify.org:443`), not the proxy
+host — the matcher rejected it before `forward_proxy` ran: Caddy logged the
+CONNECT as `msg:"NOP"`, `user_id:""`, never dialed the target, and the
+client saw `padding type: None` / "Connection immediately closed"
+(klzgrad/naiveproxy#639). The manual-TLS branch already rendered
+`:443, "domain"` and worked — only the ACME branch was broken.
+
+- `writeSite` ACME branch now prepends `":443"` before the domain token;
+  the domain second still drives automatic certificate management (Caddy
+  learns it from the site address). Upstream/ArchWiki pattern
+  (`:443, my.domain:443`), verified live on an affected ACME host by the
+  reporter: `padding type: Variant1`, tunnel IP = server IP, and ACME
+  issuance keeps working.
+- Validation already pins UseAcme to port 443, and the gateway resolves
+  ACME to the panel cert files before `RenderSite` (gatewaySiteBlock), so
+  the new catch-all only ever lands in the standalone Caddyfile — the
+  gateway's l4chan SNI-mux site is untouched.
+- `TestRenderCaddyfileAcme` inverted: it asserted the broken
+  hostname-only address ("must not add a bare :443") and now requires
+  `:443, "domain" {`. Full tunnel suite green, build + vet clean.
+
+Issue #276 — audit, root cause, repro and live verification by the
+reporter; the fix itself is three lines.
+
+**lucxVersion:** lucx.407
+
+---
+
 ## lucx.406 — fix(scanguard): whitelist holes carved out of blocked prefixes (#271)
 
 `Collect` dropped a blocked prefix only when a whitelist entry was broader
