@@ -279,6 +279,31 @@ function applyExternalProxyTLSObj(
     obj.cs = externalProxy.cipherSuites;
 }
 
+// Host header / path overrides from a Host-backed externalProxy entry, mirroring
+// the backend's applyEndpointHostPath: only rewrites the fields the transport
+// already emits, never adds spurious ones.
+function applyExternalProxyHostPathObj(
+  externalProxy: ExternalProxyEntry | null | undefined,
+  obj: Record<string, unknown>,
+): void {
+  if (!externalProxy) return;
+  const hostHeader = externalProxy.hostHeader ?? '';
+  if (hostHeader.length > 0 && 'host' in obj) obj.host = hostHeader;
+  const path = externalProxy.path ?? '';
+  if (path.length > 0 && 'path' in obj) obj.path = path;
+}
+
+function applyExternalProxyHostPath(
+  externalProxy: ExternalProxyEntry | null | undefined,
+  params: URLSearchParams,
+): void {
+  if (!externalProxy) return;
+  const hostHeader = externalProxy.hostHeader ?? '';
+  if (hostHeader.length > 0 && params.has('host')) params.set('host', hostHeader);
+  const path = externalProxy.path ?? '';
+  if (path.length > 0 && params.has('path')) params.set('path', path);
+}
+
 export interface GenVmessLinkInput {
   inbound: Inbound;
   address: string;
@@ -385,6 +410,7 @@ export function genVmessLink(input: GenVmessLinkInput): string {
   }
 
   applyExternalProxyTLSObj(externalProxy, obj, tls);
+  applyExternalProxyHostPathObj(externalProxy, obj);
   pinUnsafeFingerprintForCipherSuites(obj);
 
   return 'vmess://' + Base64.encode(JSON.stringify(obj, null, 2));
@@ -530,6 +556,7 @@ export function genVlessLink(input: GenVlessLinkInput): string {
   }
 
   applyFinalMaskToParams(stream.finalmask, params);
+  applyExternalProxyHostPath(externalProxy, params);
 
   if (security === 'tls') {
     params.set('security', 'tls');
@@ -718,6 +745,7 @@ export function genTrojanLink(input: GenTrojanLinkInput): string {
 
   writeNetworkParams(stream, params);
   applyFinalMaskToParams(stream.finalmask, params);
+  applyExternalProxyHostPath(externalProxy, params);
 
   if (security === 'tls') {
     params.set('security', 'tls');
@@ -773,6 +801,7 @@ export function genShadowsocksLink(input: GenShadowsocksLinkInput): string {
 
   writeNetworkParams(stream, params);
   applyFinalMaskToParams(stream.finalmask, params);
+  applyExternalProxyHostPath(externalProxy, params);
 
   if (security === 'tls') {
     params.set('security', 'tls');

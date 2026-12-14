@@ -166,7 +166,7 @@ export default function InboundInfoModal({
       nodeAddress,
       fallbackHostname,
     );
-    if (hostLinksClosed(baseInbound, dbInbound.id, hosts)) {
+    if (hostLinksClosed(dbInbound.id, hosts)) {
       setWireguardConfigs([]);
       setWireguardLinks([]);
       setAmneziawgConfigs([]);

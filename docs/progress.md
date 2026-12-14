@@ -1,5 +1,36 @@
 # LucX-UI — Прогресс
 
+## lucx.413 — fix(frontend): inbound link previews now apply Hosts like the backend
+
+The inbounds page (QR modal, info modal, export links) projected Host records
+onto externalProxy entries only for mtproto/wireguard/amneziawg/awg, and the
+projection carried just dest+port+remark with forceTls "same". The backend
+subscription applies Hosts to every protocol with the full field set, so a
+vless inbound behind a TLS-terminating reverse proxy showed a broken preview
+(inbound port, security=none, no sni/fp/alpn) while the subscription already
+served the correct link.
+
+- `lib/hosts/host-link.ts`: drop the protocol filter (hostLinksClosed now
+  takes just inboundId+records); hostEndpointsFor carries the full projection
+  (forceTls from host security, fingerprint, cipherSuites, pins, vcn, ech,
+  vlessRoute, hostHeader, path) and honors the host record's port when the
+  address carries no suffix (backend precedence: address suffix, host port,
+  inbound port); withHostEndpoints builds entries without undefined fields.
+- `schemas/protocols/stream/external-proxy.ts`: optional hostHeader and path
+  on ExternalProxyEntry, mirroring the backend's applyEndpointHostPath.
+- `lib/xray/inbound-link.ts`: applyExternalProxyHostPath(Obj) rewrites the
+  host/path params an existing transport already emits (vless/vmess params and
+  obj writers, trojan, shadowsocks — before the SS SIP002 plugin rebuild).
+- Tests: host-link and host-all-excluded re-anchored to the shared behavior
+  (vless now reads Hosts and closes on all-excluded), new golden cases for a
+  tls host on a vless xhttp inbound (link = site front :443, security=tls,
+  sni/fp/alpn, host/path rewritten) and for the hostHeader/path override.
+  Full unit suite green (1813), typecheck + lint clean, vite build green.
+
+**lucxVersion:** lucx.413
+
+---
+
 ## lucx.412 — feat(deps): storybook 10.6.9 → 11.0.5 (#287)
 
 Closes #287: the whole storybook family (storybook, addon-a11y, addon-docs,
