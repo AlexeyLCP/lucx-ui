@@ -6,7 +6,10 @@ import {
   hostToExternalProxyEntry,
   withHostEndpoints,
 } from '@/lib/hosts/host-link';
+import { genAllLinks } from '@/lib/xray/inbound-link';
 import { inboundFromDb } from '@/lib/xray/inbound-from-db';
+import type { HostRecord } from '@/schemas/api/host';
+import { InboundSchema } from '@/schemas/api/inbound';
 
 describe('hostToExternalProxyEntry', () => {
   const base = {
@@ -104,7 +107,7 @@ describe('withHostEndpoints', () => {
     );
     expect(got.streamSettings?.externalProxy).toEqual([
       { forceTls: 'same', dest: 'proxy.example.com', port: 443, remark: 'public' },
-      { forceTls: 'same', dest: '2001:db8::1', port: 4060, remark: 'public' },
+      { forceTls: 'same', dest: '2001:db8::1', port: 443, remark: 'public' },
     ]);
   });
 
@@ -156,6 +159,71 @@ describe('withHostEndpoints', () => {
       'panel.example.com',
     );
     expect(got).toBe(inbound);
+  });
+});
+
+describe('withHostEndpoints - tls host on a vless inbound', () => {
+  const makeVless = () =>
+    inboundFromDb({
+      protocol: 'vless',
+      port: 8080,
+      listen: '127.0.0.1',
+      settings: { clients: [] },
+      streamSettings: {
+        security: 'none',
+        network: 'xhttp',
+        xhttpSettings: { path: '/xh-test1', mode: 'packet-up' },
+      },
+      sniffing: {},
+    });
+
+  const tlsHost: HostRecord = {
+    groupId: 'site',
+    inboundIds: [7],
+    hosts: ['site.example.com'],
+    port: 443,
+    security: 'tls',
+    sni: 'site.example.com',
+    fingerprint: 'chrome',
+    alpn: ['h2', 'http/1.1'],
+    hostHeader: 'site.example.com',
+  };
+
+  it('carries the full tls host projection into externalProxy', () => {
+    const got = withHostEndpoints(makeVless(), 7, [tlsHost], '', 'panel.example.com');
+    expect(got.streamSettings?.externalProxy).toEqual([
+      {
+        forceTls: 'tls',
+        dest: 'site.example.com',
+        port: 443,
+        remark: '',
+        sni: 'site.example.com',
+        fingerprint: 'chrome',
+        alpn: ['h2', 'http/1.1'],
+        hostHeader: 'site.example.com',
+      },
+    ]);
+  });
+
+  it('renders the site front on the share link behind a tls-terminating proxy', () => {
+    const projected = withHostEndpoints(makeVless(), 7, [tlsHost], '', 'panel.example.com');
+    const entries = genAllLinks({
+      inbound: InboundSchema.parse(projected),
+      remark: 'inbound',
+      client: { id: '11111111-2222-3333-4444-555555555555', email: 'user@xhttp' },
+      fallbackHostname: 'panel.example.com',
+    });
+    expect(entries).toHaveLength(1);
+    const link = entries[0]!.link;
+    expect(link).toContain('vless://11111111-2222-3333-4444-555555555555@site.example.com:443?');
+    expect(link).toContain('security=tls');
+    expect(link).toContain('sni=site.example.com');
+    expect(link).toContain('fp=chrome');
+    expect(link).toContain('alpn=h2%2Chttp%2F1.1');
+    expect(link).toContain('host=site.example.com');
+    expect(link).toContain('path=%2Fxh-test1');
+    expect(link).toContain('mode=packet-up');
+    expect(link).not.toContain('security=none');
   });
 });
 

@@ -94,6 +94,7 @@ describe('buildTuicClientConfig', () => {
         dest: 'edge.example.com',
         port: 9443,
         remark: 'Edge',
+        forceTls: 'same',
         sni: 'edge.sni.example.com',
         alpn: ['h3'],
         allowInsecure: true,

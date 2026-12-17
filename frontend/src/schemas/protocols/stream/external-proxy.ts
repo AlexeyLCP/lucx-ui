@@ -28,5 +28,9 @@ export const ExternalProxyEntrySchema = z.object({
   cipherSuites: z.string().optional(),
   vlessRoute: z.string().optional(),
   allowInsecure: z.boolean().optional(),
+  // Host header and path override from a Host record, mirroring the backend's
+  // applyEndpointHostPath: only rewrites the params the transport already emits.
+  hostHeader: z.string().optional(),
+  path: z.string().optional(),
 });
 export type ExternalProxyEntry = z.infer<typeof ExternalProxyEntrySchema>;

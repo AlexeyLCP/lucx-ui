@@ -76,20 +76,49 @@ describe('hostLinksClosed', () => {
     settings: { secretKey: 'iJ2cBkrSGqRwIfYIDIxk7hr5RXfdR93MfJUL7yqkkH8=', peers: [], clients: [] },
   });
 
-  it('closes host-reading protocols whose hosts are all excluded from raw', () => {
+  it('closes any protocol whose hosts are all excluded from raw', () => {
     const hosts = [hostRecord({ excludeFromSubTypes: ['raw'] })];
-    expect(hostLinksClosed(wireguard, 7, hosts)).toBe(true);
+    expect(hostLinksClosed(7, hosts)).toBe(true);
     // the open case must keep producing the host endpoints it did before
     const open = [hostRecord({})];
-    expect(hostLinksClosed(wireguard, 7, open)).toBe(false);
+    expect(hostLinksClosed(7, open)).toBe(false);
     expect(withHostEndpoints(wireguard, 7, open, '', PANEL).streamSettings).toMatchObject({
       externalProxy: [{ dest: 'edge.example.com', port: 443 }],
     });
   });
 
-  it('leaves protocols that do not read hosts alone', () => {
-    const vless = InboundSchema.parse({ port: 443, protocol: 'vless', settings: { clients: [] } });
+  it('applies hosts to link-based protocols like vless too', () => {
+    const vless = InboundSchema.parse({
+      port: 8080,
+      protocol: 'vless',
+      settings: { clients: [] },
+      streamSettings: { security: 'none', network: 'xhttp', xhttpSettings: { path: '/p' } },
+    });
+    const hosts = [
+      hostRecord({
+        security: 'tls',
+        sni: 'sni.example.com',
+        fingerprint: 'chrome',
+        alpn: ['h2', 'http/1.1'],
+      }),
+    ];
+    expect(hostLinksClosed(7, hosts)).toBe(false);
+    expect(withHostEndpoints(vless, 7, hosts, '', PANEL).streamSettings).toMatchObject({
+      externalProxy: [
+        {
+          forceTls: 'tls',
+          dest: 'edge.example.com',
+          port: 443,
+          sni: 'sni.example.com',
+          fingerprint: 'chrome',
+          alpn: ['h2', 'http/1.1'],
+        },
+      ],
+    });
+  });
+
+  it('closes vless links when every host excludes the raw format', () => {
     const hosts = [hostRecord({ excludeFromSubTypes: ['raw'] })];
-    expect(hostLinksClosed(vless, 7, hosts)).toBe(false);
+    expect(hostLinksClosed(7, hosts)).toBe(true);
   });
 });

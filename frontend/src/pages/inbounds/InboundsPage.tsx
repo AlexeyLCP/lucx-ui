@@ -353,7 +353,7 @@ export default function InboundsPage() {
       const hostOverride = hostOverrideFor(dbInbound);
       const fallbackHostname = preferPublicHost(window.location.hostname, subSettings.publicHost);
       const baseInbound = inboundFromDb(projected);
-      if (hostLinksClosed(baseInbound, dbInbound.id, hosts)) {
+      if (hostLinksClosed(dbInbound.id, hosts)) {
         openText({
           title: t('pages.inbounds.exportLinksTitle'),
           content: '',
