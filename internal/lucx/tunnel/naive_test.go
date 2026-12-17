@@ -7,6 +7,7 @@
 package tunnel
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -516,5 +517,25 @@ func TestForceCaddySafeGlobal_StillDisarmsTheAdminEndpoint(t *testing.T) {
 		if !strings.Contains(got, "admin off") {
 			t.Errorf("forced global missing:\n%s", got)
 		}
+	}
+}
+
+func TestSocksBridgeCredsFailClosed(t *testing.T) {
+	user, pass := socksBridgeCreds(func([]byte) (int, error) { return 0, errors.New("rand unavailable") })
+	if user != "" || pass != "" {
+		t.Fatalf("rand failure must yield empty creds, got %q/%q", user, pass)
+	}
+
+	user, pass = socksBridgeCreds(func(b []byte) (int, error) {
+		for i := range b {
+			b[i] = byte(i)
+		}
+		return len(b), nil
+	})
+	if user != "lucx" {
+		t.Fatalf("user = %q, want lucx", user)
+	}
+	if len(pass) != 24 {
+		t.Fatalf("pass = %q, want 18 random bytes as raw-url base64 (24 chars)", pass)
 	}
 }

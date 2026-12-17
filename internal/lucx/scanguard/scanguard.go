@@ -144,6 +144,20 @@ func Validate(cfg Config) error {
 	return nil
 }
 
+// fetchBody reads a source body and refuses silent truncation: a cut on a
+// line boundary would install a truncated list as if it were complete, so the
+// cap is enforced by error instead (limit+1 read, audit #272).
+func fetchBody(url string, r io.Reader) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(r, fetchLimit+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > fetchLimit {
+		return nil, fmt.Errorf("source %s: list exceeds the %d MiB fetch cap", url, fetchLimit>>20)
+	}
+	return data, nil
+}
+
 // httpFetch is a var so tests can feed canned list bodies.
 var httpFetch = func(url string) ([]byte, error) {
 	client := &http.Client{Timeout: fetchTimeout, Transport: &http.Transport{DialContext: publicOnlyDialContext}}
@@ -155,7 +169,7 @@ var httpFetch = func(url string) ([]byte, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("source %s: HTTP %d", url, resp.StatusCode)
 	}
-	return io.ReadAll(io.LimitReader(resp.Body, fetchLimit))
+	return fetchBody(url, resp.Body)
 }
 
 // publicOnlyDialContext refuses to dial anything but a public routable address,

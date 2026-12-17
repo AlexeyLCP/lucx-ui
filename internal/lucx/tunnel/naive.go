@@ -20,6 +20,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/mhsanaei/3x-ui/v3/internal/logger"
 )
 
 // AuthPair is one basic_auth credential pair for the forward_proxy block.
@@ -439,19 +441,31 @@ func (c NaiveConfig) ClientURL() string {
 }
 
 var (
-	socksBridgeOnce sync.Once
-	socksBridgeUser = "lucx"
-	socksBridgePass string
+	socksBridgeOnce     sync.Once
+	socksBridgeUser     = "lucx"
+	socksBridgePass     string
+	socksBridgeRandRead = rand.Read
 )
 
+// SocksBridgeAuth derives the loopback bridge credentials shared by the Caddy
+// upstream and the hidden Xray socks inbound. A crypto/rand failure must fail
+// closed, not ship the known "lucx-bridge" password (audit #272): both sides
+// then see an empty secret, no account is registered on the inbound and every
+// routed dial is rejected instead of authenticating with a public constant.
 func SocksBridgeAuth() (user, pass string) {
 	socksBridgeOnce.Do(func() {
-		var b [18]byte
-		if _, err := rand.Read(b[:]); err != nil {
-			socksBridgePass = "lucx-bridge"
-			return
+		user, pass = socksBridgeCreds(socksBridgeRandRead)
+		if pass == "" {
+			logger.Warning("tunnel: naive socks bridge: crypto/rand failed — routed egress stays closed until the panel restarts")
 		}
-		socksBridgePass = base64.RawURLEncoding.EncodeToString(b[:])
 	})
-	return socksBridgeUser, socksBridgePass
+	return user, pass
+}
+
+func socksBridgeCreds(read func([]byte) (int, error)) (string, string) {
+	var b [18]byte
+	if _, err := read(b[:]); err != nil {
+		return "", ""
+	}
+	return socksBridgeUser, base64.RawURLEncoding.EncodeToString(b[:])
 }

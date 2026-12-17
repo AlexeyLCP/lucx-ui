@@ -87,6 +87,27 @@ func TestKillStrayTunnelProcessesMatchesAnyCore(t *testing.T) {
 	}
 }
 
+// An update that moves the bin folder leaves the old core running from the
+// previous location; the base-name match (not the full path) is what reaps it,
+// otherwise it holds the inbound port and the next start dies on the bind.
+func TestKillStrayTunnelProcessesMatchesAcrossBinFolders(t *testing.T) {
+	proc := startNamedHelper(t, "olcrtc-linux-amd64")
+	done := make(chan struct{})
+	go func() {
+		_ = proc.Wait()
+		close(done)
+	}()
+
+	if n := killStrayTunnelProcesses([]string{"/usr/local/x-ui/bin/tunnel/olcrtc-linux-amd64"}); n != 1 {
+		t.Fatalf("killStrayTunnelProcesses = %d, want 1", n)
+	}
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the moved-folder helper is still running 10s after the sweep")
+	}
+}
+
 func TestProcExeBaseReadsOwnBinary(t *testing.T) {
 	if got := procExeBase(os.Getpid()); got == "" {
 		t.Fatal(`procExeBase for the test process = "", want the test binary name`)

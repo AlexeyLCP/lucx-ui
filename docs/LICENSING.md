@@ -62,7 +62,7 @@ The panel **supervises external processes** and ships optional geo datasets. Not
 | `bin/nginx-linux-*` — [nginx](https://nginx.org/) | SNI gateway (`ssl_preread`) | **BSD-2-Clause** |
 | [klzgrad/forwardproxy](https://github.com/klzgrad/forwardproxy) (`naive` branch) | Caddy `forward_proxy` plugin | **MIT** |
 | [klzgrad/naiveproxy](https://github.com/klzgrad/naiveproxy) | Protocol / client reference | **BSD-3-Clause** |
-| `bin/olcrtc-linux-*` — [openlibrecommunity/olcrtc](https://github.com/openlibrecommunity/olcrtc) | olcRTC WebRTC tunnel core | **WTFPL** |
+| `bin/olcrtc-linux-*` - [ghostlane-project/olcrtc](https://github.com/ghostlane-project/olcrtc) — olcRTC WebRTC tunnel core, **Apache-2.0**. Built from the maintained fork of the archived [openlibrecommunity/olcrtc](https://github.com/openlibrecommunity/olcrtc) (WTFPL base; the fork relicensed under Apache-2.0 per the WTFPL, provenance in its NOTICE) | olcRTC WebRTC tunnel core | **Apache-2.0** |
 | `bin/qwdtt-linux-*` — [SpaceNeuroX/proxy-turn-vk-android](https://github.com/SpaceNeuroX/proxy-turn-vk-android) server | qWDTT (WG over VK TURN) | **GPL-3.0** |
 | `bin/csqtt-linux-*` — [amurcanov/csqtt](https://github.com/amurcanov/csqtt) rust-server (GitHub tarball; pin `fd936ef0`, v2.5.0) | CSQTT (TURN/RTP) | **PolyForm Noncommercial 1.0.0** (amurcanov; LucX commercial grant does not cover it) |
 | `bin/mieru-linux-*` — [enfein/mieru](https://github.com/enfein/mieru) `mita` | mieru server | **GPL-3.0** |

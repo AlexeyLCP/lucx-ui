@@ -1174,7 +1174,12 @@ func injectSocksEgress(cfg *xray.Config, tag string, port int, outboundTag, logP
 	}
 	if auth {
 		user, pass := tunnel.SocksBridgeAuth()
-		if raw, err := json.Marshal(map[string]any{
+		if pass == "" {
+			// Fail closed (audit #272): crypto/rand died, so register no
+			// account — xray rejects every handshake instead of trusting a
+			// known or empty password on the loopback bridge.
+			settings = json_util.RawMessage(`{"auth":"password","udp":false}`)
+		} else if raw, err := json.Marshal(map[string]any{
 			"auth": "password",
 			"udp":  false,
 			"accounts": []map[string]string{

@@ -51,6 +51,9 @@ services:
     ports:
       # When XUI_PORT is set, publish the same container port (for example "8080:8080").
       - "2053:2053"
+      # Subscription port (Settings → Subscription; README default 2096):
+      # publish when the panel serves /sub/ from this container directly.
+      # - "2096:2096"
     restart: unless-stopped
 
   postgres:

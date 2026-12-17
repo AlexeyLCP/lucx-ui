@@ -8,7 +8,7 @@
 // Xray core: protocols the panel serves through standalone upstream binaries
 // rather than Xray itself. Cores:
 //   - NaiveProxy — Caddy + klzgrad/forwardproxy (HTTP/2 padding)
-//   - olcRTC — openlibrecommunity/olcrtc (TCP-over-WebRTC via meet rooms)
+//   - olcRTC — ghostlane-project/olcrtc, fork of openlibrecommunity/olcrtc (TCP-over-WebRTC via meet rooms)
 //   - qWDTT — SpaceNeuroX wdtt-server (WireGuard over VK TURN)
 //   - CSQTT — amurcanov/csqtt rust-server (TURN/RTP; not qWDTT)
 //   - OpenFlux — p1neappleXpress/OpenFlux exit (l4 gVisor; GPL-3.0 external process)
@@ -40,7 +40,8 @@ const Naive Name = "naive"
 
 // Olcrtc is the olcRTC core: TCP-over-WebRTC tunnel riding a legal video-
 // call room (Jitsi / Yandex Telemost / WB Stream) as camouflage. Binary
-// from openlibrecommunity/olcrtc (WTFPL).
+// from ghostlane-project/olcrtc (Apache-2.0; the maintained fork of the
+// archived openlibrecommunity/olcrtc, which was WTFPL).
 const Olcrtc Name = "olcrtc"
 
 // Qwdtt is the qWDTT core: WireGuard tunnelled through VK Calls TURN

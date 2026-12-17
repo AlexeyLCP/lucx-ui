@@ -1,5 +1,43 @@
 # LucX-UI — Progress
 
+## lucx.415 — fix(audit): five small hardening/correctness items from #272
+
+The #272 audit (the35cm, main @ lucx.399) listed ten items; this closes the
+five that are fully specified and small. The rest (scanguard list pinning,
+staleness status, naive per-client rotation, installer opt-outs, build
+cross-verification) stay open — they are features, not fixes.
+
+- **scanguard `httpFetch` truncation:** read `fetchLimit+1` and error when a
+  source exceeds the 20 MiB cap (`fetchBody`) — a silent line-boundary cut
+  used to install a truncated list as if complete. Test:
+  `TestFetchBodyRejectsOversizedSource`.
+- **naive `SocksBridgeAuth` fail-open → fail-closed:** a crypto/rand failure
+  no longer falls back to the constant `lucx-bridge`; creds come back empty,
+  the hidden Xray socks inbound registers no account (rejects every
+  handshake) and the Caddy upstream auth fails — routed egress closes instead
+  of trusting a public constant on loopback. Tests:
+  `TestSocksBridgeCredsFailClosed` (+ the empty-pass branch in
+  `injectSocksEgress`).
+- **tunnel orphan sweep matches base name + argv[0]** like
+  `killStrayMtgProcesses`: a bin-folder move used to leave the old core
+  holding the inbound port (the doc comment promised this all along). New
+  case: `TestKillStrayTunnelProcessesMatchesAcrossBinFolders` (linux CI).
+- **olcRTC attribution:** LICENSING.md, `tunnel.go` and `olcrtc.go` now name
+  `ghostlane-project/olcrtc` (Apache-2.0, verified upstream) as the shipped
+  binary source — the maintained fork of the archived openlibrecommunity /
+  olcrtc (WTFPL base, relicensed per its terms; provenance in the fork's
+  NOTICE). Matches `bin/pack-sidecars.sh` and the lucx.404 pin.
+- **docker-compose.yml:** commented `2096` sub-port mapping (README default)
+  with a docs pointer; sidecar ports are the operator's business.
+
+Gates: `go test ./internal/lucx/... ./internal/web/service/` targeted green,
+linux `go vet` for the tunnel package, gofumpt clean. Issue: #272 (items 3,
+5, 8, 9, 10 of the checklist).
+
+**lucxVersion:** lucx.415
+
+---
+
 ## lucx.414 — fix(tunnel): routed sidecar egress port must not land on the panel's REDIRECT bridge (23990)
 
 Tester report (ubuntu 26.04, v3.12.0-lucx.412): an anytls inbound with

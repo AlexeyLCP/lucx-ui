@@ -40,8 +40,9 @@ import (
 // failure mode.
 //
 // Matching is on the executable's base name so it is independent of the bin
-// folder, and falls back to argv[0] because an update that replaced the binary
-// makes /proc/<pid>/exe read as "<path> (deleted)".
+// folder (a package update may move the binary), and falls back to argv[0]
+// because an update that replaced the binary makes /proc/<pid>/exe unreadable
+// or stale. Same shape as killStrayMtgProcesses in internal/mtproto.
 func killStrayTunnelProcesses(binaryPaths []string) int {
 	wanted := make(map[string]struct{}, len(binaryPaths))
 	for _, path := range binaryPaths {
@@ -49,7 +50,7 @@ func killStrayTunnelProcesses(binaryPaths []string) int {
 		if path == "" || path == "." || path == string(filepath.Separator) {
 			continue
 		}
-		wanted[path] = struct{}{}
+		wanted[filepath.Base(path)] = struct{}{}
 	}
 	if len(wanted) == 0 {
 		return 0
@@ -75,13 +76,18 @@ func killStrayTunnelProcesses(binaryPaths []string) int {
 	return killed
 }
 
+// matchesWantedBinary reports whether pid runs one of our core binaries: the
+// /proc/<pid>/exe base name, or argv[0] when exe is unreadable (replaced
+// binary, hidepid). A full-path match is subsumed by the base-name match.
 func matchesWantedBinary(pid int, wanted map[string]struct{}) bool {
-	exe, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", pid))
-	if err != nil {
+	base := procExeBase(pid)
+	if base == "" {
+		base = cmdlineArgv0Base(pid)
+	}
+	if base == "" {
 		return false
 	}
-	path := filepath.Clean(strings.TrimSuffix(exe, " (deleted)"))
-	_, ok := wanted[path]
+	_, ok := wanted[base]
 	return ok
 }
 

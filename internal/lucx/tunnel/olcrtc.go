@@ -17,7 +17,7 @@ import (
 )
 
 // OlcrtcConfig is the operator-facing configuration of the olcRTC core
-// (openlibrecommunity/olcrtc). The panel renders it into a server YAML that
+// (ghostlane-project/olcrtc, fork of openlibrecommunity/olcrtc). The panel renders it into a server YAML that
 // the binary takes as its sole CLI argument. Field names and validation
 // mirror Bebrik2283555/Ex3-ui's extras integration and the upstream
 // docs/examples/server/*.yaml schema.

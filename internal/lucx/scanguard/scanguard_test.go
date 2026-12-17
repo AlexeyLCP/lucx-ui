@@ -261,3 +261,19 @@ func TestParseSaveDropPackets(t *testing.T) {
 		t.Fatalf("parseSaveDropPackets = %d, want 48 (drops only, both families)", got)
 	}
 }
+
+func TestFetchBodyRejectsOversizedSource(t *testing.T) {
+	atLimit := strings.Repeat("1.2.3.4/32"+"\n", 100)
+	got, err := fetchBody("https://lists.example.com/ok", strings.NewReader(atLimit))
+	if err != nil {
+		t.Fatalf("fetchBody at the cap: %v", err)
+	}
+	if len(got) != len(atLimit) {
+		t.Fatalf("fetchBody = %d bytes, want %d", len(got), len(atLimit))
+	}
+
+	oversized := strings.Repeat("1.2.3.4/32"+"\n", fetchLimit/11+2)
+	if _, err := fetchBody("https://lists.example.com/big", strings.NewReader(oversized)); err == nil {
+		t.Fatal("fetchBody over the cap must fail, not truncate silently")
+	}
+}
