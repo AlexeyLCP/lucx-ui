@@ -1383,12 +1383,19 @@ func (s *InboundService) checkTrustTunnelPortConflict(inbound *model.Inbound, ig
 }
 
 // takenXrayEgressPorts lists the loopback bridge ports OTHER routed sidecar
-// inbounds already hold. mtproto.FreeLocalPort hands back freshly freed
-// ephemeral ports, so two sidecars saved back to back can receive the same
-// one — the generated Xray config then refuses the whole start ("both bind
-// 127.0.0.1:<port>") and every protocol goes down with it.
+// inbounds already hold, plus the panel's own shared REDIRECT bridge port.
+// mtproto.FreeLocalPort hands back freshly freed ephemeral ports, so two
+// sidecars saved back to back can receive the same one — the generated Xray
+// config then refuses the whole start ("both bind 127.0.0.1:<port>") and
+// every protocol goes down with it.
 func (s *InboundService) takenXrayEgressPorts(excludeId int) map[int]struct{} {
 	taken := map[int]struct{}{}
+	// The panel itself listens on the REDIRECT bridge port on loopback tcp
+	// whenever a routed sidecar is up (tproxy_socks_linux.go): a hidden socks
+	// inbound on the same bind is refused ("another process holds it") and
+	// holds the whole config back, so a stored port equal to it is
+	// re-allocated like any other collision.
+	taken[tunnel.TproxySocksRedirectPort()] = struct{}{}
 	inbounds, err := s.GetAllInbounds()
 	if err != nil {
 		logger.Warning("tunnel: egress-port collision check failed:", err)

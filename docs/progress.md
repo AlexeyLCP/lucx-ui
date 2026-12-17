@@ -1,4 +1,36 @@
-# LucX-UI — Прогресс
+# LucX-UI — Progress
+
+## lucx.414 — fix(tunnel): routed sidecar egress port must not land on the panel's REDIRECT bridge (23990)
+
+Tester report (ubuntu 26.04, v3.12.0-lucx.412): an anytls inbound with
+routeThroughXray never comes up — Xray status carries `config refused:
+inbound "…" cannot bind 127.0.0.1:23990 (tcp): another process holds it`,
+and `ss -tlnp` shows the holder is x-ui itself.
+
+- 23990 TCP on loopback is the panel's own shared REDIRECT→SOCKS bridge for
+  routed sidecars (`startTproxySocksBridge`, `tproxy_socks_linux.go`) — the
+  listener is by design, not a hijack. The bug is in the egress-port
+  allocator: a `routeXrayPort` of 23990 was stored once while the bridge was
+  not listening yet (save before the first reconcile tick, or a host with a
+  widened `net.ipv4.ip_local_port_range`); the hidden socks inbound then
+  binds onto the panel's own listener and the bind guard refuses the whole
+  config. Re-saves kept the port because `takenXrayEgressPorts` only knew
+  other sidecars' ports.
+- `takenXrayEgressPorts` now seeds the taken set with
+  `tunnel.TproxySocksRedirectPort()`: fresh allocations skip 23990 and a
+  stored 23990 is re-allocated on the next inbound save (backend plumbing,
+  not client data — Rule 0 exempt). One choke point covers all callers:
+  anytls, tproxy, naive, olcrtc, mieru, masterdns, trusttunnel, mtproto.
+- Healing on .412 without an update: edit the inbound → routeThroughXray
+  OFF → Save → reopen the form (do not reuse the open modal — the frontend
+  echoes the stale `routeXrayPort` back) → ON → Save.
+- Test: `internal/web/service/inbound_egress_bridge_port_test.go` — a stored
+  bridge port is re-allocated, the taken set contains the bridge port.
+  Debug notes: Pattern 1ah in `.agents/07-debug-tunnels.md`.
+
+**lucxVersion:** lucx.414
+
+---
 
 ## lucx.413 — fix(frontend): inbound link previews now apply Hosts like the backend
 
