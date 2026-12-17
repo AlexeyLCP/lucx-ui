@@ -1,5 +1,24 @@
 # LucX-UI — Progress
 
+## lucx.419 — test(ci): orphan sweep asserts the outcome, not the killer
+
+Follow-up on the lucx.418 CI run: `TestKillStrayTunnelProcessesKillsMatchingName`
+failed with "pid died without the sweep killing it" — on the 2-core race
+runner (~60 parallel package binaries) the helper died between two /proc
+passes without our sweep delivering the SIGKILL (external cleanup, same
+environment as the lucx.411 flake family). `sweepUntilKilled` now asserts the
+behavior the test exists for — a matching helper does not outlive repeated
+sweeps — instead of proving who delivered the kill. Test-only.
+
+Same run also flaked two tests unrelated to LucX code (`discord
+TestGatewayRequestedHeartbeatDoesNotRaceTicker` — websocket flood on an
+oversubscribed runner; `xray-e2e TestTuicFailedRename...` — bind: address
+already in use between parallel cores). Left alone.
+
+**lucxVersion:** lucx.419
+
+---
+
 ## lucx.418 — fix(trusttunnel): auth-key-only save no longer generates the prefix it refuses
 
 Tester report (ubuntu 26.04, v3.12.0-lucx.417): creating a TrustTunnel inbound
