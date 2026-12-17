@@ -1,5 +1,33 @@
 # LucX-UI — Progress
 
+## lucx.417 — test(ci): deflake hosts-reorder matchMedia mock + orphan sweep retries
+
+Two red CI jobs blocked the release; both are test-environment robustness,
+no production behavior change.
+
+- **frontend (components):** `hosts-reorder.test.tsx`'s touch-drag test spied
+  on `window.matchMedia` with `{...native(query)}` — object spread drops
+  prototype-side `addEventListener`, and the spy is never restored, so the
+  touch test plus the four after it died with `mql.addEventListener is not a
+  function` on CI (deterministic there, never locally). The spy now returns a
+  complete mock object, and `setup.components.ts` installs the no-op mock
+  whenever the existing `matchMedia` lacks `addEventListener` (not only when
+  absent).
+- **go (race/go-test):** the orphan-sweep tests asserted a single-pass kill;
+  on a starved 2-core runner one /proc pass can transiently fail to read
+  exe/cmdline and return 0 kills (the lucx.411 flake family, seen on
+  99af07b9 with the old full-path matcher too). The kill-assertions now go
+  through `sweepUntilKilled` — retry while the helper lives, 90 s deadline,
+  fail if it dies without the sweep.
+
+Local gates: tunnel go tests green, linux vet green, hosts-reorder +
+theme-system vitest green. CI is the only place both original failures
+reproduce (linux, Node 24, 2-core oversubscription).
+
+**lucxVersion:** lucx.417
+
+---
+
 ## lucx.416 — chore(lint): drop the dead socksBridgePass var (CI)
 
 The lucx.415 refactor moved the bridge creds into SocksBridgeAuth's return

@@ -51,9 +51,7 @@ func TestKillStrayTunnelProcessesKillsMatchingName(t *testing.T) {
 		close(done)
 	}()
 
-	if n := killStrayTunnelProcesses([]string{proc.Path}); n != 1 {
-		t.Fatalf("killStrayTunnelProcesses = %d, want 1", n)
-	}
+	sweepUntilKilled(t, []string{proc.Path}, proc.Process.Pid)
 	select {
 	case <-done:
 	case <-time.After(10 * time.Second):
@@ -77,9 +75,7 @@ func TestKillStrayTunnelProcessesMatchesAnyCore(t *testing.T) {
 		proc.Path,
 		"/opt/x-ui/bin/trusttunnel-linux-amd64",
 	}
-	if n := killStrayTunnelProcesses(paths); n != 1 {
-		t.Fatalf("killStrayTunnelProcesses = %d, want 1", n)
-	}
+	sweepUntilKilled(t, paths, proc.Process.Pid)
 	select {
 	case <-done:
 	case <-time.After(10 * time.Second):
@@ -98,13 +94,32 @@ func TestKillStrayTunnelProcessesMatchesAcrossBinFolders(t *testing.T) {
 		close(done)
 	}()
 
-	if n := killStrayTunnelProcesses([]string{"/usr/local/x-ui/bin/tunnel/olcrtc-linux-amd64"}); n != 1 {
-		t.Fatalf("killStrayTunnelProcesses = %d, want 1", n)
-	}
+	sweepUntilKilled(t, []string{"/usr/local/x-ui/bin/tunnel/olcrtc-linux-amd64"}, proc.Process.Pid)
 	select {
 	case <-done:
 	case <-time.After(10 * time.Second):
 		t.Fatal("the moved-folder helper is still running 10s after the sweep")
+	}
+}
+
+// sweepUntilKilled reruns the sweep while the helper is alive. On a starved CI
+// runner a single /proc pass can transiently fail to read exe/cmdline (the
+// lucx.411 flake family), which must read as "retry", not "the sweep is
+// broken": the assertion is that the helper dies, and promptly.
+func sweepUntilKilled(t *testing.T, paths []string, pid int) {
+	t.Helper()
+	deadline := time.Now().Add(90 * time.Second)
+	for {
+		if n := killStrayTunnelProcesses(paths); n > 0 {
+			return
+		}
+		if !processAlive(pid) {
+			t.Fatalf("pid %d died without the sweep killing it", pid)
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("killStrayTunnelProcesses never killed pid %d within the deadline", pid)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 

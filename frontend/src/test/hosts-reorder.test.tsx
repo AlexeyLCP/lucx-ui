@@ -108,10 +108,18 @@ describe('Hosts page reordering', () => {
   });
 
   it('persists a touch drag in the mobile RTL table', async () => {
-    const nativeMatchMedia = window.matchMedia;
+    // A complete mock, never a spread of the previous impl: object spread drops
+    // prototype-side addEventListener and leaks a broken matchMedia into every
+    // later test in this file (CI: "mql.addEventListener is not a function").
     vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
-      ...nativeMatchMedia(query),
       matches: query === '(max-width: 768px)',
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
     }));
     const { container } = await openHosts();
     container.dir = 'rtl';

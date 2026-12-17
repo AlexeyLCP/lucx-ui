@@ -35,7 +35,7 @@ if (typeof globalThis.localStorage === 'undefined') {
   Object.defineProperty(globalThis, 'sessionStorage', { value: storage, configurable: true });
 }
 
-if (!window.matchMedia) {
+if (!window.matchMedia || typeof window.matchMedia('(x)')?.addEventListener !== 'function') {
   window.matchMedia = ((query: string) => ({
     matches: false,
     media: query,
