@@ -588,6 +588,29 @@ func TestTrustTunnelAuthKeyValidate(t *testing.T) {
 	}
 }
 
+// The save path auto-fills an empty prefix; with an auth key set the auto-fill
+// must stay off, or an auth-key-only save generates the prefix its own Validate
+// refuses (tester report, 417: "set either ... not both" with an empty field).
+func TestEnsureClientRandomPrefixSkipsAuthKey(t *testing.T) {
+	cfg := DefaultTrustTunnelConfig()
+	cfg.Hostname = "vpn.example.com"
+	cfg.ClientRandomAuthKey = "00112233"
+	cfg.EnsureClientRandomPrefix()
+	if cfg.ClientRandomPrefix != "" {
+		t.Fatalf("prefix auto-generated alongside an auth key: %q", cfg.ClientRandomPrefix)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("auth-key-only config must validate after normalize: %v", err)
+	}
+
+	cfg = DefaultTrustTunnelConfig()
+	cfg.Hostname = "vpn.example.com"
+	cfg.EnsureClientRandomPrefix()
+	if cfg.ClientRandomPrefix == "" {
+		t.Fatal("a prefix-less config without an auth key must still get one generated")
+	}
+}
+
 func TestClientDeepLinkIncludesRandomPrefix(t *testing.T) {
 	cfg := DefaultTrustTunnelConfig()
 	cfg.Hostname = "vpn.example.com"

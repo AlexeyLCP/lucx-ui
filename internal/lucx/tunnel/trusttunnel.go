@@ -280,11 +280,13 @@ func (c TrustTunnelConfig) Validate() error {
 }
 
 // EnsureClientRandomPrefix fills an empty prefix with a freshly generated one.
+// An auth key wins (Validate refuses both): generating alongside it would make
+// an auth-key-only save produce the very pair Validate refuses.
 func (c *TrustTunnelConfig) EnsureClientRandomPrefix() {
 	if c == nil {
 		return
 	}
-	if strings.TrimSpace(c.ClientRandomPrefix) == "" {
+	if strings.TrimSpace(c.ClientRandomPrefix) == "" && strings.TrimSpace(c.ClientRandomAuthKey) == "" {
 		c.ClientRandomPrefix = GenerateClientRandomPrefix()
 	}
 }

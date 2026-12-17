@@ -1,5 +1,28 @@
 # LucX-UI — Progress
 
+## lucx.418 — fix(trusttunnel): auth-key-only save no longer generates the prefix it refuses
+
+Tester report (ubuntu 26.04, v3.12.0-lucx.417): creating a TrustTunnel inbound
+with ONLY `clientRandomAuthKey` is refused with "trusttunnel: set either
+client random prefix or auth key, not both" — while the prefix field is empty.
+
+- `EnsureClientRandomPrefix` auto-filled an empty prefix on every save; the
+  auto-generated prefix then tripped `Validate`'s "not both" refusal in the
+  same save. An auth-key-only inbound could never be created.
+- The auto-fill now stays off when an auth key is set (the documented "auth
+  key wins"): an empty prefix stays empty, `Validate` passes and
+  `RenderTrustTunnelRules` emits the auth-key rule alone. Prefix-less configs
+  without an auth key keep getting a generated prefix.
+- Test: `TestEnsureClientRandomPrefixSkipsAuthKey`.
+- Known limitation left as is: the prefix field is readOnly in the form, so an
+  inbound switching FROM a generated prefix TO an auth key still hits the
+  "not both" refusal with no UI way to clear the prefix — needs an explicit
+  Clear affordance if it comes up.
+
+**lucxVersion:** lucx.418
+
+---
+
 ## lucx.417 — test(ci): deflake hosts-reorder matchMedia mock + orphan sweep retries
 
 Two red CI jobs blocked the release; both are test-environment robustness,
