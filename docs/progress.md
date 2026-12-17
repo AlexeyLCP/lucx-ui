@@ -1,5 +1,16 @@
 # LucX-UI — Progress
 
+## lucx.416 — chore(lint): drop the dead socksBridgePass var (CI)
+
+The lucx.415 refactor moved the bridge creds into SocksBridgeAuth's return
+values; the package-level `socksBridgePass` left over from the old once-body
+became unused and golangci-lint (unused) failed the CI gate on main. No
+behavior change.
+
+**lucxVersion:** lucx.416
+
+---
+
 ## lucx.415 — fix(audit): five small hardening/correctness items from #272
 
 The #272 audit (the35cm, main @ lucx.399) listed ten items; this closes the

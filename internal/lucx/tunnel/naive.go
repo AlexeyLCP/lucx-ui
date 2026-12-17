@@ -443,7 +443,6 @@ func (c NaiveConfig) ClientURL() string {
 var (
 	socksBridgeOnce     sync.Once
 	socksBridgeUser     = "lucx"
-	socksBridgePass     string
 	socksBridgeRandRead = rand.Read
 )
 
