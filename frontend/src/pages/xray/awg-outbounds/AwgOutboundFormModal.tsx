@@ -275,15 +275,17 @@ export function AwgOutboundFormModal({ open, onClose, onSaved, initial }: Props)
         enable: values.enable ?? true,
         settings: JSON.stringify(settings),
       };
-      if (isEdit && initial) {
-        const full: AwgOutbound = {
-          ...initial,
-          ...payload,
-          settings: payload.settings ?? '',
-        } as AwgOutbound;
-        await awgOutboundsApi.update(full);
-      } else {
-        await awgOutboundsApi.add(payload);
+      const res =
+        isEdit && initial
+          ? await awgOutboundsApi.update({
+              ...initial,
+              ...payload,
+              settings: payload.settings ?? '',
+            } as AwgOutbound)
+          : await awgOutboundsApi.add(payload);
+      if (!res.success) {
+        messageApi.error(res.msg || 'failed');
+        return;
       }
       messageApi.success(t('pages.xray.awgOutbound.saved'));
       onSaved();

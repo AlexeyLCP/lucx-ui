@@ -447,10 +447,14 @@ export default function InboundFormModal({
     }
   };
   const wgSecretKey = useWatch({ control, name: 'settings.secretKey' });
-  const wgPubKey =
-    typeof wgSecretKey === 'string' && wgSecretKey.length > 0
-      ? Wireguard.generateKeypair(wgSecretKey).publicKey
-      : '';
+  const wgPubKey = (() => {
+    if (typeof wgSecretKey !== 'string' || wgSecretKey.length === 0) return '';
+    try {
+      return Wireguard.generateKeypair(wgSecretKey).publicKey;
+    } catch {
+      return '';
+    }
+  })();
 
   const regenInboundWg = () => {
     const kp = Wireguard.generateKeypair();
@@ -465,10 +469,14 @@ export default function InboundFormModal({
   // sync even when the user free-types a new private key instead of using
   // the regenerate button.
   const awgPrivateKey = useWatch({ control, name: 'settings.server.privateKey' });
-  const awgPubKey =
-    typeof awgPrivateKey === 'string' && awgPrivateKey.length > 0
-      ? Wireguard.generateKeypair(awgPrivateKey).publicKey
-      : '';
+  const awgPubKey = (() => {
+    if (typeof awgPrivateKey !== 'string' || awgPrivateKey.length === 0) return '';
+    try {
+      return Wireguard.generateKeypair(awgPrivateKey).publicKey;
+    } catch {
+      return '';
+    }
+  })();
 
   useEffect(() => {
     if (protocol === Protocols.AMNEZIAWG) {

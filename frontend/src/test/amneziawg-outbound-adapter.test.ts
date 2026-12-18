@@ -98,4 +98,22 @@ describe('amneziawg outbound adapter', () => {
     // Non-stream protocol keeps only sockopt; here there is none.
     expect(payload.streamSettings).toBeUndefined();
   });
+
+  it('does not throw when hydrating out-of-range amneziawg fields or malformed wireguard keys', () => {
+    const badAwg = rawOutboundToFormValues({
+      protocol: 'amneziawg',
+      tag: 'awg-bad',
+      settings: { ...wire, s4: 99, jc: 500 },
+    });
+    const awgSettings = badAwg.settings as AmneziaWGOutboundFormSettings;
+    expect(awgSettings.s4).toBe(99);
+    expect(awgSettings.jc).toBe(500);
+
+    const badWg = rawOutboundToFormValues({
+      protocol: 'wireguard',
+      tag: 'wg-bad',
+      settings: { secretKey: 'not-valid-base64!!!' },
+    });
+    expect((badWg.settings as { secretKey: string; pubKey: string }).pubKey).toBe('');
+  });
 });

@@ -94,4 +94,24 @@ describe('DnsServerObjectSchema port defaulting', () => {
     });
     expect(parsed.port).toBe(8443);
   });
+
+  it('omits port for DoQ (quic://), DoT (tls://, tls+local://), localhost, and fakedns', () => {
+    for (const address of [
+      'quic://dns.adguard.com',
+      'tls://1.1.1.1',
+      'tls+local://dns.google',
+      'localhost',
+      'fakedns',
+    ]) {
+      const parsed = DnsServerObjectSchema.parse({ address });
+      expect(parsed.port, `unexpected default port for ${address}`).toBeUndefined();
+    }
+  });
+
+  it('preserves an explicit port on DoT and DoQ addresses', () => {
+    expect(DnsServerObjectSchema.parse({ address: 'tls://1.1.1.1', port: 8853 }).port).toBe(8853);
+    expect(DnsServerObjectSchema.parse({ address: 'quic://dns.adguard.com', port: 853 }).port).toBe(
+      853,
+    );
+  });
 });

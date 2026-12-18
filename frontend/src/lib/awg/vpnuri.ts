@@ -4,6 +4,13 @@
 // Commercial use (including VPN resale) requires explicit written permission from the author.
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+import { hasWgQuickHook } from '@/lib/xray/conf-lines';
+
+// Same per-link cap as Go's maxAmneziaVPNPayload and outbound-link-parser.ts;
+// a real AmneziaWG config envelope is a few KiB, while an unbounded deflate
+// stream lets a tiny vpn:// link exhaust browser memory.
+export const MAX_VPN_URI_PAYLOAD = 1 << 20;
+
 export function isQCompress(bytes: Uint8Array): boolean {
   if (bytes.length < 6) return false;
   return bytes[4] === 0x78 && [0x01, 0x5e, 0x9c, 0xda].includes(bytes[5]);
@@ -288,25 +295,50 @@ export async function vpnConfFromLink(link: string): Promise<string> {
   } catch {
     return '';
   }
+  if (bytes.length > MAX_VPN_URI_PAYLOAD) return '';
   let payload = bytes;
   if (isQCompress(bytes)) {
+    const declaredLen = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(
+      0,
+      false,
+    );
+    if (declaredLen > MAX_VPN_URI_PAYLOAD) return '';
     try {
       const stored = inflateStored(bytes);
-      payload = stored ?? (await inflateZlib(bytes.subarray(4)));
+      if (stored && stored.length > MAX_VPN_URI_PAYLOAD) return '';
+      payload = stored ?? (await inflateZlibBounded(bytes.subarray(4), MAX_VPN_URI_PAYLOAD));
     } catch {
       return '';
     }
   }
-  return confFromPayload(payload);
+  const conf = confFromPayload(payload);
+  return hasWgQuickHook(conf) ? '' : conf;
 }
 
-async function inflateZlib(data: Uint8Array): Promise<Uint8Array> {
-  const ds = new DecompressionStream('deflate');
-  const out = new Response(ds.readable).arrayBuffer();
-  const writer = ds.writable.getWriter();
-  await writer.write(data as BufferSource);
-  await writer.close();
-  return new Uint8Array(await out);
+async function inflateZlibBounded(data: Uint8Array, maxBytes: number): Promise<Uint8Array> {
+  const copy = new Uint8Array(data.byteLength);
+  copy.set(data);
+  const reader = new Blob([copy])
+    .stream()
+    .pipeThrough(new DecompressionStream('deflate'))
+    .getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (let r = await reader.read(); !r.done; r = await reader.read()) {
+    total += r.value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel();
+      throw new Error('vpn:// payload exceeds maximum decompressed size');
+    }
+    chunks.push(r.value);
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
 }
 
 function confFromPayload(payload: Uint8Array): string {

@@ -13,6 +13,17 @@ export function isEncryptedDnsAddress(address: string): boolean {
   return /^(https|https\+local|h2c|h2c\+local|quic\+local):\/\//i.test(address);
 }
 
+// Schemes whose native default port is NOT 53 (DoT/DoQ default to 853,
+// localhost/fakedns have no port). Leaving port undefined lets Xray use the
+// scheme's own default instead of corrupting it to 53 on load/save.
+export function defaultDnsPortForAddress(address: string): number | undefined {
+  const trimmed = address.trim();
+  if (isEncryptedDnsAddress(trimmed)) return undefined;
+  if (/^(quic|tls|tls\+local):\/\//i.test(trimmed)) return undefined;
+  if (/^(localhost|fakedns)$/i.test(trimmed)) return undefined;
+  return 53;
+}
+
 export const DnsServerObjectInnerSchema = z.object({
   id: z.string().optional(),
   address: z.string(),
@@ -41,8 +52,11 @@ export const DnsServerObjectSchema = z
     return val;
   }, DnsServerObjectInnerSchema)
   .transform((v) => {
-    if (v.port === undefined && !isEncryptedDnsAddress(v.address)) {
-      return { ...v, port: 53 };
+    if (v.port === undefined) {
+      const def = defaultDnsPortForAddress(v.address);
+      if (def !== undefined) {
+        return { ...v, port: def };
+      }
     }
     return v;
   });
