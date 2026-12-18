@@ -94,7 +94,7 @@ describe('WebSocket per-topic debounce & CSRF 403 refresh race (#38)', () => {
           csrfCalls += 1;
           return csrfDeferred;
         }
-        const tok = (init?.headers as Headers).get('X-CSRF-Token') ?? '';
+        const tok = new Headers(init?.headers).get('X-CSRF-Token') ?? '';
         postTokens.push(tok);
         if (tok === 'stale-meta-tok') {
           return Promise.resolve(new Response('', { status: 403 }));
