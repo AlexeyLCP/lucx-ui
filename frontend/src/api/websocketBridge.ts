@@ -6,28 +6,27 @@ import { keys } from '@/api/queryKeys';
 import { isRecentLocalInvalidate } from '@/api/invalidationTracker';
 
 type Handler = (payload: unknown) => void;
-
-let invalidateTimer: number | null = null;
+type InvalidateTopic = 'inbounds' | 'clients';
 
 export function useWebSocketBridge() {
   const queryClient = useQueryClient();
 
   useEffect(() => {
     const client = getSharedWebSocketClient();
+    const invalidateTimers = new Map<InvalidateTopic, number>();
 
     const onInvalidate: Handler = (payload) => {
       const p = payload as { type?: string } | undefined;
       if (!p || (p.type !== 'inbounds' && p.type !== 'clients')) return;
-      if (invalidateTimer != null) clearTimeout(invalidateTimer);
-      invalidateTimer = window.setTimeout(() => {
-        invalidateTimer = null;
+      const topic: InvalidateTopic = p.type;
+      const existing = invalidateTimers.get(topic);
+      if (existing != null) clearTimeout(existing);
+      const timerId = window.setTimeout(() => {
+        invalidateTimers.delete(topic);
         if (isRecentLocalInvalidate()) return;
-        if (p.type === 'inbounds') {
-          queryClient.invalidateQueries({ queryKey: ['inbounds'] });
-        } else {
-          queryClient.invalidateQueries({ queryKey: ['clients'] });
-        }
+        queryClient.invalidateQueries({ queryKey: [topic] });
       }, 200);
+      invalidateTimers.set(topic, timerId);
     };
 
     const onOutbounds: Handler = (payload) => {
@@ -56,10 +55,10 @@ export function useWebSocketBridge() {
       client.off('outbounds', onOutbounds);
       client.off('nodes', onNodes);
       client.off('inbounds', onInbounds);
-      if (invalidateTimer != null) {
-        clearTimeout(invalidateTimer);
-        invalidateTimer = null;
+      for (const timerId of invalidateTimers.values()) {
+        clearTimeout(timerId);
       }
+      invalidateTimers.clear();
     };
   }, [queryClient]);
 }

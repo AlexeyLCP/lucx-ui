@@ -20,9 +20,9 @@ export interface RoutingRule {
   type?: string;
   domain?: string | string[];
   ip?: string | string[];
-  port?: string;
-  sourcePort?: string;
-  vlessRoute?: string;
+  port?: string | number;
+  sourcePort?: string | number;
+  vlessRoute?: string | number;
   network?: string;
   sourceIP?: string | string[];
   user?: string | string[];
@@ -89,7 +89,7 @@ function singleHostIps(allowedIPs: string | undefined): string[] {
     } else if (!Number.isNaN(bits) && bits !== 32) {
       continue;
     }
-    if (bare) out.push(raw.includes('/') ? raw : `${bare}/32`);
+    if (bare) out.push(raw.includes('/') ? raw : `${bare}/${bare.includes(':') ? 128 : 32}`);
   }
   return out;
 }
@@ -245,9 +245,11 @@ export default function RuleFormModal({
         comment: rule.comment || '',
         domain: Array.isArray(rule.domain) ? rule.domain.join(',') : rule.domain || '',
         ip: Array.isArray(rule.ip) ? rule.ip.join(',') : rule.ip || '',
-        port: rule.port || '',
-        sourcePort: rule.sourcePort || '',
-        vlessRoute: rule.vlessRoute || '',
+        port: rule.port != null && rule.port !== '' ? String(rule.port) : '',
+        sourcePort:
+          rule.sourcePort != null && rule.sourcePort !== '' ? String(rule.sourcePort) : '',
+        vlessRoute:
+          rule.vlessRoute != null && rule.vlessRoute !== '' ? String(rule.vlessRoute) : '',
         network: rule.network || '',
         sourceIP,
         user,
@@ -260,7 +262,15 @@ export default function RuleFormModal({
       const pick: string[] = [];
       for (const u of csv(user)) pick.push(`user:${u}`);
       for (const ip of csv(sourceIP)) {
-        pick.push(ip.includes('/') || ip.includes(':') ? `src:${ip}` : `src:${ip}/32`);
+        if (ip.includes('/')) {
+          pick.push(`src:${ip}`);
+        } else if (/^[0-9a-fA-F:]+$/.test(ip) && ip.includes(':')) {
+          pick.push(`src:${ip}/128`);
+        } else if (ip.includes(':')) {
+          pick.push(`src:${ip}`);
+        } else {
+          pick.push(`src:${ip}/32`);
+        }
       }
       // inboundTag is NOT seeded here: tags live only in the inboundTag
       // Select below, so erasing picker chips can never rewrite them.
@@ -313,7 +323,11 @@ export default function RuleFormModal({
 
   function submit() {
     const validated = RuleFormSchema.safeParse(methods.getValues());
-    if (!validated.success) return;
+    if (!validated.success) {
+      const detail = validated.error.issues[0]?.message;
+      messageApi.error(detail || t('pages.xray.ruleForm.noMatcherError'));
+      return;
+    }
     const v = validated.data;
     const built: Record<string, unknown> = {
       type: 'field',

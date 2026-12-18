@@ -78,9 +78,9 @@ export default function RoutingTab({
           r.enabled = rule.enabled !== false;
           r.domain = arrJoin(rule.domain);
           r.ip = arrJoin(rule.ip);
-          r.port = rule.port;
-          r.sourcePort = rule.sourcePort;
-          r.vlessRoute = rule.vlessRoute;
+          r.port = rule.port != null ? String(rule.port) : undefined;
+          r.sourcePort = rule.sourcePort != null ? String(rule.sourcePort) : undefined;
+          r.vlessRoute = rule.vlessRoute != null ? String(rule.vlessRoute) : undefined;
           r.network = rule.network;
           r.sourceIP = arrJoin(rule.sourceIP);
           r.user = arrJoin(rule.user);

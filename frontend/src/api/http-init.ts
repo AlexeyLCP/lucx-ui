@@ -3,6 +3,7 @@ const CSRF_TOKEN_PATH = '/csrf-token';
 
 let csrfToken: string | null = null;
 let csrfFetchPromise: Promise<string | null> | null = null;
+let metaTokenStale = false;
 let sessionExpired = false;
 let basePathPrefix = '';
 
@@ -36,6 +37,11 @@ function readMetaToken(): string | null {
   return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || null;
 }
 
+function updateMetaToken(token: string): void {
+  const meta = document.querySelector('meta[name="csrf-token"]');
+  if (meta && typeof meta.setAttribute === 'function') meta.setAttribute('content', token);
+}
+
 async function fetchCsrfToken(): Promise<string | null> {
   try {
     const res = await fetch(basePathPrefix + CSRF_TOKEN_PATH, {
@@ -51,18 +57,47 @@ async function fetchCsrfToken(): Promise<string | null> {
   }
 }
 
+async function coalesceCsrfFetch(): Promise<string | null> {
+  if (!csrfFetchPromise) {
+    csrfFetchPromise = fetchCsrfToken().finally(() => {
+      csrfFetchPromise = null;
+    });
+  }
+  const fetched = await csrfFetchPromise;
+  if (fetched) {
+    csrfToken = fetched;
+    metaTokenStale = false;
+    updateMetaToken(fetched);
+  }
+  return fetched;
+}
+
 async function ensureCsrfToken(): Promise<string | null> {
+  if (csrfFetchPromise) {
+    const fetched = await csrfFetchPromise;
+    return fetched ?? csrfToken;
+  }
   if (csrfToken) return csrfToken;
-  const meta = readMetaToken();
-  if (meta) {
-    csrfToken = meta;
+  if (!metaTokenStale) {
+    const meta = readMetaToken();
+    if (meta) {
+      csrfToken = meta;
+      return csrfToken;
+    }
+  }
+  return coalesceCsrfFetch();
+}
+
+async function refreshCsrfToken(rejectedToken: string | null): Promise<string | null> {
+  if (csrfFetchPromise) {
+    return csrfFetchPromise;
+  }
+  if (csrfToken && rejectedToken && csrfToken !== rejectedToken) {
     return csrfToken;
   }
-  if (!csrfFetchPromise) csrfFetchPromise = fetchCsrfToken();
-  const fetched = await csrfFetchPromise;
-  csrfFetchPromise = null;
-  if (fetched) csrfToken = fetched;
-  return csrfToken;
+  csrfToken = null;
+  metaTokenStale = true;
+  return coalesceCsrfFetch();
 }
 
 function encodeForm(data: unknown): string {
@@ -117,7 +152,7 @@ async function performFetch(
   url: string,
   data: unknown,
   options: HttpRequestOptions,
-  csrfOverride?: string,
+  csrfOverride?: string | null,
 ): Promise<Response> {
   const upper = method.toUpperCase();
   const headers = new Headers(options.headers);
@@ -140,7 +175,7 @@ async function performFetch(
   }
 
   if (!SAFE_METHODS.has(upper)) {
-    const token = csrfOverride ?? (await ensureCsrfToken());
+    const token = csrfOverride !== undefined ? csrfOverride : await ensureCsrfToken();
     if (token) headers.set('X-CSRF-Token', token);
   }
 
@@ -172,13 +207,16 @@ export async function httpRequest(
   data?: unknown,
   options: HttpRequestOptions = {},
 ): Promise<HttpResponse> {
-  let res = await performFetch(method, url, data, options);
+  const upper = method.toUpperCase();
+  let sentToken: string | null = null;
+  if (!SAFE_METHODS.has(upper)) {
+    sentToken = await ensureCsrfToken();
+  }
+  let res = await performFetch(method, url, data, options, sentToken);
 
-  if (res.status === 403 && !SAFE_METHODS.has(method.toUpperCase())) {
-    csrfToken = null;
-    const fresh = await fetchCsrfToken();
+  if (res.status === 403 && !SAFE_METHODS.has(upper)) {
+    const fresh = await refreshCsrfToken(sentToken);
     if (fresh) {
-      csrfToken = fresh;
       res = await performFetch(method, url, data, options, fresh);
     }
   }
@@ -212,4 +250,6 @@ export function setupHttp(): void {
       : '';
 
   csrfToken = readMetaToken();
+  metaTokenStale = false;
+  csrfFetchPromise = null;
 }

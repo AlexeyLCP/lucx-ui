@@ -6,7 +6,11 @@ import { FinalMaskField, SniffingField } from '@/lib/xray/forms/fields';
 import { FormField, rhfZodValidate } from '@/components/form/rhf';
 import { JsonEditor } from '@/components/form';
 import { Wireguard } from '@/utils';
-import { formValuesToWirePayload, rawOutboundToFormValues } from '@/lib/xray/outbound-form-adapter';
+import {
+  formValuesToWirePayload,
+  isSupportedOutboundProtocol,
+  rawOutboundToFormValues,
+} from '@/lib/xray/outbound-form-adapter';
 import { parseOutboundLink } from '@/lib/xray/outbound-link-parser';
 import XDriveForm from '@/lib/xray/forms/transport/XDriveForm';
 import { XHttpChunkSizeSchema, XMUX_FRESH_DEFAULTS } from '@/schemas/protocols/stream/xhttp';
@@ -134,7 +138,7 @@ export default function OutboundFormModal({
     const link = linkInput.trim();
     if (!link) return;
     const parsed = await parseOutboundLink(link);
-    if (!parsed) {
+    if (!parsed || !isSupportedOutboundProtocol(parsed.protocol)) {
       messageApi.error('Wrong Link!');
       return;
     }

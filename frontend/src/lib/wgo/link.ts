@@ -20,6 +20,11 @@ export function base64UrlNoPad(s: string): string {
   return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
+function formatWgoHost(host: string): string {
+  const bare = host.trim().replace(/^\[|\]$/g, '');
+  return bare.includes(':') ? `[${bare}]` : bare;
+}
+
 // Client-side [instance] block of one preset: the local obfuscator listens on
 // loopback clientWgLocalPort and forwards to host:extPort (Phobos link spec).
 export function instanceSection(preset: WgoPreset, host: string): string {
@@ -27,7 +32,7 @@ export function instanceSection(preset: WgoPreset, host: string): string {
     '[instance]',
     'source-if = 127.0.0.1',
     `source-lport = ${preset.clientWgLocalPort}`,
-    `target = ${host}:${preset.extPort}`,
+    `target = ${formatWgoHost(host)}:${preset.extPort}`,
     `key = ${preset.key}`,
     `masking = ${preset.masking}`,
     'verbose = INFO',
@@ -53,7 +58,7 @@ export function clustermIni(preset: WgoPreset, host: string): string {
   const lines = [
     '[main]',
     `source-lport = ${preset.clientWgLocalPort}`,
-    `target = ${host}:${preset.extPort}`,
+    `target = ${formatWgoHost(host)}:${preset.extPort}`,
     `key = ${preset.key}`,
     `masking = ${preset.masking}`,
     `max-dummy = ${preset.maxDummy}`,
@@ -94,7 +99,7 @@ export function wgosocksClientConf(
     'role = client',
     'source-if = 127.0.0.1',
     'source-lport = 1080',
-    `target = ${host}:${port}`,
+    `target = ${formatWgoHost(host)}:${port}`,
     `key = ${preset.key}`,
     `masking = ${preset.masking}`,
     'verbose = INFO',

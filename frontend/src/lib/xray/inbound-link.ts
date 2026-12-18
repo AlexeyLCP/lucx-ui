@@ -56,6 +56,22 @@ function formatUrlHost(address: string): string {
   return bare.includes(':') ? `[${bare}]` : bare;
 }
 
+// Extract the bare host from a `host:port`, `[ipv6]:port`, or bare `ipv6`/`host`
+// target string without slicing bare IPv6 addresses on an internal ':'.
+function extractTargetHost(target: string | undefined): string {
+  const trimmed = (target ?? '').trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('[')) {
+    const close = trimmed.indexOf(']');
+    return close > 1 ? trimmed.slice(1, close) : trimmed.replace(/^\[|\]$/g, '');
+  }
+  const firstColon = trimmed.indexOf(':');
+  if (firstColon < 0) return trimmed;
+  // Multiple colons without brackets => bare IPv6 literal (no port suffix).
+  if (trimmed.indexOf(':', firstColon + 1) >= 0) return trimmed;
+  return trimmed.slice(0, firstColon);
+}
+
 // xHTTP headers ship as Record<string, string> on the wire (Zod schema)
 // rather than the legacy class's HeaderEntry[]. Lookup by case-folded key.
 function xhttpHostFallback(xhttp: XHttpStreamSettings | undefined): string {
@@ -586,7 +602,9 @@ export function genVlessLink(input: GenVlessLinkInput): string {
       params.set('fp', reality.settings.fingerprint);
 
       const sni =
-        reality.settings.serverName || reality.serverNames?.[0] || reality.target?.split(':')[0];
+        reality.settings.serverName ||
+        reality.serverNames?.[0] ||
+        extractTargetHost(reality.target);
 
       if (sni && sni.length > 0) params.set('sni', sni);
 
@@ -615,7 +633,7 @@ export function genVlessLink(input: GenVlessLinkInput): string {
 
   pinUnsafeFingerprintForCipherSuites(params);
   const url = new URL(
-    `vless://${applyVlessRoute(clientId, externalProxy?.vlessRoute)}@${formatUrlHost(address)}:${port}`,
+    `vless://${encodeURIComponent(applyVlessRoute(clientId, externalProxy?.vlessRoute))}@${formatUrlHost(address)}:${port}`,
   );
   for (const [key, value] of params) url.searchParams.set(key, value);
   url.hash = encodeURIComponent(remark);
@@ -699,7 +717,7 @@ function writeRealityParams(
   params.set('fp', reality.settings.fingerprint);
 
   const sni =
-    reality.settings.serverName || reality.serverNames?.[0] || reality.target?.split(':')[0];
+    reality.settings.serverName || reality.serverNames?.[0] || extractTargetHost(reality.target);
 
   if (sni && sni.length > 0) params.set('sni', sni);
 
@@ -824,8 +842,12 @@ export function genShadowsocksLink(input: GenShadowsocksLinkInput): string {
   pinUnsafeFingerprintForCipherSuites(params);
   const isSS2022 = settings.method.substring(0, 4) === '2022';
   const passwords: string[] = [];
-  if (isSS2022) passwords.push(settings.password);
-  passwords.push(clientPassword);
+  if (isSS2022) {
+    passwords.push(settings.password);
+    if (clientPassword.length > 0) passwords.push(clientPassword);
+  } else {
+    passwords.push(clientPassword.length > 0 ? clientPassword : settings.password);
+  }
 
   if (isSS2022) {
     // SIP022 (2022-blake3-*) forbids base64 userinfo: method and each key are
@@ -961,7 +983,9 @@ export function genHysteriaLink(input: GenHysteriaLinkInput): string {
     params.set('mport', hopPorts);
   }
 
-  const url = new URL(`${scheme}://${clientAuth}@${formatUrlHost(address)}:${port}`);
+  const url = new URL(
+    `${scheme}://${encodeURIComponent(clientAuth)}@${formatUrlHost(address)}:${port}`,
+  );
   for (const [key, value] of params) url.searchParams.set(key, value);
   url.hash = encodeURIComponent(remark);
   return url.toString();
@@ -1120,7 +1144,7 @@ export function genWireguardConfig(input: GenWireguardLinkInput): string {
     lines.push(`MTU = ${settings.mtu}`);
   }
   lines.push('', `# ${remark}`, '[Peer]', `PublicKey = ${pubKey}`, 'AllowedIPs = 0.0.0.0/0, ::/0');
-  lines.push(`Endpoint = ${address}:${port}`);
+  lines.push(`Endpoint = ${formatUrlHost(address)}:${port}`);
   if (peer.preSharedKey && peer.preSharedKey.length > 0) {
     lines.push(`PresharedKey = ${peer.preSharedKey}`);
   }
@@ -1217,7 +1241,7 @@ export function genAmneziaWGConfig(input: GenAmneziaWGLinkInput): string {
   if (client.preSharedKey && client.preSharedKey.length > 0) {
     lines.push(`PresharedKey = ${client.preSharedKey}`);
   }
-  lines.push('AllowedIPs = 0.0.0.0/0, ::/0', `Endpoint = ${address}:${port}`);
+  lines.push('AllowedIPs = 0.0.0.0/0, ::/0', `Endpoint = ${formatUrlHost(address)}:${port}`);
   if (typeof client.keepAlive === 'string') {
     if (!AmneziaWGKeepAliveRangeSchema.safeParse(client.keepAlive).success) return '';
     lines.push(`PersistentKeepalive = ${client.keepAlive}`);
@@ -1725,7 +1749,7 @@ export function genInboundLinks(input: GenInboundLinksInput): string {
   if (hasNoLinkFormat(inbound)) return '';
   const addr = resolveAddr(inbound, hostOverride, fallbackHostname);
   const clients = getInboundClients(inbound);
-  if (clients) {
+  if (clients && (clients.length > 0 || inbound.protocol !== 'shadowsocks')) {
     const links: string[] = [];
     for (const client of clients) {
       const entries = genAllLinks({ inbound, remark, client, hostOverride, fallbackHostname });
@@ -1886,12 +1910,9 @@ export function genCsqttLink(input: GenCsqttLinkInput): string {
   };
   const pass = (s.password ?? '').trim();
   if (!pass) return '';
-  let host = (s.subHost ?? '').trim();
-  if (host.includes(':') && !host.startsWith('[')) {
-    host = host.slice(0, host.lastIndexOf(':'));
-  }
+  let host = extractTargetHost(s.subHost);
   if (!host) {
-    host = (input.address ?? '').trim();
+    host = (input.address ?? '').trim().replace(/^\[|\]$/g, '');
   }
   if (!host) return '';
   let port = input.inbound.port || 46000;
@@ -1935,7 +1956,8 @@ export function genQwdttLink(input: GenQwdttLinkInput): string {
       const p = Number(la.slice(la.lastIndexOf(':') + 1));
       if (Number.isFinite(p) && p > 0) dtlsPort = p;
     }
-    peer = host.includes(':') && !host.startsWith('[') ? host : `${host}:${dtlsPort}`;
+    const hasExplicitPort = /^\[[^\]]+\]:\d+$/.test(host) || /^[^:]+:\d+$/.test(host);
+    peer = hasExplicitPort ? host : `${formatUrlHost(host)}:${dtlsPort}`;
   }
   const name = (input.remark || s.remark || 'qWDTT').trim() || 'qWDTT';
   const q = new URLSearchParams();
@@ -2167,8 +2189,9 @@ function awgTimerEmit(v: string | number | undefined): string {
 
 export function genAwgLink(input: GenAwgLinkInput): string {
   const { settings, address, port, remark = '', peerIndex } = input;
-  const peer = awgPeerShape(settings.clients[peerIndex]);
-  if (!peer) return '';
+  const rawPeer = settings.clients?.[peerIndex];
+  if (!rawPeer) return '';
+  const peer = awgPeerShape(rawPeer);
   const localInbound = input.nodeId === null;
   const hostSupports3 = input.hostAwgSupport?.moduleAwg3 ?? false;
   const hostSupports31 = input.hostAwgSupport?.moduleAwg31 ?? false;
@@ -2181,8 +2204,9 @@ export function genAwgLink(input: GenAwgLinkInput): string {
     const pubKey = Wireguard.generateKeypair(settings.privateKey).publicKey;
     if (pubKey.length > 0) url.searchParams.set('publickey', pubKey);
   }
-  if (peer.allowedIPs.length > 0 && peer.allowedIPs[0]) {
-    url.searchParams.set('address', peer.allowedIPs[0]);
+  const allowedAddresses = peer.allowedIPs.filter(Boolean);
+  if (allowedAddresses.length > 0) {
+    url.searchParams.set('address', allowedAddresses.join(','));
   }
   if (typeof settings.mtu === 'number' && settings.mtu > 0) {
     url.searchParams.set('mtu', String(settings.mtu));
@@ -2262,8 +2286,9 @@ export function genAwgLink(input: GenAwgLinkInput): string {
 
 export function genAwgConfig(input: GenAwgLinkInput): string {
   const { settings, address, port, remark = '', peerIndex } = input;
-  const peer = awgPeerShape(settings.clients[peerIndex]);
-  if (!peer) return '';
+  const rawPeer = settings.clients?.[peerIndex];
+  if (!rawPeer) return '';
+  const peer = awgPeerShape(rawPeer);
   const localInbound = input.nodeId === null;
   const hostSupports3 = input.hostAwgSupport?.moduleAwg3 ?? false;
   const hostSupports31 = input.hostAwgSupport?.moduleAwg31 ?? false;
@@ -2271,12 +2296,14 @@ export function genAwgConfig(input: GenAwgLinkInput): string {
   const pubKey =
     settings.privateKey.length > 0 ? Wireguard.generateKeypair(settings.privateKey).publicKey : '';
 
-  let txt = `[Interface]\n`;
-  txt += `PrivateKey = ${peer.privateKey ?? ''}\n`;
-  txt += `Address = ${peer.allowedIPs[0] ?? ''}\n`;
-  txt += `DNS = ${settings.dns || '1.1.1.1, 1.0.0.1'}\n`;
+  const lines: string[] = [
+    '[Interface]',
+    `PrivateKey = ${peer.privateKey ?? ''}`,
+    `Address = ${peer.allowedIPs.filter(Boolean).join(', ')}`,
+    `DNS = ${settings.dns || '1.1.1.1, 1.0.0.1'}`,
+  ];
   if (typeof settings.mtu === 'number' && settings.mtu > 0) {
-    txt += `MTU = ${settings.mtu}\n`;
+    lines.push(`MTU = ${settings.mtu}`);
   }
   // AWG obfuscation params in [Interface], gated by awgVersion (the server
   // ceiling — see genAwgLink). S3/S4 and I1-I5 are AWG v2+; HeaderProtectionKey
@@ -2287,21 +2314,19 @@ export function genAwgConfig(input: GenAwgLinkInput): string {
     input.awgVersionOverride && awgVersionAtLeast(ceiling, input.awgVersionOverride)
       ? input.awgVersionOverride
       : ceiling;
-  if (settings.jc) txt += `Jc = ${settings.jc}\n`;
-  if (settings.jmin) txt += `Jmin = ${settings.jmin}\n`;
-  if (settings.jmax) txt += `Jmax = ${settings.jmax}\n`;
+  if (settings.jc) lines.push(`Jc = ${settings.jc}`);
+  if (settings.jmin) lines.push(`Jmin = ${settings.jmin}`);
+  if (settings.jmax) lines.push(`Jmax = ${settings.jmax}`);
   // Written always, zeros included: 0 means "do not pad", and a dropped line
   // makes the client pad to its own default instead. Only the version gates.
-  txt += `S1 = ${settings.s1}\n`;
-  txt += `S2 = ${settings.s2}\n`;
+  lines.push(`S1 = ${settings.s1}`, `S2 = ${settings.s2}`);
   if (awgVersionAtLeast(override, '2')) {
-    txt += `S3 = ${settings.s3}\n`;
-    txt += `S4 = ${settings.s4}\n`;
+    lines.push(`S3 = ${settings.s3}`, `S4 = ${settings.s4}`);
   }
-  if ((settings.h1 ?? '').trim()) txt += `H1 = ${settings.h1}\n`;
-  if ((settings.h2 ?? '').trim()) txt += `H2 = ${settings.h2}\n`;
-  if ((settings.h3 ?? '').trim()) txt += `H3 = ${settings.h3}\n`;
-  if ((settings.h4 ?? '').trim()) txt += `H4 = ${settings.h4}\n`;
+  if ((settings.h1 ?? '').trim()) lines.push(`H1 = ${settings.h1}`);
+  if ((settings.h2 ?? '').trim()) lines.push(`H2 = ${settings.h2}`);
+  if ((settings.h3 ?? '').trim()) lines.push(`H3 = ${settings.h3}`);
+  if ((settings.h4 ?? '').trim()) lines.push(`H4 = ${settings.h4}`);
   // Verbatim CPS tags ("<b 0xHEX>"), AWG v2+, and budgeted all-or-nothing like
   // every Go renderer: a set the kernel cannot read back must not be shown.
   if (
@@ -2317,7 +2342,7 @@ export function genAwgConfig(input: GenAwgLinkInput): string {
       ['I5', settings.i5],
     ];
     for (const [key, value] of iFields) {
-      if (awgPortableIField(value)) txt += `${key} = ${(value ?? '').trim()}\n`;
+      if (awgPortableIField(value)) lines.push(`${key} = ${(value ?? '').trim()}`);
     }
   }
   // HeaderProtectionKey (AWG3) — written only at version '3'. Older awg-quick
@@ -2327,12 +2352,12 @@ export function genAwgConfig(input: GenAwgLinkInput): string {
     awgVersionFieldsAllowed(awgVersionAtLeast(override, '3'), localInbound, hostSupports3) &&
     (settings.headerProtectionKey ?? '').trim()
   ) {
-    txt += `HeaderProtectionKey = ${settings.headerProtectionKey}\n`;
+    lines.push(`HeaderProtectionKey = ${settings.headerProtectionKey}`);
   }
   // AWG3 device-level timers/padding — "0"/empty = kernel default. Only for v3.
   // Values may be inclusive ranges ("100-500") and pass through verbatim.
   if (awgVersionFieldsAllowed(awgVersionAtLeast(override, '3'), localInbound, hostSupports3)) {
-    const lines: Array<[string, string]> = [
+    const timerLines: Array<[string, string]> = [
       ['ContentPaddingAddition', awgTimerEmit(settings.contentPaddingAddition)],
       ['RekeyAfterTime', awgTimerEmit(settings.rekeyAfterTime)],
       ['RekeyTimeout', awgTimerEmit(settings.rekeyTimeout)],
@@ -2340,28 +2365,33 @@ export function genAwgConfig(input: GenAwgLinkInput): string {
       ['KeepaliveTimeout', awgTimerEmit(settings.keepaliveTimeout)],
       ['MaxHandshakeAttempts', awgTimerEmit(settings.maxHandshakeAttempts)],
     ];
-    for (const [key, val] of lines) {
-      if (val) txt += `${key} = ${val}\n`;
+    for (const [key, val] of timerLines) {
+      if (val) lines.push(`${key} = ${val}`);
     }
   }
   if (awgVersionFieldsAllowed(awgVersionAtLeast(override, '3.1'), localInbound, hostSupports31)) {
-    if (settings.randomTrailers) txt += `RandomTrailers = on\n`;
-    if (settings.disableCookies) txt += `DisableCookies = on\n`;
+    if (settings.randomTrailers) lines.push('RandomTrailers = on');
+    if (settings.disableCookies) lines.push('DisableCookies = on');
   }
 
-  txt += `\n# ${remark}\n`;
-  txt += `[Peer]\n`;
-  txt += `PublicKey = ${pubKey}\n`;
-  txt += `AllowedIPs = 0.0.0.0/0, ::/0\n`;
-  txt += `Endpoint = ${formatUrlHost(address)}:${port}`;
+  lines.push(
+    '',
+    `# ${remark}`,
+    '[Peer]',
+    `PublicKey = ${pubKey}`,
+    'AllowedIPs = 0.0.0.0/0, ::/0',
+    `Endpoint = ${formatUrlHost(address)}:${port}`,
+  );
   if (peer.preSharedKey && peer.preSharedKey.length > 0) {
-    txt += `\nPresharedKey = ${peer.preSharedKey}`;
+    lines.push(`PresharedKey = ${peer.preSharedKey}`);
   }
   {
     const ka = collapseKeepaliveForVersion(peer.keepAlive, awgVersionAtLeast(override, '3'));
-    if (ka) txt += `\nPersistentKeepalive = ${ka}\n`;
+    if (ka) {
+      lines.push(`PersistentKeepalive = ${ka}`, '');
+    }
   }
-  return txt;
+  return joinConfLines(lines);
 }
 
 export function genAwgConfigs(input: GenInboundLinksInput): string {

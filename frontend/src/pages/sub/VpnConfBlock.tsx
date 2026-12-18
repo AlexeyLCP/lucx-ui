@@ -18,16 +18,21 @@ export default function VpnConfBlock({
   rowTitle: string;
   label: string;
 }) {
-  const [text, setText] = useState('');
+  const [resolved, setResolved] = useState<{ link: string; text: string }>({ link: '', text: '' });
   useEffect(() => {
     let cancelled = false;
-    void vpnConfFromLink(link).then((conf) => {
-      if (!cancelled && conf) setText(conf);
-    });
+    void vpnConfFromLink(link)
+      .then((conf) => {
+        if (!cancelled) setResolved({ link, text: conf || '' });
+      })
+      .catch(() => {
+        if (!cancelled) setResolved({ link, text: '' });
+      });
     return () => {
       cancelled = true;
     };
   }, [link]);
+  const text = resolved.link === link ? resolved.text : '';
   if (!text) return null;
   const remark = /^#\s?(.*)$/m.exec(text)?.[1]?.trim() || rowTitle;
   return (
