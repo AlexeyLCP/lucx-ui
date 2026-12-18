@@ -114,3 +114,42 @@ func TestMasterdnsInstanceFromInbound(t *testing.T) {
 		t.Fatal("non-masterdns inbound must not match")
 	}
 }
+
+func TestMasterdnsInstanceFingerprintChangesOnEdit(t *testing.T) {
+	dir := t.TempDir()
+	prev := tunnelDir
+	tunnelDir = func() string { return dir }
+	t.Cleanup(func() { tunnelDir = prev })
+
+	base := &model.Inbound{
+		Protocol: model.Masterdns,
+		Enable:   true,
+		Port:     5300,
+		Settings: `{"domains":"v.example.com","secret":"0123456789abcdef0123456789abcdef","encryption":2,"routeThroughXray":false}`,
+	}
+	baseInst, ok := MasterdnsInstanceFromInbound(base)
+	if !ok {
+		t.Fatal("base MasterdnsInstanceFromInbound failed")
+	}
+	baseFP := baseInst.Fingerprint()
+
+	mutations := []struct {
+		name string
+		ib   *model.Inbound
+	}{
+		{"domain change", &model.Inbound{Protocol: model.Masterdns, Enable: true, Port: 5300, Settings: `{"domains":"v2.example.com","secret":"0123456789abcdef0123456789abcdef","encryption":2,"routeThroughXray":false}`}},
+		{"secret rotation", &model.Inbound{Protocol: model.Masterdns, Enable: true, Port: 5300, Settings: `{"domains":"v.example.com","secret":"fedcba9876543210fedcba9876543210","encryption":2,"routeThroughXray":false}`}},
+		{"cipher change", &model.Inbound{Protocol: model.Masterdns, Enable: true, Port: 5300, Settings: `{"domains":"v.example.com","secret":"0123456789abcdef0123456789abcdef","encryption":3,"routeThroughXray":false}`}},
+		{"port change", &model.Inbound{Protocol: model.Masterdns, Enable: true, Port: 5353, Settings: `{"domains":"v.example.com","secret":"0123456789abcdef0123456789abcdef","encryption":2,"routeThroughXray":false}`}},
+		{"routeThroughXray change", &model.Inbound{Protocol: model.Masterdns, Enable: true, Port: 5300, Settings: `{"domains":"v.example.com","secret":"0123456789abcdef0123456789abcdef","encryption":2,"routeThroughXray":true,"routeXrayPort":51000}`}},
+	}
+	for _, tc := range mutations {
+		inst, ok := MasterdnsInstanceFromInbound(tc.ib)
+		if !ok {
+			t.Fatalf("%s: MasterdnsInstanceFromInbound failed", tc.name)
+		}
+		if inst.Fingerprint() == baseFP {
+			t.Errorf("%s: fingerprint did not change (sidecar would not restart)", tc.name)
+		}
+	}
+}

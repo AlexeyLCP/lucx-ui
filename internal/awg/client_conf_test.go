@@ -140,18 +140,48 @@ func TestRenderClientConf_I1StripsNewline(t *testing.T) {
 func TestRenderClientConf_SourceIP(t *testing.T) {
 	v4 := &model.AwgOutbound{Id: 2, Settings: `{"privateKey":"k","address":"10.9.0.5/32","publicKey":"pub","endpoint":"203.0.113.7:51820","sourceIP":"198.51.100.9"}`}
 	conf := renderClientConf(mustClientInstance(t, v4))
-	if !strings.Contains(conf, "PostUp = ip -4 route replace 203.0.113.7/32 dev %i src 198.51.100.9") {
-		t.Fatalf("v4 source pin missing:\n%s", conf)
+	if strings.Contains(conf, "dev %i") {
+		t.Fatalf("v4 source pin must never route endpoint into %%i:\n%s", conf)
+	}
+	for _, want := range []string{
+		"PostUp = r=$(ip -4 route get 203.0.113.7 | head -n1)",
+		`[ "$dev" != "%i" ]`,
+		`ip -4 route replace 203.0.113.7/32 $gw dev "$dev" src 198.51.100.9`,
+		"PostDown = ip -4 route del 203.0.113.7/32 src 198.51.100.9 2>/dev/null || true",
+	} {
+		if !strings.Contains(conf, want) {
+			t.Fatalf("v4 source pin missing %q:\n%s", want, conf)
+		}
 	}
 	v6 := &model.AwgOutbound{Id: 3, Settings: `{"privateKey":"k","address":"fd00::5/128","publicKey":"pub","endpoint":"[2606:4700::1111]:51820","sourceIP":"fd00::9"}`}
 	conf = renderClientConf(mustClientInstance(t, v6))
-	if !strings.Contains(conf, "PostUp = ip -6 route replace 2606:4700::1111/128 dev %i src fd00::9") {
-		t.Fatalf("v6 source pin missing:\n%s", conf)
+	if strings.Contains(conf, "dev %i") {
+		t.Fatalf("v6 source pin must never route endpoint into %%i:\n%s", conf)
+	}
+	for _, want := range []string{
+		"PostUp = r=$(ip -6 route get 2606:4700::1111 | head -n1)",
+		`ip -6 route replace 2606:4700::1111/128 $gw dev "$dev" src fd00::9`,
+		"PostDown = ip -6 route del 2606:4700::1111/128 src fd00::9 2>/dev/null || true",
+	} {
+		if !strings.Contains(conf, want) {
+			t.Fatalf("v6 source pin missing %q:\n%s", want, conf)
+		}
+	}
+	// Mismatched IP families (IPv4 sourceIP with IPv6 endpoint, or vice versa) must not emit broken hooks.
+	mismatch1 := &model.AwgOutbound{Id: 7, Settings: `{"privateKey":"k","address":"10.9.0.5/32","publicKey":"pub","endpoint":"[2606:4700::1111]:51820","sourceIP":"198.51.100.9"}`}
+	conf = renderClientConf(mustClientInstance(t, mismatch1))
+	if strings.Contains(conf, "PostUp") || strings.Contains(conf, "PostDown") {
+		t.Fatalf("v4 sourceIP + v6 endpoint must not render hooks:\n%s", conf)
+	}
+	mismatch2 := &model.AwgOutbound{Id: 8, Settings: `{"privateKey":"k","address":"fd00::5/128","publicKey":"pub","endpoint":"203.0.113.7:51820","sourceIP":"fd00::9"}`}
+	conf = renderClientConf(mustClientInstance(t, mismatch2))
+	if strings.Contains(conf, "PostUp") || strings.Contains(conf, "PostDown") {
+		t.Fatalf("v6 sourceIP + v4 endpoint must not render hooks:\n%s", conf)
 	}
 	// No SourceIP (every existing row) → byte-identical .conf, no hooks ever.
 	plain := &model.AwgOutbound{Id: 4, Settings: `{"privateKey":"k","address":"10.9.0.5/32","publicKey":"pub","endpoint":"203.0.113.7:51820"}`}
 	conf = renderClientConf(mustClientInstance(t, plain))
-	if strings.Contains(conf, "PostUp") {
+	if strings.Contains(conf, "PostUp") || strings.Contains(conf, "PostDown") {
 		t.Fatalf("empty sourceIP must not render hooks:\n%s", conf)
 	}
 	// A hostile sourceIP from a pasted payload cannot reach the hook line.

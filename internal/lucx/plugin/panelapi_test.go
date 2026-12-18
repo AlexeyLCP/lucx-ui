@@ -122,7 +122,7 @@ func TestPluginPanelAllowedMatrix(t *testing.T) {
 	if err := os.MkdirAll(dir("px-demo"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	manifest := `{"id":"px-demo","name":"Px","version":"1.0.0","apiVersion":1,"type":"sidecar","entrypoint":"run.sh","permissions":{"panelApi":["inbounds:read","clients:write","server:*"],"panelApi_note":""} }`
+	manifest := `{"id":"px-demo","name":"Px","version":"1.0.0","apiVersion":1,"type":"sidecar","entrypoint":"run.sh","permissions":{"panelApi":["inbounds:read","clients:write","server:*","tunnel:*","sidecar-outbounds:*"],"panelApi_note":""} }`
 	manifest = strings.Replace(manifest, `,"panelApi_note":""`, "", 1)
 	if err := os.WriteFile(manifestPath("px-demo"), []byte(manifest), 0o600); err != nil {
 		t.Fatal(err)
@@ -140,6 +140,31 @@ func TestPluginPanelAllowedMatrix(t *testing.T) {
 		{"/server/importDB", http.MethodPost, false},
 		{"/server/getDb", http.MethodPost, false},
 		{"/server/updatePanel", http.MethodPost, false},
+		{"/server/setUpdateChannel", http.MethodPost, false},
+		{"/server/installXray/:version", http.MethodPost, false},
+		{"/server/updateGeofile", http.MethodPost, false},
+		{"/server/updateGeofile/:fileName", http.MethodPost, false},
+		{"/server/logs/:count", http.MethodPost, false},
+		{"/server/xraylogs/:count", http.MethodPost, false},
+		{"/server/amneziawglogs/:count", http.MethodPost, false},
+		{"/server/restartAwg", http.MethodPost, false},
+		{"/server/rebuildAwgModule", http.MethodPost, false},
+		{"/server/uninstallAwgModule", http.MethodPost, false},
+		{"/server/enableBbr", http.MethodPost, false},
+		{"/server/disableBbr", http.MethodPost, false},
+		{"/server/getWebCertFiles", http.MethodGet, false},
+		{"/server/getConfigJson", http.MethodGet, false},
+		{"/server/getRemoteCertHash", http.MethodPost, false},
+		{"/server/scanRealityTarget", http.MethodPost, false},
+		{"/server/scanRealityTargets", http.MethodPost, false},
+		{"/tunnel/naive/status", http.MethodGet, true},
+		{"/tunnel/naive/upload", http.MethodPost, false},
+		{"/tunnel/qwdtt/download", http.MethodPost, false},
+		{"/tunnel/aivpn/deleteBinary", http.MethodPost, false},
+		{"/tunnel/tproxy/uploadSite", http.MethodPost, false},
+		{"/sidecar-outbounds/list", http.MethodGet, true},
+		{"/sidecar-outbounds/upload/:protocol", http.MethodPost, false},
+		{"/sidecar-outbounds/deleteBinary/:protocol", http.MethodPost, false},
 		{"/plugins/status", http.MethodGet, false},
 		{"/setting/allSetting/getAllSetting", http.MethodGet, false},
 		{"/xray/getXrayConfig", http.MethodGet, false},
@@ -147,6 +172,8 @@ func TestPluginPanelAllowedMatrix(t *testing.T) {
 		{"/hosts/list", http.MethodGet, false},
 		{"/backuptotgbot", http.MethodPost, false},
 		{"/unknown", http.MethodGet, false},
+		{"", http.MethodGet, false},
+		{"noslash", http.MethodGet, false},
 	}
 	for _, cc := range cases {
 		if got := PluginPanelAllowed("px-demo", cc.rel, cc.method); got != cc.want {

@@ -23,7 +23,7 @@ EOF
     cat > /etc/fail2ban/filter.d/3x-ipl.conf << 'EOF'
 [Definition]
 datepattern = ^%%Y/%%m/%%d %%H:%%M:%%S
-failregex   = \[LIMIT_IP\]\s*Email\s*=\s*<F-USER>.+</F-USER>\s*\|\|\s*Disconnecting OLD IP\s*=\s*<ADDR>\s*\|\|\s*Timestamp\s*=\s*\d+
+failregex   = \[LIMIT_IP\]\s*Email\s*=\s*<F-USER>[^|$`"'\\;&<>(){}\[\]\s]+</F-USER>\s*\|\|\s*Disconnecting OLD IP\s*=\s*<ADDR>\s*\|\|\s*Timestamp\s*=\s*\d+
 ignoreregex =
 EOF
 
@@ -54,11 +54,11 @@ actioncheck = <iptables> -n -L <chain> | grep -q 'f2b-<name>[ \t]'
 
 actionban = <iptables> -I f2b-<name> 1 -s <ip> -p tcp -m multiport ! --dports <exemptports> -j <blocktype>
             <iptables> -I f2b-<name> 1 -s <ip> -p udp -m multiport ! --dports <exemptports> -j <blocktype>
-            echo "\$(date +"%%Y/%%m/%%d %%H:%%M:%%S")   BAN   [Email] = <F-USER> [IP] = <ip> banned for <bantime> seconds." >> $LOG_FOLDER/3xipl-banned.log
+            printf '%%s   BAN   [Email] = %%s [IP] = %%s banned for %%s seconds.\n' "\$(date +"%%Y/%%m/%%d %%H:%%M:%%S")" '<F-USER>' '<ip>' '<bantime>' >> "$LOG_FOLDER/3xipl-banned.log"
 
 actionunban = <iptables> -D f2b-<name> -s <ip> -p tcp -m multiport ! --dports <exemptports> -j <blocktype>
               <iptables> -D f2b-<name> -s <ip> -p udp -m multiport ! --dports <exemptports> -j <blocktype>
-              echo "\$(date +"%%Y/%%m/%%d %%H:%%M:%%S")   UNBAN   [Email] = <F-USER> [IP] = <ip> unbanned." >> $LOG_FOLDER/3xipl-banned.log
+              printf '%%s   UNBAN   [Email] = %%s [IP] = %%s unbanned.\n' "\$(date +"%%Y/%%m/%%d %%H:%%M:%%S")" '<F-USER>' '<ip>' >> "$LOG_FOLDER/3xipl-banned.log"
 
 [Init]
 name = default

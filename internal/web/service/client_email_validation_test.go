@@ -29,6 +29,17 @@ func TestValidateClientEmail(t *testing.T) {
 		"tab\there",
 		"new\nline",
 		"\x7fdelete",
+		"$(id)",
+		"`id`",
+		`a";id;"`,
+		"a'b",
+		"a;id",
+		"a|id",
+		"a&id",
+		"a$HOME",
+		"a>out",
+		"a<in",
+		"a{b}",
 	}
 	for _, email := range invalid {
 		if err := validateClientEmail(email); err == nil {
