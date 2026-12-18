@@ -10,7 +10,7 @@ import (
 // TestSQLitePoolAppliesPragmasToEveryConnection verifies that per-connection
 // SQLite PRAGMAs (cache_size, temp_store, busy_timeout) are applied via the
 // driver ConnectHook to every connection in the pool, not only the first one,
-// and that CloseDB resets the global db pointer to nil.
+// and that CloseDB is idempotent while subsequent queries fail gracefully.
 func TestSQLitePoolAppliesPragmasToEveryConnection(t *testing.T) {
 	t.Setenv("XUI_DB_CACHE_MB", "16")
 	t.Setenv("XUI_DB_MMAP_MB", "64")
@@ -79,7 +79,13 @@ func TestSQLitePoolAppliesPragmasToEveryConnection(t *testing.T) {
 	if err := CloseDB(); err != nil {
 		t.Fatalf("CloseDB: %v", err)
 	}
-	if GetDB() != nil {
-		t.Fatal("GetDB() != nil after CloseDB()")
+	// Repeated CloseDB must be a safe no-op and queries on the closed pool must
+	// return an error rather than panicking with nil dereference.
+	if err := CloseDB(); err != nil {
+		t.Fatalf("second CloseDB: %v", err)
+	}
+	var one int
+	if err := GetDB().Raw("SELECT 1").Scan(&one).Error; err == nil {
+		t.Fatal("expected query after CloseDB to return error")
 	}
 }

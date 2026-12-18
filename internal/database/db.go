@@ -3799,9 +3799,7 @@ func CloseDB() error {
 // LUCX-HOOK: caller holds the database lifecycle lock.
 func closeDB() error {
 	if db != nil {
-		cur := db
-		db = nil
-		sqlDB, err := cur.DB()
+		sqlDB, err := db.DB()
 		if err != nil {
 			return err
 		}

@@ -43,7 +43,7 @@ func TestPackSidecarsSupplyChainHardening(t *testing.T) {
 	}
 
 	shaPinRe := regexp.MustCompile(`^[0-9a-f]{40}$`)
-	for _, varName := range []string{"MTPROTO_ZIG_SHA", "MIERU_SHA", "ANYTLS_SHA"} {
+	for _, varName := range []string{"ZIG_REF", "MIERU_REF", "ANYTLS_REF"} {
 		re := regexp.MustCompile(varName + `="([^"]+)"`)
 		m := re.FindStringSubmatch(src)
 		if len(m) != 2 || !shaPinRe.MatchString(m[1]) {

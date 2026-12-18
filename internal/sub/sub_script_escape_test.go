@@ -25,7 +25,7 @@ func TestServeSubPageEscapesScriptClosingAndSpecialChars(t *testing.T) {
 
 	ctrl := &SUBController{}
 	maliciousBase := `</script><script>alert(1)&` + "\u2028\u2029"
-	ctrl.serveSubPage(c, maliciousBase, PageData{SubID: "test"})
+	ctrl.serveSubPage(c, maliciousBase, PageData{SId: "test"})
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
