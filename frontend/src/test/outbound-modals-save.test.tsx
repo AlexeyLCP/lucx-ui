@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, screen } from '@testing-library/react';
 
-import { sidecarOutboundsApi } from '@/api/sidecar-outbounds';
-import { awgOutboundsApi } from '@/api/awg-outbounds';
+import { sidecarOutboundsApi, type SidecarOutbound } from '@/api/sidecar-outbounds';
+import { awgOutboundsApi, type AwgOutbound } from '@/api/awg-outbounds';
 import { SidecarOutboundFormModal } from '@/pages/xray/sidecar-outbounds/SidecarOutboundFormModal';
 import { AwgOutboundFormModal } from '@/pages/xray/awg-outbounds/AwgOutboundFormModal';
 import { Msg } from '@/utils';
@@ -37,7 +37,7 @@ describe('SidecarOutboundFormModal & AwgOutboundFormModal save handling', () => 
 
     const updateSpy = vi
       .spyOn(sidecarOutboundsApi, 'update')
-      .mockResolvedValueOnce(new Msg(false, 'validation failed', null))
+      .mockResolvedValueOnce(new Msg<SidecarOutbound>(false, 'validation failed', null))
       .mockResolvedValueOnce(new Msg(true, 'ok', initial));
 
     const onSaved = vi.fn();
@@ -102,7 +102,7 @@ describe('SidecarOutboundFormModal & AwgOutboundFormModal save handling', () => 
 
     const updateSpy = vi
       .spyOn(awgOutboundsApi, 'update')
-      .mockResolvedValueOnce(new Msg(false, 'invalid endpoint', null));
+      .mockResolvedValueOnce(new Msg<AwgOutbound>(false, 'invalid endpoint', null));
 
     const onSaved = vi.fn();
     const onClose = vi.fn();
