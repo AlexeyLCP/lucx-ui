@@ -484,7 +484,7 @@ func (a *SUBController) maybeServeSubPage(c *gin.Context, format string) bool {
 		// Keep the browser HTML info page accessible (usage/expiry/sub URL)
 		// without embedding raw proxy URIs that would bypass HWID limits.
 		page.Result = []string{}
-		page.LinkRemarks = map[string]string{}
+		page.LinkRemarks = []string{}
 	}
 	page.Format = format
 	a.serveSubPage(c, page.BasePath, page)
