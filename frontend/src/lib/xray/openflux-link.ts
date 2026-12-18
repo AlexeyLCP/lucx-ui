@@ -55,12 +55,17 @@ export function openfluxContext(input: OpenfluxLinkInput): string {
   );
 }
 
+function formatHostPort(host: string, port: number): string {
+  const bare = host.replace(/^\[|\]$/g, '');
+  return bare.includes(':') ? `[${bare}]:${port}` : `${bare}:${port}`;
+}
+
 export function encodeOpenfluxLink(input: OpenfluxLinkInput): string {
   const secret = input.secret.trim();
   const host = input.host.trim();
   if (secret.length < 16 || !host || input.port < 1) return '';
   const transports: { type: string; priority: number; dial?: string; url?: string }[] = [
-    { type: 'direct', priority: 100, dial: `${host}:${input.port}` },
+    { type: 'direct', priority: 100, dial: formatHostPort(host, input.port) },
   ];
   // LUCX-HOOK (#148): same priority order as the Go side — descending
   // upstream carrier order under the direct-first scheme.

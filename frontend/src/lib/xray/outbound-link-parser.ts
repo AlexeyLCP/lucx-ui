@@ -508,12 +508,39 @@ function applySecurityParams(stream: Raw, params: URLSearchParams): void {
   }
 }
 
-function decodeRemark(url: URL): string {
+function decodeUrlComponentSafe(raw: string): string {
   try {
-    return decodeURIComponent(url.hash.replace(/^#/, ''));
+    return decodeURIComponent(raw);
   } catch {
-    return url.hash.replace(/^#/, '');
+    return raw;
   }
+}
+
+function stripIpv6Brackets(host: string): string {
+  return host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host;
+}
+
+function splitHostPort(hostPort: string): { host: string; port: number } | null {
+  if (hostPort.startsWith('[')) {
+    const close = hostPort.indexOf(']');
+    if (close < 0) return null;
+    const rest = hostPort.slice(close + 1);
+    if (!rest.startsWith(':')) return null;
+    return {
+      host: hostPort.slice(1, close),
+      port: Number(rest.slice(1)) || 443,
+    };
+  }
+  const colon = hostPort.lastIndexOf(':');
+  if (colon < 0) return null;
+  return {
+    host: hostPort.slice(0, colon),
+    port: Number(hostPort.slice(colon + 1)) || 443,
+  };
+}
+
+function decodeRemark(url: URL): string {
+  return decodeUrlComponentSafe(url.hash.replace(/^#/, ''));
 }
 
 export function parseVmessLink(link: string): Raw | null {
@@ -613,8 +640,8 @@ function parseUrlLink(link: string, expectedProto: string): URL | null {
 export function parseVlessLink(link: string): Raw | null {
   const url = parseUrlLink(link, 'vless');
   if (!url) return null;
-  const id = url.username;
-  const address = url.hostname;
+  const id = decodeUrlComponentSafe(url.username);
+  const address = stripIpv6Brackets(url.hostname);
   const port = Number(url.port) || 443;
   const params = url.searchParams;
   const network = params.get('type') ?? 'tcp';
@@ -640,8 +667,8 @@ export function parseVlessLink(link: string): Raw | null {
 export function parseTrojanLink(link: string): Raw | null {
   const url = parseUrlLink(link, 'trojan');
   if (!url) return null;
-  const password = url.username;
-  const address = url.hostname;
+  const password = decodeUrlComponentSafe(url.username);
+  const address = stripIpv6Brackets(url.hostname);
   const port = Number(url.port) || 443;
   const params = url.searchParams;
   const network = params.get('type') ?? 'tcp';
@@ -703,10 +730,10 @@ export function parseShadowsocksLink(link: string): Raw | null {
       }
     }
     const hostPort = core.slice(atIndex + 1).replace(/\/+$/, '');
-    const colon = hostPort.lastIndexOf(':');
-    if (colon < 0) return null;
-    host = hostPort.slice(0, colon);
-    port = Number(hostPort.slice(colon + 1)) || 443;
+    const parsedHostPort = splitHostPort(hostPort);
+    if (!parsedHostPort) return null;
+    host = parsedHostPort.host;
+    port = parsedHostPort.port;
   } else {
     let decoded: string;
     try {
@@ -717,11 +744,10 @@ export function parseShadowsocksLink(link: string): Raw | null {
     const at = decoded.indexOf('@');
     if (at < 0) return null;
     userInfo = decoded.slice(0, at);
-    const hostPort = decoded.slice(at + 1);
-    const colon = hostPort.lastIndexOf(':');
-    if (colon < 0) return null;
-    host = hostPort.slice(0, colon);
-    port = Number(hostPort.slice(colon + 1)) || 443;
+    const parsedHostPort = splitHostPort(decoded.slice(at + 1));
+    if (!parsedHostPort) return null;
+    host = parsedHostPort.host;
+    port = parsedHostPort.port;
   }
   const sep = userInfo.indexOf(':');
   const method = sep < 0 ? '2022-blake3-aes-128-gcm' : userInfo.slice(0, sep);
@@ -751,8 +777,10 @@ export function parseHysteria2Link(link: string): Raw | null {
   // network branch is the dedicated 'hysteria' transport — the modal's
   // newStreamSlice('hysteria') initializer fills in receive-window
   // defaults; we override the user-set fields here.
-  const auth = url.username;
-  const address = url.hostname;
+  const user = decodeUrlComponentSafe(url.username);
+  const pass = decodeUrlComponentSafe(url.password);
+  const auth = url.password ? `${user}:${pass}` : user;
+  const address = stripIpv6Brackets(url.hostname);
   const port = Number(url.port) || 443;
   const params = url.searchParams;
   const alpn = params.get('alpn');

@@ -1043,3 +1043,27 @@ export function formValuesToWirePayload(values: OutboundFormValues): WireOutboun
   }
   return result;
 }
+
+const SUPPORTED_OUTBOUND_PROTOCOLS = new Set([
+  'vmess',
+  'vless',
+  'trojan',
+  'shadowsocks',
+  'socks',
+  'http',
+  'wireguard',
+  'amneziawg',
+  'hysteria',
+  'masque',
+  'freedom',
+  'blackhole',
+  'dns',
+  'loopback',
+]);
+
+// Reports whether rawOutboundToFormValues natively supports `protocol` (as
+// opposed to opaque sidecar share schemes like naive:// or mieru:// that must
+// not be silently coerced into an empty vless outbound in OutboundFormModal).
+export function isSupportedOutboundProtocol(protocol: unknown): boolean {
+  return typeof protocol === 'string' && SUPPORTED_OUTBOUND_PROTOCOLS.has(protocol.toLowerCase());
+}
