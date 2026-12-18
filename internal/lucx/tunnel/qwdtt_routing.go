@@ -59,7 +59,7 @@ func ensureQwdttXrayRouting(inst Instance) {
 	ensureQwdttXrayRoutingCtx(context.Background(), inst)
 }
 
-func shouldStripQwdttMasquerade(core CoreName) bool {
+func shouldStripQwdttMasquerade(core Name) bool {
 	return core == Qwdtt
 }
 

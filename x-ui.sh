@@ -2953,7 +2953,7 @@ findtime=32
 bantime=${bantime}m
 EOF
 
-    cat << EOF > /etc/fail2ban/filter.d/3x-ipl.conf || return 1
+    cat << 'EOF' > /etc/fail2ban/filter.d/3x-ipl.conf || return 1
 [Definition]
 datepattern = ^%%Y/%%m/%%d %%H:%%M:%%S
 failregex   = \[LIMIT_IP\]\s*Email\s*=\s*<F-USER>[^|$`"'\\;&<>(){}\[\]\s]+</F-USER>\s*\|\|\s*Disconnecting OLD IP\s*=\s*<ADDR>\s*\|\|\s*Timestamp\s*=\s*\d+

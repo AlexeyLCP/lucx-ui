@@ -142,7 +142,7 @@ type managed struct {
 	proc        *Proc
 	fp          string
 	routeCancel context.CancelFunc
-	routeCore   CoreName
+	routeCore   Name
 	routeTable  int
 	routeIfaces []string
 	routeTun    string
