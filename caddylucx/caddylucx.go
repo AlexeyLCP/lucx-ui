@@ -63,14 +63,25 @@ func newChanListener(_ context.Context, _, host, _ string, _ uint, _ net.ListenC
 }
 
 func (l *chanListener) Accept() (net.Conn, error) {
-	select {
-	case c := <-l.conns:
-		if bc, ok := c.(*bridgeConn); ok {
-			bc.accepted.Store(true)
+	for {
+		select {
+		case <-l.done:
+			return nil, net.ErrClosed
+		default:
 		}
-		return c, nil
-	case <-l.done:
-		return nil, net.ErrClosed
+		select {
+		case c := <-l.conns:
+			if bc, ok := c.(*bridgeConn); ok {
+				// Atomically claim the queued conn so Handle's <-l.done branch
+				// cannot close it while we hand it to the HTTP server.
+				if !bc.state.CompareAndSwap(bcQueued, bcAccepted) {
+					continue
+				}
+			}
+			return c, nil
+		case <-l.done:
+			return nil, net.ErrClosed
+		}
 	}
 }
 
@@ -88,15 +99,21 @@ func (l *chanListener) Close() error {
 
 func (l *chanListener) Addr() net.Addr { return chanAddr(l.name) }
 
+const (
+	bcQueued int32 = iota
+	bcAccepted
+	bcClosed
+)
+
 // bridgeConn hands a layer4 connection to the HTTP accept loop. Its done
 // channel fires when the HTTP side closes the connection so the l4 handler
 // (which must not return early — the app closes the conn afterwards) can
 // release it.
 type bridgeConn struct {
 	net.Conn
-	done     chan struct{}
-	once     sync.Once
-	accepted atomic.Bool
+	done  chan struct{}
+	once  sync.Once
+	state atomic.Int32
 }
 
 func (c *bridgeConn) Close() error {
@@ -137,13 +154,13 @@ func (h *HTTPBridge) Handle(cx *layer4.Connection, _ layer4.Handler) error {
 	select {
 	case <-bc.done:
 	case <-l.done:
-		// The listener died: a conn still queued is ours to release, but an
-		// already-accepted one belongs to the draining HTTP server — closing
-		// it here would kill in-flight requests on graceful reload.
-		if bc.accepted.Load() {
-			<-bc.done
-		} else {
+		// The listener died: atomically claim an unaccepted conn to release it,
+		// whereas an already-accepted one belongs to the draining HTTP server —
+		// closing it here would kill in-flight requests on graceful reload.
+		if bc.state.CompareAndSwap(bcQueued, bcClosed) {
 			_ = bc.Close()
+		} else {
+			<-bc.done
 		}
 	}
 	return nil
