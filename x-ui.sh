@@ -1761,7 +1761,7 @@ ssl_cert_issue_main() {
                 echo "$domains"
                 read -rp "Please choose a domain to set the panel paths: " domain
 
-                if echo "$domains" | grep -qw "$domain"; then
+                if [[ -n "$domain" ]] && printf '%s\n' "$domains" | grep -Fxq -- "$domain"; then
                     local webCertFile="/root/cert/${domain}/fullchain.pem"
                     local webKeyFile="/root/cert/${domain}/privkey.pem"
 

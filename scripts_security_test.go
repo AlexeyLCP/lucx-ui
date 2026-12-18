@@ -17,8 +17,8 @@ func TestCertMenuRejectsEmptyAndPartialDomains(t *testing.T) {
 	if strings.Contains(src, `echo "$domains" | grep -qw "$domain"`) {
 		t.Fatal("x-ui.sh still uses unsafe grep -qw on cert domains (empty input wipes /root/cert/)")
 	}
-	if strings.Count(src, `[[ -n "$domain" ]] && printf '%s\n' "$domains" | grep -Fxq -- "$domain"`) < 2 {
-		t.Fatal("x-ui.sh cert revoke and force-renew flows must both use exact fixed-string matching")
+	if strings.Count(src, `[[ -n "$domain" ]] && printf '%s\n' "$domains" | grep -Fxq -- "$domain"`) < 3 {
+		t.Fatal("x-ui.sh cert revoke, force-renew, and panel-path flows must all use exact fixed-string matching")
 	}
 
 	if runtime.GOOS == "windows" {
