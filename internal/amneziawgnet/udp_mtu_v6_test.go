@@ -56,8 +56,8 @@ func TestWriteUDPReplyIPv6MTU(t *testing.T) {
 					more := false
 					part := packet[40:]
 					if tc.fragmented {
-						if ip.TransportProtocol() != header.IPv6FragmentHeader {
-							t.Fatalf("IPv6 NextHeader %d, want fragment", ip.TransportProtocol())
+						if ip.NextHeader() != uint8(header.IPv6FragmentHeader) {
+							t.Fatalf("IPv6 NextHeader %d, want fragment", ip.NextHeader())
 						}
 						frag := header.IPv6Fragment(part)
 						if frag.NextHeader() != uint8(header.UDPProtocolNumber) {
@@ -71,8 +71,8 @@ func TestWriteUDPReplyIPv6MTU(t *testing.T) {
 							t.Fatalf("fragment ID %d != %d", frag.ID(), id)
 						}
 						part = part[8:]
-					} else if ip.TransportProtocol() != header.UDPProtocolNumber {
-						t.Fatalf("IPv6 NextHeader %d", ip.TransportProtocol())
+					} else if ip.NextHeader() != uint8(header.UDPProtocolNumber) {
+						t.Fatalf("IPv6 NextHeader %d", ip.NextHeader())
 					}
 					if offset != len(data) {
 						t.Fatalf("fragment offset %d, want %d", offset, len(data))

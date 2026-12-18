@@ -9,8 +9,8 @@ Not packed into `x-ui-linux-amd64.tar.gz` (SourceCraft 100 MB release cap).
 | `naive-client-linux-amd64.gz` | klzgrad/naiveproxy `v154.0.8037.49-5` |
 | `olcrtc-linux-amd64.gz` | ghostlane-project/olcrtc `v0.17.0` (`00189eff`) |
 | `qwdtt-linux-amd64.gz` | SpaceNeuroX/proxy-turn-vk-android `v1.5.1` (`81179e54`) `./server` + LucX `qwdtt-subnet.patch` (`10.68.66.1/16`) |
-| `mieru-linux-amd64.gz` | enfein/mieru `v3.40.0` mita |
-| `mieru-client-linux-amd64.gz` | enfein/mieru `v3.40.0` mieru |
+| `mieru-linux-amd64.gz` | enfein/mieru `v3.41.0` mita |
+| `mieru-client-linux-amd64.gz` | enfein/mieru `v3.41.0` mieru |
 | `trusttunnel-linux-amd64.gz` | TrustTunnel/TrustTunnel `v1.3.0-beta.2` + LucX `trusttunnel-proxy-protocol.patch` (PROXY v1 from loopback peers; `--version` ends in `+lucx.proxy`), built by `bin/build-trusttunnel.sh` |
 | `trusttunnel-client-linux-amd64.gz` | TrustTunnel/TrustTunnelClient `v1.3.0-rc.2` |
 | `anytls-linux-amd64.gz` | anytls/anytls-go `v0.0.13` `anytls-server` + LucX overlays: `-cert/-key` (`main.go`), `-fallback` (`inbound_tcp.go`) and `-users-file`/`-proxy-protocol`/`-stats` (`users.go`: per-user passwords, real client IP behind the SNI gateway, per-user traffic; a users-file reload closes connections of removed users) |

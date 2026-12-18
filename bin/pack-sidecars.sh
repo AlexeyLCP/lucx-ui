@@ -239,8 +239,8 @@ if ! have "qwdtt-linux-${ARCH}"; then
 fi
 
 if ! have "mieru-linux-${ARCH}" || ! have "mieru-client-linux-${ARCH}"; then
-    # v3.40.0: fixes an egress private-IP-check bypass and socks5 UDP FQDN.
-    git clone --depth 1 --branch v3.40.0 https://github.com/enfein/mieru.git /tmp/mieru
+    # v3.41.0 (adc9a97a): TCP fragment traffic pattern, UDP retransmit tuning, UDP close data-loss & restart goroutine-leak fixes.
+    git clone --depth 1 --branch v3.41.0 https://github.com/enfein/mieru.git /tmp/mieru
     (
         cd /tmp/mieru
         GOTOOLCHAIN=auto CGO_ENABLED=0 GOOS=linux GOARCH="${ARCH}" go build -trimpath -ldflags="-s -w" -o "${DEST}/mieru-linux-${ARCH}" ./cmd/mita
