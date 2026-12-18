@@ -305,3 +305,22 @@ func TestNativeFail2banStockSSHBackend(t *testing.T) {
 		})
 	}
 }
+
+func TestFail2banActionQuotesFUserSafely(t *testing.T) {
+	for _, script := range []string{"x-ui.sh", "DockerEntrypoint.sh"} {
+		data, err := os.ReadFile(script)
+		if err != nil {
+			t.Fatalf("read %s: %v", script, err)
+		}
+		src := string(data)
+		if strings.Contains(src, "<F-USER>.+</F-USER>") {
+			t.Errorf("%s uses unrestricted <F-USER>.+</F-USER> capture in failregex", script)
+		}
+		if strings.Contains(src, `[Email] = <F-USER>`) {
+			t.Errorf("%s interpolates <F-USER> inside double-quoted echo command", script)
+		}
+		if !strings.Contains(src, `'<F-USER>'`) {
+			t.Errorf("%s does not single-quote <F-USER> in fail2ban action", script)
+		}
+	}
+}

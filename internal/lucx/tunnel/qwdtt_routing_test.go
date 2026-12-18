@@ -92,3 +92,20 @@ func TestInstanceFingerprintIncludesRoute(t *testing.T) {
 		t.Fatal("fingerprint must change when routeThroughXray toggles")
 	}
 }
+
+func TestParseLookupTables(t *testing.T) {
+	out := "0:\tfrom all lookup local\n32764:\tfrom all iif wdtt0 lookup 1935\n32765:\tfrom all iif wdtt0 lookup 1935\n32766:\tfrom all iif wdtt0 lookup 1901\n"
+	got := parseLookupTables(out)
+	if len(got) != 2 || got[0] != 1935 || got[1] != 1901 {
+		t.Fatalf("parseLookupTables = %v, want [1935 1901]", got)
+	}
+}
+
+func TestShouldStripQwdttMasquerade_OnlyForQwdtt(t *testing.T) {
+	if !shouldStripQwdttMasquerade(Qwdtt) {
+		t.Fatal("qWDTT must strip qWDTT masquerade when routed through Xray")
+	}
+	if shouldStripQwdttMasquerade(Csqtt) {
+		t.Fatal("CSQTT must not strip qWDTT masquerade rules")
+	}
+}

@@ -114,16 +114,23 @@ func renderClientConf(ci ClientInstance) string {
 	// whitelist IP is the wrong one. Both operands are netip-validated here and
 	// at save, so no shell metacharacters can reach the hook line. Literal-IP
 	// endpoints only — a DNS endpoint would pin the resolution of up-time.
+	// Resolve the host's physical egress device (never %i, which is the
+	// WireGuard tunnel itself) and keep matching IP families only.
 	if src, serr := netip.ParseAddr(strings.TrimSpace(s.SourceIP)); serr == nil {
+		src = src.Unmap()
 		if host, _, herr := net.SplitHostPort(strings.TrimSpace(s.Endpoint)); herr == nil {
 			if dst, derr := netip.ParseAddr(host); derr == nil {
-				fam := "-4"
-				plen := "/32"
-				if dst.Is6() {
-					fam = "-6"
-					plen = "/128"
+				dst = dst.Unmap()
+				if src.Is4() == dst.Is4() {
+					fam := "-4"
+					plen := "/32"
+					if dst.Is6() {
+						fam = "-6"
+						plen = "/128"
+					}
+					fmt.Fprintf(&b, "PostUp = r=$(ip %s route get %s | head -n1); gw=$(printf '%%s\\n' \"$r\" | sed -n 's/.* via \\([^ ]*\\).*/via \\1/p'); dev=$(printf '%%s\\n' \"$r\" | sed -n 's/.* dev \\([^ ]*\\).*/\\1/p'); [ -n \"$dev\" ] && [ \"$dev\" != \"%%i\" ] && ip %s route replace %s%s $gw dev \"$dev\" src %s\n", fam, dst, fam, dst, plen, src)
+					fmt.Fprintf(&b, "PostDown = ip %s route del %s%s src %s 2>/dev/null || true\n", fam, dst, plen, src)
 				}
-				fmt.Fprintf(&b, "PostUp = ip %s route replace %s%s dev %%i src %s\n", fam, dst, plen, src)
 			}
 		}
 	}

@@ -32,6 +32,10 @@ func hasForbiddenClientChar(s string) bool {
 		if r == '/' || r == '\\' || r < 0x20 || r == 0x7f || unicode.IsSpace(r) {
 			return true
 		}
+		switch r {
+		case '$', '`', '"', '\'', ';', '|', '&', '<', '>', '(', ')', '{', '}':
+			return true
+		}
 	}
 	return false
 }

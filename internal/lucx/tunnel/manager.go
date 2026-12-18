@@ -138,9 +138,49 @@ type Status struct {
 // SIGTERM grace period to die cannot block status reads or the lifecycle of
 // every other core the way a single manager-wide lock did.
 type managed struct {
-	opMu sync.Mutex
-	proc *Proc
-	fp   string
+	opMu        sync.Mutex
+	proc        *Proc
+	fp          string
+	routeCancel context.CancelFunc
+	routeCore   Name
+	routeTable  int
+	routeIfaces []string
+	routeTun    string
+}
+
+func cancelManagedRoute(mc *managed) {
+	if mc != nil && mc.routeCancel != nil {
+		mc.routeCancel()
+		mc.routeCancel = nil
+	}
+}
+
+func clearManagedRouting(key string, mc *managed) {
+	cancelManagedRoute(mc)
+	if mc != nil {
+		switch {
+		case mc.routeCore == Csqtt || key == CsqttKey:
+			table := mc.routeTable
+			if table <= 0 {
+				table = csqttRouteTable
+			}
+			clearQwdttXrayRouting(table, []string{csqttIface})
+			removeCsqttFirewall(mc.routeTun)
+		case mc.routeCore == Qwdtt || key == QwdttKey || strings.HasPrefix(key, "qwdtt-"):
+			if mc.routeTable > 0 {
+				clearQwdttXrayRouting(mc.routeTable, mc.routeIfaces)
+			}
+			clearQwdttRoutingForKey(key)
+		default:
+			clearQwdttRoutingForKey(key)
+		}
+		mc.routeCore = ""
+		mc.routeTable = 0
+		mc.routeIfaces = nil
+		mc.routeTun = ""
+		return
+	}
+	clearQwdttRoutingForKey(key)
 }
 
 // Manager owns the supervised tunnel-core processes keyed by ManageKey
@@ -262,13 +302,14 @@ func (m *Manager) Ensure(inst Instance) error {
 	defer mc.opMu.Unlock()
 
 	if !inst.Enabled {
+		cancelManagedRoute(mc)
 		if mc.proc != nil && mc.proc.IsRunning() {
 			if err := mc.proc.Stop(); err != nil {
 				return fmt.Errorf("tunnel: stop %s: %w", key, err)
 			}
 		}
 		mc.fp = ""
-		clearQwdttRoutingForKey(key)
+		clearManagedRouting(key, mc)
 		return nil
 	}
 
@@ -280,6 +321,7 @@ func (m *Manager) Ensure(inst Instance) error {
 		if fp == mc.fp {
 			return nil
 		}
+		cancelManagedRoute(mc)
 		if mc.fp != "" {
 			logger.Infof("tunnel: %s config changed, restarting", key)
 		}
@@ -293,10 +335,33 @@ func (m *Manager) Ensure(inst Instance) error {
 	}
 	mc.fp = fp
 	// qWDTT routeThroughXray: binary always installs MASQUERADE; override
-	// with policy routing once the process (and wdtt0) is up.
+	// with policy routing once the process (and wdtt0) is up. When toggled
+	// back to direct mode, strip any stale policy-routing rule/table first.
+	cancelManagedRoute(mc)
 	if inst.RouteThroughXray {
-		go ensureQwdttXrayRouting(inst)
+		if mc.routeTable > 0 && (mc.routeTable != inst.RouteTable || mc.routeTun != inst.TunName) {
+			clearQwdttXrayRouting(mc.routeTable, mc.routeIfaces)
+			if mc.routeCore == Csqtt && mc.routeTun != "" && mc.routeTun != inst.TunName {
+				removeIptablesRules(csqttIfaceRules(mc.routeTun))
+			}
+		}
+		mc.routeCore = inst.Core
+		mc.routeTable = inst.RouteTable
+		mc.routeIfaces = append([]string(nil), inst.RouteIfaces...)
+		mc.routeTun = inst.TunName
+		rctx, rcancel := context.WithCancel(context.Background())
+		mc.routeCancel = rcancel
+		go ensureQwdttXrayRoutingCtx(rctx, inst)
+	} else if inst.Core == Qwdtt {
+		clearManagedRouting(key, mc)
 	} else if inst.Core == Csqtt {
+		if mc.routeTun != "" {
+			removeIptablesRules(csqttIfaceRules(mc.routeTun))
+		}
+		mc.routeCore = ""
+		mc.routeTable = 0
+		mc.routeIfaces = nil
+		mc.routeTun = ""
 		EnsureCsqttDirect()
 	}
 	return nil
@@ -336,6 +401,7 @@ func (m *Manager) Remove(key string) {
 		// still hold it; opMu makes sure we stop the process after that
 		// operation finished rather than in the middle of its exec.
 		mc.opMu.Lock()
+		cancelManagedRoute(mc)
 		if mc.proc != nil && mc.proc.IsRunning() {
 			if err := mc.proc.Stop(); err != nil {
 				logger.Warningf("tunnel: remove stop %s: %v", key, err)
@@ -343,7 +409,9 @@ func (m *Manager) Remove(key string) {
 		}
 		mc.fp = ""
 		removeManagedFiles(key)
+		clearManagedRouting(key, mc)
 		mc.opMu.Unlock()
+		return
 	}
 	clearQwdttRoutingForKey(key)
 }
