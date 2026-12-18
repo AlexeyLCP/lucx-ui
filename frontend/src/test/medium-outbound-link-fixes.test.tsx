@@ -10,6 +10,8 @@ import {
 } from '@/lib/xray/outbound-link-parser';
 import { Base64 } from '@/utils';
 
+type ServerList = { servers: Array<{ address: string; port: number; password: string }> };
+
 describe('outbound link parser & protocol guard (#35)', () => {
   it('flags opaque sidecar schemes as unsupported for Xray OutboundFormModal', async () => {
     for (const link of [
@@ -35,9 +37,7 @@ describe('outbound link parser & protocol guard (#35)', () => {
       `trojan://${encodeURIComponent('p@ss:w/rd%20!')}@srv.example:443?security=tls#tj`,
     );
     expect(trojan).not.toBeNull();
-    expect(
-      (trojan!.settings as { servers: Array<{ password: string }> }).servers[0].password,
-    ).toBe('p@ss:w/rd%20!');
+    expect((trojan!.settings as ServerList).servers[0].password).toBe('p@ss:w/rd%20!');
 
     const vless = parseVlessLink(
       `vless://${encodeURIComponent('user@id/1')}@srv.example:443?security=none#vl`,
@@ -49,13 +49,8 @@ describe('outbound link parser & protocol guard (#35)', () => {
       `hysteria2://${encodeURIComponent('s3cr@t/pw!')}@srv.example:443?sni=srv.example#hy`,
     );
     expect(hyEncoded).not.toBeNull();
-    expect(
-      (
-        (hyEncoded!.streamSettings as Record<string, unknown>).hysteriaSettings as {
-          auth: string;
-        }
-      ).auth,
-    ).toBe('s3cr@t/pw!');
+    const hyEncodedStream = hyEncoded!.streamSettings as Record<string, unknown>;
+    expect((hyEncodedStream.hysteriaSettings as { auth: string }).auth).toBe('s3cr@t/pw!');
   });
 
   it('preserves user:password auth in Hysteria2 links', () => {
@@ -63,9 +58,8 @@ describe('outbound link parser & protocol guard (#35)', () => {
       'hysteria2://alice:s3cr%40t@srv.example:443?sni=srv.example#hy-userpass',
     );
     expect(hy).not.toBeNull();
-    expect(
-      ((hy!.streamSettings as Record<string, unknown>).hysteriaSettings as { auth: string }).auth,
-    ).toBe('alice:s3cr@t');
+    const hyStream = hy!.streamSettings as Record<string, unknown>;
+    expect((hyStream.hysteriaSettings as { auth: string }).auth).toBe('alice:s3cr@t');
   });
 
   it('strips IPv6 square brackets from parsed addresses across protocols', () => {
@@ -76,9 +70,10 @@ describe('outbound link parser & protocol guard (#35)', () => {
 
     const trojan = parseTrojanLink('trojan://secret@[2001:db8::2]:8443?security=tls#v6');
     expect(trojan).not.toBeNull();
-    expect(
-      (trojan!.settings as { servers: Array<{ address: string; port: number }> }).servers[0],
-    ).toMatchObject({ address: '2001:db8::2', port: 8443 });
+    expect((trojan!.settings as ServerList).servers[0]).toMatchObject({
+      address: '2001:db8::2',
+      port: 8443,
+    });
 
     const hy2 = parseHysteria2Link('hysteria2://auth@[2001:db8::3]:443?sni=example.com#v6');
     expect(hy2).not.toBeNull();
@@ -90,16 +85,18 @@ describe('outbound link parser & protocol guard (#35)', () => {
     const userinfo = Base64.encode('aes-256-gcm:pw', true);
     const ssModern = parseShadowsocksLink(`ss://${userinfo}@[2001:db8::4]:8388#v6`);
     expect(ssModern).not.toBeNull();
-    expect(
-      (ssModern!.settings as { servers: Array<{ address: string; port: number }> }).servers[0],
-    ).toMatchObject({ address: '2001:db8::4', port: 8388 });
+    expect((ssModern!.settings as ServerList).servers[0]).toMatchObject({
+      address: '2001:db8::4',
+      port: 8388,
+    });
 
     const ssLegacy = parseShadowsocksLink(
       `ss://${Base64.encode('aes-256-gcm:pw@[2001:db8::5]:8389')}#v6-legacy`,
     );
     expect(ssLegacy).not.toBeNull();
-    expect(
-      (ssLegacy!.settings as { servers: Array<{ address: string; port: number }> }).servers[0],
-    ).toMatchObject({ address: '2001:db8::5', port: 8389 });
+    expect((ssLegacy!.settings as ServerList).servers[0]).toMatchObject({
+      address: '2001:db8::5',
+      port: 8389,
+    });
   });
 });

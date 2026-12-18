@@ -32,7 +32,7 @@ describe('async cancellation and stale-response guards (#39)', () => {
     vpnConfFromLinkMock.mockReset();
   });
 
-  it('useInboundFallbacks ignores a slow earlier loadFallbacks response after switching inbounds', async () => {
+  it('useInboundFallbacks ignores stale response after switching inbounds', async () => {
     const firstReq = deferred<Msg>();
     const secondReq = deferred<Msg>();
     vi.spyOn(HttpUtil, 'get').mockImplementation((url: string) => {
@@ -65,7 +65,7 @@ describe('async cancellation and stale-response guards (#39)', () => {
     expect(result.current.fallbacks[0].dest).toBe('2000');
   });
 
-  it('SystemHistoryModal discards stale polling responses after switching metric tabs', async () => {
+  it('SystemHistoryModal discards stale polling responses after tab switch', async () => {
     const cpuPoll = deferred<Msg>();
     let cpuCalls = 0;
     vi.spyOn(HttpUtil, 'get').mockImplementation((url: string) => {
@@ -85,9 +85,7 @@ describe('async cancellation and stale-response guards (#39)', () => {
       return Promise.resolve(new Msg(true, '', []));
     });
 
-    renderWithProviders(
-      <SystemHistoryModal open status={{} as Status} onClose={vi.fn()} />,
-    );
+    renderWithProviders(<SystemHistoryModal open status={{} as Status} onClose={vi.fn()} />);
 
     await waitFor(() => expect(cpuCalls).toBe(1));
 
@@ -110,7 +108,7 @@ describe('async cancellation and stale-response guards (#39)', () => {
     expect(tabs[1].getAttribute('aria-selected')).toBe('true');
   });
 
-  it('VpnConfBlock clears stale config immediately when link changes and handles empty/rejected decodes', async () => {
+  it('VpnConfBlock clears stale config on link change and handles errors', async () => {
     const secondDecode = deferred<string>();
     vpnConfFromLinkMock
       .mockResolvedValueOnce('[Interface]\n# first-peer\nPrivateKey = aaa')
