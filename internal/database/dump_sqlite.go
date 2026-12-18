@@ -94,7 +94,7 @@ func DumpSQLiteToBytes(srcPath string) ([]byte, error) {
 	}
 
 	// AUTOINCREMENT bookkeeping, restored verbatim like the sqlite3 CLI does.
-	if sqliteTableExists(ctx, tx, "sqlite_sequence") {
+	if sqliteTableExistsTx(ctx, tx, "sqlite_sequence") {
 		b.WriteString("DELETE FROM sqlite_sequence;\n")
 		if err := dumpTableData(ctx, tx, "sqlite_sequence", &b); err != nil {
 			return nil, err
@@ -265,7 +265,13 @@ func quoteSQLiteText(s string) string {
 	return sb.String()
 }
 
-func sqliteTableExists(ctx context.Context, tx *sql.Tx, name string) bool {
+func sqliteTableExists(db *sql.DB, name string) bool {
+	var found string
+	err := db.QueryRowContext(context.Background(), `SELECT name FROM sqlite_master WHERE type='table' AND name=?`, name).Scan(&found)
+	return err == nil
+}
+
+func sqliteTableExistsTx(ctx context.Context, tx *sql.Tx, name string) bool {
 	var found string
 	err := tx.QueryRowContext(ctx, `SELECT name FROM sqlite_master WHERE type='table' AND name=?`, name).Scan(&found)
 	return err == nil
