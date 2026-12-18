@@ -950,6 +950,7 @@ export class LanguageManager {
 
       const simularLangs: [string, string][] = [
         ['ar', LanguageManager.supportedLanguages[0].value],
+        ['en', LanguageManager.supportedLanguages[1].value],
         ['fa', LanguageManager.supportedLanguages[2].value],
         ['ja', LanguageManager.supportedLanguages[5].value],
         ['ru', LanguageManager.supportedLanguages[6].value],
@@ -962,21 +963,15 @@ export class LanguageManager {
         ['sk', LanguageManager.supportedLanguages[13].value],
       ];
 
-      simularLangs.forEach((pair) => {
-        if (lang === pair[0]) {
-          lang = pair[1];
-        }
-      });
-
-      if (LanguageManager.isSupportLanguage(lang)) {
-        CookieManager.setCookie(cookieName, lang, 365);
-      } else {
-        CookieManager.setCookie(cookieName, 'en-US', 365);
-        window.location.reload();
+      if (!LanguageManager.isSupportLanguage(lang)) {
+        const baseLang = lang.split('-')[0].toLowerCase();
+        const match = simularLangs.find((pair) => lang === pair[0] || baseLang === pair[0]);
+        lang = match ? match[1] : 'en-US';
       }
+      CookieManager.setCookie(cookieName, lang, 365);
     } else {
-      CookieManager.setCookie(cookieName, 'en-US', 365);
-      window.location.reload();
+      lang = 'en-US';
+      CookieManager.setCookie(cookieName, lang, 365);
     }
 
     return lang;

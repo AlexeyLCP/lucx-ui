@@ -68,6 +68,12 @@ func createNetTUNWithStack(localAddresses []netip.Addr, mtu int) (awgtun.Device,
 		done:           make(chan struct{}),
 		mtu:            mtu,
 	}
+	ok := false
+	defer func() {
+		if !ok {
+			_ = dev.Close()
+		}
+	}()
 	sackEnabledOpt := tcpip.TCPSACKEnabled(true)
 	if err := dev.stack.SetTransportProtocolOption(tcp.ProtocolNumber, &sackEnabledOpt); err != nil {
 		return nil, nil, fmt.Errorf("amneziawgnet: enable TCP SACK: %s", err)
@@ -120,6 +126,7 @@ func createNetTUNWithStack(localAddresses []netip.Addr, mtu int) (awgtun.Device,
 		dev.stack.AddRoute(tcpip.Route{Destination: header.IPv6EmptySubnet, NIC: 1})
 	}
 	dev.events <- awgtun.EventUp
+	ok = true
 	return dev, dev.stack, nil
 }
 
@@ -234,7 +241,9 @@ func (t *stackTun) Close() error {
 
 	t.stack.RemoveNIC(1)
 	t.stack.Close()
-	t.ep.RemoveNotify(t.notifyHandle)
+	if t.notifyHandle != nil {
+		t.ep.RemoveNotify(t.notifyHandle)
+	}
 	t.ep.Close()
 	if t.events != nil {
 		close(t.events)

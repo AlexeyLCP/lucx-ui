@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/mhsanaei/3x-ui/v3/internal/util/netsafe"
 )
 
 // RoscomVPN routing sources served from hydraponique/roscomvpn-routing (HAPP
@@ -29,7 +31,10 @@ const (
 	roscomvpnCacheTTL      = 10 * time.Minute
 	roscomvpnNegativeCache = 30 * time.Second
 	roscomvpnHTTPTimeout   = 4 * time.Second
-	roscomvpnMaxBodyBytes  = 1 << 20
+	// Cap fetched deeplink to 64 KiB so it cannot blow past HTTP response
+	// header limits when emitted in the Happ `Routing` header.
+	roscomvpnMaxBodyBytes = 64 << 10
+	roscomvpnMaxRedirects = 5
 )
 
 var roscomvpnSourceURLs = map[string]string{
@@ -47,10 +52,31 @@ type roscomvpnCacheEntry struct {
 var (
 	roscomvpnMu     sync.RWMutex
 	roscomvpnCache  = map[string]roscomvpnCacheEntry{}
-	roscomvpnClient = &http.Client{Timeout: roscomvpnHTTPTimeout}
+	roscomvpnClient = newRoscomVPNHTTPClient()
 
 	roscomvpnFetchLocks sync.Map
 )
+
+func newRoscomVPNHTTPClient() *http.Client {
+	return &http.Client{
+		Timeout: roscomvpnHTTPTimeout,
+		Transport: &http.Transport{
+			DialContext:            netsafe.SSRFGuardedDialContext,
+			TLSHandshakeTimeout:    5 * time.Second,
+			MaxResponseHeaderBytes: 64 << 10,
+			IdleConnTimeout:        90 * time.Second,
+		},
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= roscomvpnMaxRedirects {
+				return fmt.Errorf("roscomvpn deeplink fetch: too many redirects")
+			}
+			if !strings.EqualFold(req.URL.Scheme, "https") {
+				return fmt.Errorf("roscomvpn deeplink fetch: disallowed redirect scheme %q", req.URL.Scheme)
+			}
+			return nil
+		},
+	}
+}
 
 func roscomvpnLockFor(src string) *sync.Mutex {
 	if m, ok := roscomvpnFetchLocks.Load(src); ok {
@@ -136,9 +162,16 @@ func fetchRoscomVPNDeepLink(url string) (string, error) {
 		return "", fmt.Errorf("roscomvpn deeplink fetch failed: HTTP %d", resp.StatusCode)
 	}
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, roscomvpnMaxBodyBytes))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, roscomvpnMaxBodyBytes+1))
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(string(body)), nil
+	if len(body) > roscomvpnMaxBodyBytes {
+		return "", fmt.Errorf("roscomvpn deeplink exceeds %d-byte header limit", roscomvpnMaxBodyBytes)
+	}
+	val := strings.TrimSpace(string(body))
+	if strings.ContainsAny(val, "\r\n") {
+		return "", fmt.Errorf("roscomvpn deeplink contains CR/LF control characters")
+	}
+	return val, nil
 }
