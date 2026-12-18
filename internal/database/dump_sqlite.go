@@ -1,6 +1,7 @@
 package database
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"fmt"
@@ -45,47 +46,48 @@ func DumpSQLiteToBytes(srcPath string) ([]byte, error) {
 	}
 	defer sqlDB.Close()
 
+	// Single connection + busy_timeout + read-only transaction guarantees a
+	// consistent point-in-time snapshot across tables and indexes even while
+	// the live panel is writing.
+	ctx := context.Background()
+	sqlDB.SetMaxOpenConns(1)
+	if _, err := sqlDB.ExecContext(ctx, "PRAGMA busy_timeout = 5000"); err != nil {
+		return nil, fmt.Errorf("set sqlite busy_timeout: %w", err)
+	}
+	tx, err := sqlDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, fmt.Errorf("begin sqlite dump snapshot: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
 	var b strings.Builder
 	b.WriteString("PRAGMA foreign_keys=OFF;\n")
 	b.WriteString("BEGIN TRANSACTION;\n")
 
 	// Tables in creation order, each followed by its data.
-	type object struct{ name, ddl string }
-	var tables []object
-	rows, err := sqlDB.QueryContext(context.Background(), `SELECT name, sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND sql IS NOT NULL ORDER BY rowid`)
+	tables, err := listSQLiteTables(ctx, tx)
 	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var o object
-		if err := rows.Scan(&o.name, &o.ddl); err != nil {
-			return nil, err
-		}
-		tables = append(tables, o)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 
 	for _, t := range tables {
 		b.WriteString(t.ddl)
 		b.WriteString(";\n")
-		if err := dumpTableData(sqlDB, t.name, &b); err != nil {
+		if err := dumpTableData(ctx, tx, t.name, &b); err != nil {
 			return nil, err
 		}
 	}
 
 	// AUTOINCREMENT bookkeeping, restored verbatim like the sqlite3 CLI does.
-	if sqliteTableExists(sqlDB, "sqlite_sequence") {
+	if sqliteTableExistsTx(ctx, tx, "sqlite_sequence") {
 		b.WriteString("DELETE FROM sqlite_sequence;\n")
-		if err := dumpTableData(sqlDB, "sqlite_sequence", &b); err != nil {
+		if err := dumpTableData(ctx, tx, "sqlite_sequence", &b); err != nil {
 			return nil, err
 		}
 	}
 
 	// Indexes, triggers and views after the data is in place.
-	rows2, err := sqlDB.QueryContext(context.Background(), `SELECT sql FROM sqlite_master WHERE type IN ('index','trigger','view') AND sql IS NOT NULL ORDER BY rowid`)
+	rows2, err := tx.QueryContext(ctx, `SELECT sql FROM sqlite_master WHERE type IN ('index','trigger','view') AND sql IS NOT NULL ORDER BY rowid`)
 	if err != nil {
 		return nil, err
 	}
@@ -162,8 +164,8 @@ func replayDump(sqlDB *sql.DB, script string) error {
 }
 
 // dumpTableData appends one INSERT statement per row of table to b.
-func dumpTableData(db *sql.DB, table string, b *strings.Builder) error {
-	rows, err := db.QueryContext(context.Background(), `SELECT * FROM "`+table+`"`)
+func dumpTableData(ctx context.Context, tx *sql.Tx, table string, b *strings.Builder) error {
+	rows, err := tx.QueryContext(ctx, `SELECT * FROM "`+table+`"`)
 	if err != nil {
 		return err
 	}
@@ -214,7 +216,7 @@ func sqliteLiteral(v any) string {
 	case string:
 		return quoteSQLiteText(x)
 	case []byte:
-		if utf8.Valid(x) {
+		if utf8.Valid(x) && bytes.IndexByte(x, 0) < 0 {
 			return quoteSQLiteText(string(x))
 		}
 		var sb strings.Builder
@@ -230,11 +232,55 @@ func sqliteLiteral(v any) string {
 }
 
 func quoteSQLiteText(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
+	// Raw NUL bytes in a SQL script truncate C strings passed to sqlite3_exec,
+	// silently dropping the remainder of the dump on restore.
+	if strings.IndexByte(s, 0) < 0 {
+		return "'" + strings.ReplaceAll(s, "'", "''") + "'"
+	}
+	parts := strings.Split(s, "\x00")
+	var sb strings.Builder
+	for i, part := range parts {
+		if i > 0 {
+			sb.WriteString("||char(0)||")
+		}
+		sb.WriteByte('\'')
+		sb.WriteString(strings.ReplaceAll(part, "'", "''"))
+		sb.WriteByte('\'')
+	}
+	return sb.String()
+}
+
+type sqliteTableObject struct {
+	name string
+	ddl  string
+}
+
+func listSQLiteTables(ctx context.Context, tx *sql.Tx) ([]sqliteTableObject, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT name, sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND sql IS NOT NULL ORDER BY rowid`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var tables []sqliteTableObject
+	for rows.Next() {
+		var o sqliteTableObject
+		if err := rows.Scan(&o.name, &o.ddl); err != nil {
+			return nil, err
+		}
+		tables = append(tables, o)
+	}
+	return tables, rows.Err()
 }
 
 func sqliteTableExists(db *sql.DB, name string) bool {
 	var found string
 	err := db.QueryRowContext(context.Background(), `SELECT name FROM sqlite_master WHERE type='table' AND name=?`, name).Scan(&found)
+	return err == nil
+}
+
+func sqliteTableExistsTx(ctx context.Context, tx *sql.Tx, name string) bool {
+	var found string
+	err := tx.QueryRowContext(ctx, `SELECT name FROM sqlite_master WHERE type='table' AND name=?`, name).Scan(&found)
 	return err == nil
 }

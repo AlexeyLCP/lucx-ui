@@ -321,6 +321,39 @@ func ufwLineOpensPort(line string, closed map[int]bool) bool {
 // `proto tcp to any port X`) never match either. `ufw show added` lines minus
 // the `ufw ` prefix are the exact `ufw delete` arguments. A missing read or an
 // undeletable rule is not an error, matching the per-spec loop.
+// splitUFWRuleArgs splits a `ufw show added` rule body (after stripping the
+// leading "ufw ") into individual argv tokens while preserving single-quoted
+// comment/app values emitted by ufw.
+func splitUFWRuleArgs(s string) []string {
+	var args []string
+	var cur strings.Builder
+	inSingle := false
+	inToken := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == '\'' && !inSingle:
+			inSingle = true
+			inToken = true
+		case c == '\'' && inSingle:
+			inSingle = false
+		case !inSingle && (c == ' ' || c == '\t' || c == '\r' || c == '\n'):
+			if inToken {
+				args = append(args, cur.String())
+				cur.Reset()
+				inToken = false
+			}
+		default:
+			cur.WriteByte(c)
+			inToken = true
+		}
+	}
+	if inToken {
+		args = append(args, cur.String())
+	}
+	return args
+}
+
 func ufwSweepClose(closed map[int]bool) {
 	if len(closed) == 0 {
 		return
@@ -333,7 +366,12 @@ func ufwSweepClose(closed map[int]bool) {
 		if !ufwLineOpensPort(line, closed) {
 			continue
 		}
-		_ = ufwRun("--force", "delete", strings.TrimSpace(strings.TrimPrefix(line, "ufw ")))
+		ruleArgs := splitUFWRuleArgs(strings.TrimPrefix(strings.TrimSpace(line), "ufw "))
+		if len(ruleArgs) == 0 {
+			continue
+		}
+		args := append([]string{"--force", "delete"}, ruleArgs...)
+		_ = ufwRun(args...)
 	}
 }
 

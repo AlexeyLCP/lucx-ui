@@ -7,7 +7,10 @@
 package tunnel
 
 import (
+	"os"
+	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -193,5 +196,89 @@ func TestSweepDisabledOutsideSharedManager(t *testing.T) {
 	m.mu.Unlock()
 	if swept {
 		t.Fatal("sweepOrphans marked a disabled sweep as done")
+	}
+}
+
+func TestSweepOrphansBlocksConcurrentEnsureUntilComplete(t *testing.T) {
+	m := newManager()
+	m.sweepEnabled = true
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var calls atomic.Int32
+	m.sweepFn = func(_ []string) int {
+		calls.Add(1)
+		close(started)
+		<-release
+		return 0
+	}
+
+	firstDone := make(chan struct{})
+	go func() {
+		_ = m.Ensure(Instance{Core: Naive, Key: "naive-sweep-1", Enabled: false})
+		close(firstDone)
+	}()
+	<-started
+
+	secondDone := make(chan struct{})
+	go func() {
+		_ = m.Ensure(Instance{Core: Naive, Key: "naive-sweep-2", Enabled: false})
+		close(secondDone)
+	}()
+
+	select {
+	case <-secondDone:
+		close(release)
+		t.Fatal("concurrent Ensure proceeded before sweepOrphans finished")
+	case <-time.After(30 * time.Millisecond):
+	}
+
+	close(release)
+	<-firstDone
+	<-secondDone
+
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("sweepFn called %d times, want 1", got)
+	}
+}
+
+func TestRemoveManagedFilesDeletesSingleAndMultiInstanceFiles(t *testing.T) {
+	t.Setenv("XUI_BIN_FOLDER", t.TempDir())
+	if err := os.MkdirAll(workDir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	files := []string{
+		filepath.Join(workDir(), "masterdns.toml"),
+		filepath.Join(workDir(), "masterdns-secret.txt"),
+		filepath.Join(workDir(), "aivpn.json"),
+		configPathFor("telemt-7", Telemt),
+		configPathFor("mtproto-zig-8", MtprotoZig),
+		configPathFor("gateway-9", Gateway),
+		configPathFor("wgo-10", Wgo),
+		configPathFor("wgosocks-11", Wgosocks),
+	}
+	for _, f := range files {
+		if err := os.WriteFile(f, []byte("secret"), 0o600); err != nil {
+			t.Fatalf("seed %s: %v", f, err)
+		}
+	}
+
+	for _, key := range []string{
+		MasterdnsKey,
+		AivpnKey,
+		"telemt-7",
+		"mtproto-zig-8",
+		"gateway-9",
+		"wgo-10",
+		"wgosocks-11",
+	} {
+		removeManagedFiles(key)
+	}
+
+	for _, f := range files {
+		if _, err := os.Stat(f); !os.IsNotExist(err) {
+			t.Errorf("removeManagedFiles left %s behind (err=%v)", f, err)
+		}
 	}
 }

@@ -8,6 +8,7 @@ package tunnel
 
 import (
 	"os/exec"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -386,5 +387,30 @@ func TestApplyUFW_MissingUFWDoesNotInstall(t *testing.T) {
 	}
 	if ran {
 		t.Fatal("no ufw commands may run without ufw installed")
+	}
+}
+
+func TestUFWSweepCloseSplitsRuleArgsIntoSeparateArgvTokens(t *testing.T) {
+	oldRun, oldShow := ufwRun, ufwShowAdded
+	t.Cleanup(func() { ufwRun, ufwShowAdded = oldRun, oldShow })
+	ufwShowAdded = func() (string, error) {
+		return strings.Join([]string{
+			"Added user rules (see 'ufw status' for running firewall):",
+			"ufw allow 35347",
+			"ufw allow in proto tcp to any port 35387 comment 'panel rule'",
+		}, "\n") + "\n", nil
+	}
+	var calls [][]string
+	ufwRun = func(args ...string) error {
+		calls = append(calls, append([]string(nil), args...))
+		return nil
+	}
+	ufwSweepClose(map[int]bool{35347: true, 35387: true})
+	want := [][]string{
+		{"--force", "delete", "allow", "35347"},
+		{"--force", "delete", "allow", "in", "proto", "tcp", "to", "any", "port", "35387", "comment", "panel rule"},
+	}
+	if !reflect.DeepEqual(calls, want) {
+		t.Fatalf("ufwSweepClose argv = %#v, want %#v", calls, want)
 	}
 }
