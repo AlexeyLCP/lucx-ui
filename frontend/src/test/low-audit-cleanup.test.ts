@@ -16,6 +16,7 @@ describe('LOW audit cleanup regressions', () => {
     const endpoints = hostEndpointsFor(
       [
         {
+          groupId: 'low-audit-port',
           inboundIds: [1],
           hosts: ['edge.example.com:443', 'zero.example.com:0', '[2001:db8::1]:0'],
           port: 8443,
