@@ -15,3 +15,7 @@ func dropLegacyAnytlsReturn() {}
 func ensureAnytlsAcct(key string, port int) {}
 
 func anytlsByteCounters(key string) (up, down int64, ok bool) { return 0, 0, false }
+
+func pruneStaleAnytlsAcct(_ map[string]int) {}
+
+func removeAnytlsAcct(_ string) {}

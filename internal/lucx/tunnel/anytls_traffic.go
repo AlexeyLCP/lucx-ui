@@ -26,7 +26,22 @@ type AnytlsTraffic struct {
 
 type anytlsCursor struct {
 	up, down    int64
+	port        int
 	initialized bool
+}
+
+// PruneAnytlsAccounting removes leftover iptables accounting rules once all
+// AnyTLS inbounds have been stopped or deleted. No-op if none were tracked.
+func (m *Manager) PruneAnytlsAccounting() {
+	m.mu.Lock()
+	had := len(m.anytlsTraffic) > 0
+	if had {
+		clear(m.anytlsTraffic)
+	}
+	m.mu.Unlock()
+	if had {
+		pruneStaleAnytlsAcct(nil)
+	}
 }
 
 func (m *Manager) CollectAnytlsTraffic(targets []AnytlsScrapeTarget) []AnytlsTraffic {
@@ -38,6 +53,25 @@ func (m *Manager) CollectAnytlsTraffic(targets []AnytlsScrapeTarget) []AnytlsTra
 	m.mu.Unlock()
 
 	dropLegacyAnytlsReturn()
+	activeComments := make(map[string]int, len(targets))
+	activeKeys := make(map[string]struct{}, len(targets))
+	for _, t := range targets {
+		if t.Port <= 0 || !m.IsRunningKey(t.Key) {
+			continue
+		}
+		activeComments[anytlsAcctComment(t.Key)] = t.Port
+		activeKeys[t.Key] = struct{}{}
+	}
+	pruneStaleAnytlsAcct(activeComments)
+
+	m.mu.Lock()
+	for k := range m.anytlsTraffic {
+		if _, ok := activeKeys[k]; !ok {
+			delete(m.anytlsTraffic, k)
+		}
+	}
+	m.mu.Unlock()
+
 	for _, t := range targets {
 		if t.Port <= 0 || !m.IsRunningKey(t.Key) {
 			continue
@@ -52,6 +86,10 @@ func (m *Manager) CollectAnytlsTraffic(targets []AnytlsScrapeTarget) []AnytlsTra
 			if !ok {
 				cur = &anytlsCursor{}
 				m.anytlsTraffic[t.Key] = cur
+			}
+			if cur.port != t.Port {
+				cur.initialized = false
+				cur.port = t.Port
 			}
 			if cur.initialized {
 				if up > cur.up {
@@ -129,10 +167,12 @@ func parseIptablesSave(dump, comment string) (up, down int64, ok bool) {
 		bytes := iptablesSaveBytes(line)
 		switch {
 		case strings.Contains(line, "-A INPUT"):
-			down += bytes
+			// INPUT --dport <port> is client->server (client upload = Up).
+			up += bytes
 			ok = true
 		case strings.Contains(line, "-A OUTPUT"):
-			up += bytes
+			// OUTPUT --sport <port> is server->client (client download = Down).
+			down += bytes
 			ok = true
 		}
 	}
@@ -182,4 +222,82 @@ func legacyAnytlsReturnArgs(dump string) [][]string {
 		out = append(out, args)
 	}
 	return out
+}
+
+// staleAnytlsRuleArgs returns `iptables` delete argument lists for every
+// lucx-anytls-* rule in `iptables-save` output that either does not belong to
+// any active comment or points at a different port than activeComments[comment].
+func staleAnytlsRuleArgs(dump string, activeComments map[string]int) [][]string {
+	var out [][]string
+	for _, line := range strings.Split(dump, "\n") {
+		comment, port, args, ok := parseAnytlsAcctRule(line)
+		if !ok {
+			continue
+		}
+		wantPort, active := activeComments[comment]
+		if active && wantPort > 0 && port == wantPort {
+			continue
+		}
+		args[0] = "-D"
+		out = append(out, args)
+	}
+	return out
+}
+
+// anytlsRuleDeleteArgsForComment returns `iptables` delete argument lists for
+// every INPUT/OUTPUT accounting rule carrying the exact comment.
+func anytlsRuleDeleteArgsForComment(dump, comment string) [][]string {
+	if comment == "" {
+		return nil
+	}
+	var out [][]string
+	for _, line := range strings.Split(dump, "\n") {
+		ruleComment, _, args, ok := parseAnytlsAcctRule(line)
+		if !ok || ruleComment != comment {
+			continue
+		}
+		args[0] = "-D"
+		out = append(out, args)
+	}
+	return out
+}
+
+func parseAnytlsAcctRule(line string) (comment string, port int, args []string, ok bool) {
+	line = strings.TrimSpace(line)
+	if i := strings.Index(line, "-A "); i >= 0 {
+		line = line[i:]
+	}
+	if !strings.HasPrefix(line, "-A ") || !strings.Contains(line, "lucx-anytls-") {
+		return "", 0, nil, false
+	}
+	fields := strings.Fields(line)
+	if len(fields) < 4 {
+		return "", 0, nil, false
+	}
+	chain := fields[1]
+	if chain != "INPUT" && chain != "OUTPUT" {
+		return "", 0, nil, false
+	}
+	args = make([]string, len(fields))
+	for i, f := range fields {
+		args[i] = strings.Trim(f, `"`)
+	}
+	portFlag := "--dport"
+	if chain == "OUTPUT" {
+		portFlag = "--sport"
+	}
+	for i := 0; i+1 < len(args); i++ {
+		switch args[i] {
+		case "--comment":
+			comment = args[i+1]
+		case portFlag:
+			if p, err := strconv.Atoi(args[i+1]); err == nil && p > 0 {
+				port = p
+			}
+		}
+	}
+	if !strings.HasPrefix(comment, "lucx-anytls-") {
+		return "", 0, nil, false
+	}
+	return comment, port, args, true
 }

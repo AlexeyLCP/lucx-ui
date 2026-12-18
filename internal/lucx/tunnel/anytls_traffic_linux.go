@@ -73,3 +73,31 @@ func anytlsByteCounters(key string) (up, down int64, ok bool) {
 	}
 	return parseIptablesSave(string(out), anytlsAcctComment(key))
 }
+
+func pruneStaleAnytlsAcct(activeComments map[string]int) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "iptables-save").Output()
+	if err != nil {
+		return
+	}
+	for _, args := range staleAnytlsRuleArgs(string(out), activeComments) {
+		_ = exec.CommandContext(ctx, "iptables", args...).Run()
+	}
+}
+
+func removeAnytlsAcct(key string) {
+	comment := anytlsAcctComment(key)
+	if comment == "lucx-anytls-" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "iptables-save").Output()
+	if err != nil {
+		return
+	}
+	for _, args := range anytlsRuleDeleteArgsForComment(string(out), comment) {
+		_ = exec.CommandContext(ctx, "iptables", args...).Run()
+	}
+}
