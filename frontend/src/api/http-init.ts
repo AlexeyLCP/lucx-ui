@@ -39,7 +39,7 @@ function readMetaToken(): string | null {
 
 function updateMetaToken(token: string): void {
   const meta = document.querySelector('meta[name="csrf-token"]');
-  if (meta) meta.setAttribute('content', token);
+  if (meta && typeof meta.setAttribute === 'function') meta.setAttribute('content', token);
 }
 
 async function fetchCsrfToken(): Promise<string | null> {
