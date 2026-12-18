@@ -15,6 +15,12 @@ vi.mock('@/lib/awg/vpnuri', () => ({
   vpnConfFromLink: (link: string) => vpnConfFromLinkMock(link),
 }));
 
+vi.mock('@/components/viz', () => ({
+  Sparkline: ({ data }: { data: number[] }) => (
+    <div data-testid="sparkline" data-points={JSON.stringify(data)} />
+  ),
+}));
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (reason?: unknown) => void;
@@ -98,14 +104,19 @@ describe('async cancellation and stale-response guards (#39)', () => {
       expect(HttpUtil.get).toHaveBeenCalledWith(expect.stringContaining('/history/mem/')),
     );
 
-    // Resolve the stale cpu promise — it must not crash or trigger a second cpu state write.
+    await waitFor(() =>
+      expect(screen.getByTestId('sparkline').getAttribute('data-points')).toBe('[77]'),
+    );
+
+    // Resolve the stale cpu promise — it must not overwrite the active Memory chart data.
     await act(async () => {
       cpuPoll.resolve(new Msg(true, '', [{ t: 1700000005, v: 99 }]));
       await Promise.resolve();
     });
 
-    // Active tab stays Memory (tab index 1).
+    // Active tab stays Memory and chart data remains [77], not stale [99].
     expect(tabs[1].getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByTestId('sparkline').getAttribute('data-points')).toBe('[77]');
   });
 
   it('VpnConfBlock clears stale config on link change and handles errors', async () => {
