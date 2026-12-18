@@ -303,6 +303,29 @@ func (s *ClientService) HwidSlotStatusForSubID(subID string) (status HwidSlotSta
 	return status, true, nil
 }
 
+// HwidProtectionEnabledForSubID reports whether a subscription enforces HWID
+// device limits or has at least one explicitly blocked device. Read-only: never
+// allocates or mutates a device slot.
+func (s *ClientService) HwidProtectionEnabledForSubID(subID string) (bool, error) {
+	subID = strings.TrimSpace(subID)
+	if subID == "" {
+		return false, nil
+	}
+	db := database.GetDB()
+	limit, err := effectiveHwidLimitForSubID(db, subID)
+	if err != nil {
+		return false, err
+	}
+	if limit > 0 {
+		return true, nil
+	}
+	var blocked int64
+	if err := db.Model(&model.ClientHwid{}).Where("sub_id = ? AND blocked = ?", subID, true).Count(&blocked).Error; err != nil {
+		return false, err
+	}
+	return blocked > 0, nil
+}
+
 func (s *ClientService) ListClientHwids(email string) ([]ClientHwidInfo, error) {
 	rec, err := s.GetRecordByEmail(nil, email)
 	if err != nil {

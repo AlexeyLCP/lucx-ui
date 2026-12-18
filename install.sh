@@ -2266,9 +2266,38 @@ install_x-ui() {
         exit 1
     fi
 
+    if [[ -z "${xui_folder}" || "${xui_folder}" == "/" ]]; then
+        rm -f "${xui_script_temp}" "x-ui-linux-$(arch).tar.gz"
+        echo -e "${red}Refusing to install into invalid xui_folder: '${xui_folder}'${plain}"
+        exit 1
+    fi
+
+    # Extract and verify the release archive in a staging directory BEFORE
+    # stopping or removing any existing installation, so a corrupt tarball
+    # leaves the previous installation and its bin/ untouched.
+    local install_parent
+    install_parent="$(dirname "${xui_folder}")"
+    local install_stage
+    install_stage="$(mktemp -d "${install_parent}/.x-ui-install-stage.XXXXXX")" || {
+        rm -f "${xui_script_temp}" "x-ui-linux-$(arch).tar.gz"
+        echo -e "${red}Failed to create install staging directory${plain}"
+        exit 1
+    }
+    if ! tar -xzf "x-ui-linux-$(arch).tar.gz" -C "${install_stage}"; then
+        rm -rf "${install_stage}" "x-ui-linux-$(arch).tar.gz" "${xui_script_temp}"
+        echo -e "${red}Failed to extract the x-ui release archive -- the previous installation was left untouched${plain}"
+        exit 1
+    fi
+    rm -f "x-ui-linux-$(arch).tar.gz"
+    if [[ ! -s "${install_stage}/x-ui/x-ui" ]]; then
+        rm -rf "${install_stage}" "${xui_script_temp}"
+        echo -e "${red}Extracted x-ui archive is missing the x-ui binary -- the previous installation was left untouched${plain}"
+        exit 1
+    fi
+
     # Stop x-ui service and remove old resources
     local custom_bin_backup=""
-    if [[ -e ${xui_folder}/ ]]; then
+    if [[ -e "${xui_folder}/" ]]; then
         if [[ $release == "alpine" ]]; then
             rc-service x-ui stop
         else
@@ -2281,49 +2310,36 @@ install_x-ui() {
         pkill -f 'mtg-linux-[^ ]* run ' > /dev/null 2>&1 || true
         pkill -f 'tuic-server.*-c .*bin/tuic/tuic_[0-9]+\.json' > /dev/null 2>&1 || true
 
-        # bin/ is about to be wiped wholesale by the tar extraction below. The
-        # release only ships known assets (xray/mtg binaries, the bundled
-        # geoip*/geosite*.dat sets) -- anything else in bin/ was placed there
-        # by the admin (e.g. a hand-added custom geoip/geosite file referenced
-        # from a routing rule via "ext:<file>:<code>") and would otherwise be
-        # silently deleted on every update, breaking Xray at next start with
-        # "failed to open <file>: no such file or directory" for any routing
-        # rule that references it. Moved aside rather than copied: a rename
-        # on the same filesystem is atomic (no truncated file if disk space
-        # runs out mid-copy, unlike `cp`) and keeps the snapshot under
-        # /usr/local rather than a separate, possibly small/tmpfs $TMPDIR.
+        # bin/ is about to be replaced by the fresh staged tree below. Preserve
+        # any admin-placed files (e.g. custom geoip/geosite files) via an atomic
+        # rename on the same filesystem.
         if [[ -d "${xui_folder}/bin" ]]; then
-            custom_bin_backup="${xui_folder%/x-ui}/x-ui-bin-backup.$$"
+            custom_bin_backup="${install_parent}/x-ui-bin-backup.$$"
             rm -rf "${custom_bin_backup}"
             if ! mv "${xui_folder}/bin" "${custom_bin_backup}"; then
                 custom_bin_backup=""
                 echo -e "${yellow}Could not back up bin/ -- custom files there will not be preserved across this update${plain}"
             fi
         fi
-        # Sole cleanup path for the backup from here on -- covers both the
-        # two `exit 1`s below (extraction/binary-missing failures) and an
-        # interrupted update (Ctrl-C, signal) before the restore runs.
-        # Cleared once the restore below finishes normally.
-        trap '[[ -n "${custom_bin_backup}" ]] && rm -rf "${custom_bin_backup}"' EXIT INT TERM
-        rm ${xui_folder}/ -rf
+        trap '[[ -n "${custom_bin_backup}" ]] && rm -rf "${custom_bin_backup}"; [[ -n "${install_stage}" ]] && rm -rf "${install_stage}"' EXIT INT TERM
+        rm -rf "${xui_folder}"
+    else
+        trap '[[ -n "${install_stage}" ]] && rm -rf "${install_stage}"' EXIT INT TERM
     fi
 
-    # Extract resources and set permissions
-    tar zxvf x-ui-linux-$(arch).tar.gz
-    if [[ $? -ne 0 ]]; then
-        rm x-ui-linux-$(arch).tar.gz -f
-        rm -f "${xui_script_temp}"
-        echo -e "${red}Failed to extract the x-ui release archive -- the previous installation has already been removed, so the panel will not start until this is fixed; try running the installer again${plain}"
+    if ! mv "${install_stage}/x-ui" "${xui_folder}"; then
+        rm -rf "${install_stage}" "${xui_script_temp}"
+        echo -e "${red}Failed to move staged x-ui tree into ${xui_folder}${plain}"
         exit 1
     fi
-    rm x-ui-linux-$(arch).tar.gz -f
+    rm -rf "${install_stage}"
+    install_stage=""
 
-    cd x-ui
-    if [[ $? -ne 0 || ! -s x-ui ]]; then
+    cd "${xui_folder}" || {
         rm -f "${xui_script_temp}"
-        echo -e "${red}Extracted x-ui archive is missing the x-ui binary -- the previous installation has already been removed, so the panel will not start until this is fixed; try running the installer again${plain}"
+        echo -e "${red}Failed to enter ${xui_folder}${plain}"
         exit 1
-    fi
+    }
     chmod +x x-ui
     chmod +x x-ui.sh
     # LUCX-HOOK: geo before panel start. Slim tarball left first start without .dat.
