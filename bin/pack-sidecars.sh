@@ -10,10 +10,22 @@ set -euo pipefail
 ARCH="${1:?arch}"
 DEST="${2:?dest dir}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-CURL_RETRY="--retry 5 --retry-all-errors --retry-delay 3"
+WORKDIR="$(mktemp -d)"
+trap 'rm -rf "$WORKDIR"' EXIT
 
 fetch() {
     wget -q --tries=5 --waitretry=10 --retry-on-http-error=429,500,502,503 "$@"
+}
+
+verify_sha256() {
+    local file="$1"
+    local expected="$2"
+    local actual
+    actual="$(sha256sum "$file" | awk '{print $1}')"
+    if [[ "$actual" != "$expected" ]]; then
+        echo "SHA-256 mismatch for ${file}: expected ${expected}, got ${actual}" >&2
+        exit 1
+    fi
 }
 
 have() {
@@ -24,10 +36,14 @@ mkdir -p "$DEST"
 
 if ! have "caddy-naive-linux-${ARCH}"; then
     if [[ "$ARCH" == amd64 ]]; then
-        fetch -O /tmp/caddy-naive.tar.xz "https://github.com/klzgrad/forwardproxy/releases/download/v2.11.7-naive2/caddy-forwardproxy-naive.tar.xz"
-        tar -xJf /tmp/caddy-naive.tar.xz -C /tmp
-        mv /tmp/caddy-forwardproxy-naive/caddy "${DEST}/caddy-naive-linux-amd64"
-        rm -rf /tmp/caddy-forwardproxy-naive /tmp/caddy-naive.tar.xz
+        caddy_xz="${WORKDIR}/caddy-naive.tar.xz"
+        caddy_dir="${WORKDIR}/caddy-naive-extract"
+        mkdir -p "$caddy_dir"
+        fetch -O "$caddy_xz" "https://github.com/klzgrad/forwardproxy/releases/download/v2.11.7-naive2/caddy-forwardproxy-naive.tar.xz"
+        verify_sha256 "$caddy_xz" "c273dc07dd79c5919f97639cbdcb559d40ce90475dbd8aac80641b0a8c8065ff"
+        tar -xJf "$caddy_xz" -C "$caddy_dir"
+        mv "${caddy_dir}/caddy-forwardproxy-naive/caddy" "${DEST}/caddy-naive-linux-amd64"
+        rm -rf "$caddy_dir" "$caddy_xz"
     else
         # xcaddy path: caddy v2.11.9 carries caddyhttp.IdleTimeoutsFromContext,
         # so the naive2 (e747854e) forwardproxy builds against the tag — the
@@ -45,17 +61,24 @@ fi
 
 if ! have "naive-client-linux-${ARCH}"; then
     case "$ARCH" in
-        amd64) naive_xz="naiveproxy-v154.0.8037.49-5-linux-x64.tar.xz" ;;
-        arm64) naive_xz="naiveproxy-v154.0.8037.49-5-linux-arm64.tar.xz" ;;
+        amd64)
+            naive_xz="naiveproxy-v154.0.8037.49-5-linux-x64.tar.xz"
+            naive_sha256="80214dfea1767f6ecf63a3a79dc9f48b203460f51abc609357fff48dd5844c7d"
+            ;;
+        arm64)
+            naive_xz="naiveproxy-v154.0.8037.49-5-linux-arm64.tar.xz"
+            naive_sha256="8f4d917fa39a5d8cf1c17fc12ffd99ba84c015b62b43461d09cc074ca4114d8d"
+            ;;
         *) echo "no naive-client for ${ARCH}" >&2; exit 1 ;;
     esac
-    fetch -O "/tmp/${naive_xz}" "https://github.com/klzgrad/naiveproxy/releases/download/v154.0.8037.49-5/${naive_xz}"
-    mkdir -p /tmp/naiveclient
-    tar -xJf "/tmp/${naive_xz}" -C /tmp/naiveclient
-    naive_bin=$(find /tmp/naiveclient -type f -name naive | head -n1)
+    fetch -O "${WORKDIR}/${naive_xz}" "https://github.com/klzgrad/naiveproxy/releases/download/v154.0.8037.49-5/${naive_xz}"
+    verify_sha256 "${WORKDIR}/${naive_xz}" "$naive_sha256"
+    mkdir -p "${WORKDIR}/naiveclient"
+    tar -xJf "${WORKDIR}/${naive_xz}" -C "${WORKDIR}/naiveclient"
+    naive_bin=$(find "${WORKDIR}/naiveclient" -type f -name naive | head -n1)
     mv "$naive_bin" "${DEST}/naive-client-linux-${ARCH}"
     chmod +x "${DEST}/naive-client-linux-${ARCH}"
-    rm -rf /tmp/naiveclient "/tmp/${naive_xz}"
+    rm -rf "${WORKDIR}/naiveclient" "${WORKDIR}/${naive_xz}"
 fi
 
 # olcRTC core = ghostlane-project/olcrtc v0.17.0 (00189eff), the actively
@@ -68,16 +91,16 @@ fi
 # RenderYAML/ClientURI need no edits. Providers: jitsi, telemost, wbstream,
 # salutejazz, vkcalls, mtslink. go 1.26.3 via GOTOOLCHAIN=auto.
 if ! have "olcrtc-linux-${ARCH}"; then
-    git init -q /tmp/olcrtc
-    git -C /tmp/olcrtc remote add origin https://github.com/ghostlane-project/olcrtc.git
-    git -C /tmp/olcrtc fetch -q --depth 1 origin 00189effcb03c7a3ca1f5a8d0dc46b8f64283b7e
-    git -C /tmp/olcrtc checkout -q FETCH_HEAD
+    git init -q "${WORKDIR}/olcrtc"
+    git -C "${WORKDIR}/olcrtc" remote add origin https://github.com/ghostlane-project/olcrtc.git
+    git -C "${WORKDIR}/olcrtc" fetch -q --depth 1 origin 00189effcb03c7a3ca1f5a8d0dc46b8f64283b7e
+    git -C "${WORKDIR}/olcrtc" checkout -q FETCH_HEAD
     (
-        cd /tmp/olcrtc
+        cd "${WORKDIR}/olcrtc"
         GOTOOLCHAIN=auto CGO_ENABLED=0 GOOS=linux GOARCH="${ARCH}" go build -trimpath -ldflags="-s -w" -o "${DEST}/olcrtc-linux-${ARCH}" ./cmd/olcrtc
     )
     chmod +x "${DEST}/olcrtc-linux-${ARCH}"
-    rm -rf /tmp/olcrtc
+    rm -rf "${WORKDIR}/olcrtc"
 fi
 
 # Telemt (telemt/telemt). Pin a release commit before publishing binaries;
@@ -91,17 +114,17 @@ if ! have "telemt-linux-${ARCH}"; then
     # 3.5.17: strict config keys stay opt-in (general.config_strict), so the
     # panel's rendered TOML keeps loading; adds retry-jitter + Retry-After.
     TELEMT_REF="66708d2866f3f3a4541c4fa67984d408e71a8af4"
-    git init -q /tmp/telemt
-    git -C /tmp/telemt remote add origin https://github.com/telemt/telemt.git
-    git -C /tmp/telemt fetch -q --depth 1 origin "$TELEMT_REF"
-    git -C /tmp/telemt checkout -q FETCH_HEAD
+    git init -q "${WORKDIR}/telemt"
+    git -C "${WORKDIR}/telemt" remote add origin https://github.com/telemt/telemt.git
+    git -C "${WORKDIR}/telemt" fetch -q --depth 1 origin "$TELEMT_REF"
+    git -C "${WORKDIR}/telemt" checkout -q FETCH_HEAD
     (
-        cd /tmp/telemt
+        cd "${WORKDIR}/telemt"
         cargo zigbuild --release --target "$telemt_tgt"
         cp "target/${telemt_tgt}/release/telemt" "${DEST}/telemt-linux-${ARCH}"
     )
     chmod +x "${DEST}/telemt-linux-${ARCH}"
-    rm -rf /tmp/telemt
+    rm -rf "${WORKDIR}/telemt"
 fi
 
 # mtproto.zig WEB backend. Pinned release source; legacy tproxy remains the
@@ -114,38 +137,40 @@ if ! have "mtproto-zig-linux-${ARCH}"; then
     esac
     # v1.15.x needs Zig 0.16.0 (build.zig uses the 0.16 Run API). Both matrix
     # jobs run on ubuntu-latest (x86_64) and cross-compile; 0.14.1 stays on PATH.
-    ZIG16_DIR="/tmp/zig-0.16.0-mtproto"
-    rm -rf "$ZIG16_DIR" && mkdir -p "$ZIG16_DIR"
-    fetch -O /tmp/zig16.tar.xz "https://ziglang.org/download/0.16.0/zig-x86_64-linux-0.16.0.tar.xz"
-    tar -xJf /tmp/zig16.tar.xz -C "$ZIG16_DIR" --strip-components=1
-    ZIG_REF="v1.15.7"
-    git init -q /tmp/mtproto-zig
-    git -C /tmp/mtproto-zig remote add origin https://github.com/sleep3r/mtproto.zig.git
-    git -C /tmp/mtproto-zig fetch -q --depth 1 origin "$ZIG_REF"
-    git -C /tmp/mtproto-zig checkout -q FETCH_HEAD
+    ZIG16_DIR="${WORKDIR}/zig-0.16.0-mtproto"
+    mkdir -p "$ZIG16_DIR"
+    fetch -O "${WORKDIR}/zig16.tar.xz" "https://ziglang.org/download/0.16.0/zig-x86_64-linux-0.16.0.tar.xz"
+    verify_sha256 "${WORKDIR}/zig16.tar.xz" "70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00"
+    tar -xJf "${WORKDIR}/zig16.tar.xz" -C "$ZIG16_DIR" --strip-components=1
+    # PIN: sleep3r/mtproto.zig v1.15.7
+    ZIG_REF="1d83e14cda50ff1595c134fde1bc4d93df6fc771"
+    git init -q "${WORKDIR}/mtproto-zig"
+    git -C "${WORKDIR}/mtproto-zig" remote add origin https://github.com/sleep3r/mtproto.zig.git
+    git -C "${WORKDIR}/mtproto-zig" fetch -q --depth 1 origin "$ZIG_REF"
+    git -C "${WORKDIR}/mtproto-zig" checkout -q FETCH_HEAD
     (
-        cd /tmp/mtproto-zig
+        cd "${WORKDIR}/mtproto-zig"
         "${ZIG16_DIR}/zig" build -Doptimize=ReleaseFast -Dtarget="$zig_tgt"
         cp zig-out/bin/mtproto-proxy "${DEST}/mtproto-zig-linux-${ARCH}"
     )
     chmod +x "${DEST}/mtproto-zig-linux-${ARCH}"
-    rm -rf /tmp/mtproto-zig "$ZIG16_DIR" /tmp/zig16.tar.xz
+    rm -rf "${WORKDIR}/mtproto-zig" "$ZIG16_DIR" "${WORKDIR}/zig16.tar.xz"
 fi
 
 # MasterDNSVPN server (masterking32/MasterDnsVPN, Go). PIN main@7198b45b —
 # not unpinned (#127). Panel renders the server TOML + secret; the binary is
 # Go std-lib only (no CGO), plain `go build ./cmd/server`.
 if ! have "masterdns-linux-${ARCH}"; then
-    git init -q /tmp/masterdns
-    git -C /tmp/masterdns remote add origin https://github.com/masterking32/MasterDnsVPN.git
-    git -C /tmp/masterdns fetch -q --depth 1 origin 7198b45b86c7def2e226e41bcca3eca8ca2ea502
-    git -C /tmp/masterdns checkout -q FETCH_HEAD
+    git init -q "${WORKDIR}/masterdns"
+    git -C "${WORKDIR}/masterdns" remote add origin https://github.com/masterking32/MasterDnsVPN.git
+    git -C "${WORKDIR}/masterdns" fetch -q --depth 1 origin 7198b45b86c7def2e226e41bcca3eca8ca2ea502
+    git -C "${WORKDIR}/masterdns" checkout -q FETCH_HEAD
     (
-        cd /tmp/masterdns
+        cd "${WORKDIR}/masterdns"
         GOTOOLCHAIN=auto CGO_ENABLED=0 GOOS=linux GOARCH="${ARCH}" go build -trimpath -ldflags="-s -w" -o "${DEST}/masterdns-linux-${ARCH}" ./cmd/server
     )
     chmod +x "${DEST}/masterdns-linux-${ARCH}"
-    rm -rf /tmp/masterdns
+    rm -rf "${WORKDIR}/masterdns"
 fi
 
 # AIVPN server (infosave2007/aivpn, MIT, rust). PIN v1.3.3 — wire-compatible
@@ -156,11 +181,19 @@ fi
 # aivpn-server-linux-aarch64-musl (static).
 if ! have "aivpn-linux-${ARCH}"; then
     case "$ARCH" in
-        amd64) aivpn_url="https://github.com/infosave2007/aivpn/releases/download/v1.3.3/aivpn-server-linux-x86_64" ;;
-        arm64) aivpn_url="https://github.com/infosave2007/aivpn/releases/download/v1.3.3/aivpn-server-linux-aarch64-musl" ;;
+        amd64)
+            aivpn_url="https://github.com/infosave2007/aivpn/releases/download/v1.3.3/aivpn-server-linux-x86_64"
+            aivpn_sha256="64269b80a24099581d09aece8434adc6ab6ec342e3f55290633a771526df2b91"
+            ;;
+        arm64)
+            aivpn_url="https://github.com/infosave2007/aivpn/releases/download/v1.3.3/aivpn-server-linux-aarch64-musl"
+            aivpn_sha256="fed2051f0e9ff8eff12534a6aed57057afddea739b06103fb242f544261e1711"
+            ;;
         *) echo "no aivpn for ${ARCH}" >&2; exit 1 ;;
     esac
-    fetch -O "${DEST}/aivpn-linux-${ARCH}" "${aivpn_url}"
+    fetch -O "${WORKDIR}/aivpn-linux-${ARCH}" "${aivpn_url}"
+    verify_sha256 "${WORKDIR}/aivpn-linux-${ARCH}" "$aivpn_sha256"
+    mv "${WORKDIR}/aivpn-linux-${ARCH}" "${DEST}/aivpn-linux-${ARCH}"
     chmod +x "${DEST}/aivpn-linux-${ARCH}"
 fi
 
@@ -179,16 +212,16 @@ cp -f "${ROOT}/third_party/sidecars/masks/"*.json "${DEST}/tunnel/aivpn-masks/"
 # bounded queues), plus new carriers (mailru, bitrix24) the panel may expose
 # later. Bonding in a stored .conf logs "no longer supported" and fails over.
 if ! have "openflux-linux-${ARCH}"; then
-    git init -q /tmp/openflux
-    git -C /tmp/openflux remote add origin https://github.com/p1neappleXpress/OpenFlux.git
-    git -C /tmp/openflux fetch -q --depth 1 origin f492a1a33b7581ad8f88118f97e0b866adda3cdc
-    git -C /tmp/openflux checkout -q FETCH_HEAD
+    git init -q "${WORKDIR}/openflux"
+    git -C "${WORKDIR}/openflux" remote add origin https://github.com/p1neappleXpress/OpenFlux.git
+    git -C "${WORKDIR}/openflux" fetch -q --depth 1 origin f492a1a33b7581ad8f88118f97e0b866adda3cdc
+    git -C "${WORKDIR}/openflux" checkout -q FETCH_HEAD
     (
-        cd /tmp/openflux
+        cd "${WORKDIR}/openflux"
         GOTOOLCHAIN=auto CGO_ENABLED=0 GOOS=linux GOARCH="${ARCH}" go build -trimpath -ldflags="-s -w" -o "${DEST}/openflux-linux-${ARCH}" .
     )
     chmod +x "${DEST}/openflux-linux-${ARCH}"
-    rm -rf /tmp/openflux
+    rm -rf "${WORKDIR}/openflux"
 fi
 
 # CSQTT rust-server (amurcanov/csqtt). PIN v2.5.0 (fd936ef0) — not unpinned master.
@@ -203,19 +236,19 @@ if ! have "csqtt-linux-${ARCH}"; then
     command -v rustup >/dev/null
     command -v zig >/dev/null
     cargo zigbuild --help >/dev/null
-    git init -q /tmp/csqtt
-    git -C /tmp/csqtt remote add origin https://github.com/amurcanov/csqtt.git
-    git -C /tmp/csqtt fetch -q --depth 1 origin fd936ef087c34cc46f26111dc2361f43b8b03c07
-    git -C /tmp/csqtt checkout -q FETCH_HEAD
+    git init -q "${WORKDIR}/csqtt"
+    git -C "${WORKDIR}/csqtt" remote add origin https://github.com/amurcanov/csqtt.git
+    git -C "${WORKDIR}/csqtt" fetch -q --depth 1 origin fd936ef087c34cc46f26111dc2361f43b8b03c07
+    git -C "${WORKDIR}/csqtt" checkout -q FETCH_HEAD
     (
-        cd /tmp/csqtt/rust-server
+        cd "${WORKDIR}/csqtt/rust-server"
         rustup toolchain install 1.97.1 --profile minimal
         rustup target add "${csqtt_tgt}" --toolchain 1.97.1
         cargo +1.97.1 zigbuild --release --target "${csqtt_tgt}"
         cp "target/${csqtt_tgt}/release/csqtt" "${DEST}/csqtt-linux-${ARCH}"
     )
     chmod +x "${DEST}/csqtt-linux-${ARCH}"
-    rm -rf /tmp/csqtt
+    rm -rf "${WORKDIR}/csqtt"
 fi
 
 # qWDTT (SpaceNeuroX/proxy-turn-vk-android, Go). PIN 81179e54 (v1.5.1) — not
@@ -223,31 +256,34 @@ fi
 # applies clean to v1.5.1; server/main.go flags unchanged). v1.5.x answers
 # VK closing anonymous call joins (02.12.2026): account / VK-Teams guest
 # credential paths live in the Go CLIENT, the ./server argv stays the same.
-rm -f "${DEST}/qwdtt-linux-${ARCH}"
 if ! have "qwdtt-linux-${ARCH}"; then
-    git init -q /tmp/qwdtt
-    git -C /tmp/qwdtt remote add origin https://github.com/SpaceNeuroX/proxy-turn-vk-android.git
-    git -C /tmp/qwdtt fetch -q --depth 1 origin 81179e5476d5a761872479383e82a7404f64beb0
-    git -C /tmp/qwdtt checkout -q FETCH_HEAD
-    git -C /tmp/qwdtt apply "${ROOT}/third_party/patches/qwdtt-subnet.patch"
+    git init -q "${WORKDIR}/qwdtt"
+    git -C "${WORKDIR}/qwdtt" remote add origin https://github.com/SpaceNeuroX/proxy-turn-vk-android.git
+    git -C "${WORKDIR}/qwdtt" fetch -q --depth 1 origin 81179e5476d5a761872479383e82a7404f64beb0
+    git -C "${WORKDIR}/qwdtt" checkout -q FETCH_HEAD
+    git -C "${WORKDIR}/qwdtt" apply "${ROOT}/third_party/patches/qwdtt-subnet.patch"
     (
-        cd /tmp/qwdtt
+        cd "${WORKDIR}/qwdtt"
         GOTOOLCHAIN=auto CGO_ENABLED=0 GOOS=linux GOARCH="${ARCH}" go build -trimpath -ldflags="-s -w" -o "${DEST}/qwdtt-linux-${ARCH}" ./server
     )
     chmod +x "${DEST}/qwdtt-linux-${ARCH}"
-    rm -rf /tmp/qwdtt
+    rm -rf "${WORKDIR}/qwdtt"
 fi
 
 if ! have "mieru-linux-${ARCH}" || ! have "mieru-client-linux-${ARCH}"; then
-    # v3.40.0: fixes an egress private-IP-check bypass and socks5 UDP FQDN.
-    git clone --depth 1 --branch v3.40.0 https://github.com/enfein/mieru.git /tmp/mieru
+    # PIN: enfein/mieru v3.40.0 (fixes egress private-IP-check bypass and socks5 UDP FQDN).
+    MIERU_REF="9812207bb8aefc3dd4dcc6a5ce268bf5e28b6c54"
+    git init -q "${WORKDIR}/mieru"
+    git -C "${WORKDIR}/mieru" remote add origin https://github.com/enfein/mieru.git
+    git -C "${WORKDIR}/mieru" fetch -q --depth 1 origin "$MIERU_REF"
+    git -C "${WORKDIR}/mieru" checkout -q FETCH_HEAD
     (
-        cd /tmp/mieru
+        cd "${WORKDIR}/mieru"
         GOTOOLCHAIN=auto CGO_ENABLED=0 GOOS=linux GOARCH="${ARCH}" go build -trimpath -ldflags="-s -w" -o "${DEST}/mieru-linux-${ARCH}" ./cmd/mita
         GOTOOLCHAIN=auto CGO_ENABLED=0 GOOS=linux GOARCH="${ARCH}" go build -trimpath -ldflags="-s -w" -o "${DEST}/mieru-client-linux-${ARCH}" ./cmd/mieru
     )
     chmod +x "${DEST}/mieru-linux-${ARCH}" "${DEST}/mieru-client-linux-${ARCH}"
-    rm -rf /tmp/mieru
+    rm -rf "${WORKDIR}/mieru"
 fi
 
 # LUCX: built from source with the PROXY v1 patch (the stock release can't
@@ -261,17 +297,24 @@ fi
 
 if ! have "trusttunnel-client-linux-${ARCH}"; then
     case "$ARCH" in
-        amd64) ttc_tgz="trusttunnel_client-v1.3.0-linux-x86_64.tar.gz" ;;
-        arm64) ttc_tgz="trusttunnel_client-v1.3.0-linux-aarch64.tar.gz" ;;
+        amd64)
+            ttc_tgz="trusttunnel_client-v1.3.0-linux-x86_64.tar.gz"
+            ttc_sha256="99e764bb2c080f7a60c441b51ad75fa7ec00e6c8a80afe36030af37201ba32f7"
+            ;;
+        arm64)
+            ttc_tgz="trusttunnel_client-v1.3.0-linux-aarch64.tar.gz"
+            ttc_sha256="837ec64520d546cdf8e7a327614589f64dc6c4f30e408e3788de7bfaef05b52b"
+            ;;
         *) echo "no trusttunnel-client for ${ARCH}" >&2; exit 1 ;;
     esac
-    fetch -O "/tmp/${ttc_tgz}" "https://github.com/TrustTunnel/TrustTunnelClient/releases/download/v1.3.0/${ttc_tgz}"
-    mkdir -p /tmp/ttclient
-    tar -xzf "/tmp/${ttc_tgz}" -C /tmp/ttclient
-    ttc_bin=$(find /tmp/ttclient -type f -name trusttunnel_client | head -n1)
+    fetch -O "${WORKDIR}/${ttc_tgz}" "https://github.com/TrustTunnel/TrustTunnelClient/releases/download/v1.3.0/${ttc_tgz}"
+    verify_sha256 "${WORKDIR}/${ttc_tgz}" "$ttc_sha256"
+    mkdir -p "${WORKDIR}/ttclient"
+    tar -xzf "${WORKDIR}/${ttc_tgz}" -C "${WORKDIR}/ttclient"
+    ttc_bin=$(find "${WORKDIR}/ttclient" -type f -name trusttunnel_client | head -n1)
     mv "$ttc_bin" "${DEST}/trusttunnel-client-linux-${ARCH}"
     chmod +x "${DEST}/trusttunnel-client-linux-${ARCH}"
-    rm -rf /tmp/ttclient "/tmp/${ttc_tgz}"
+    rm -rf "${WORKDIR}/ttclient" "${WORKDIR}/${ttc_tgz}"
 fi
 
 # wgobfs — Phobos fork of ClusterM wg-obfuscator (GPL-3.0, C). PIN 82607524
@@ -280,41 +323,43 @@ fi
 # see release.yml.
 if ! have "wgobfs-linux-${ARCH}"; then
     WGOBFS_PIN=826075248530ba9ec056d3772e7b78cceb428fb0
-    git init -q /tmp/phobos
-    git -C /tmp/phobos remote add origin https://github.com/Ground-Zerro/Phobos.git
-    git -C /tmp/phobos fetch -q --depth 1 origin "${WGOBFS_PIN}"
-    git -C /tmp/phobos checkout -q FETCH_HEAD
+    git init -q "${WORKDIR}/phobos"
+    git -C "${WORKDIR}/phobos" remote add origin https://github.com/Ground-Zerro/Phobos.git
+    git -C "${WORKDIR}/phobos" fetch -q --depth 1 origin "${WGOBFS_PIN}"
+    git -C "${WORKDIR}/phobos" checkout -q FETCH_HEAD
     if [[ "${WGOBFS_CC:-cc}" == *zig* ]]; then
-        sed -i 's/target("avx512f")/target("avx512f,evex512")/' /tmp/phobos/src/phobos-obfuscator/obfuscation.h
+        sed -i 's/target("avx512f")/target("avx512f,evex512")/' "${WORKDIR}/phobos/src/phobos-obfuscator/obfuscation.h"
     fi
-    make -C /tmp/phobos/src/phobos-obfuscator -j"$(nproc)" CC="${WGOBFS_CC:-cc}" STATIC=1 ARCH=lucx-neutral
-    cp /tmp/phobos/src/phobos-obfuscator/wg-obfuscator "${DEST}/wgobfs-linux-${ARCH}"
+    make -C "${WORKDIR}/phobos/src/phobos-obfuscator" -j"$(nproc)" CC="${WGOBFS_CC:-cc}" STATIC=1 ARCH=lucx-neutral
+    cp "${WORKDIR}/phobos/src/phobos-obfuscator/wg-obfuscator" "${DEST}/wgobfs-linux-${ARCH}"
     chmod +x "${DEST}/wgobfs-linux-${ARCH}"
-    rm -rf /tmp/phobos
+    rm -rf "${WORKDIR}/phobos"
 fi
 
 if ! have "anytls-linux-${ARCH}"; then
     overlay="${ROOT}/third_party/patches/anytls-server-main.go.overlay"
-    git init -q /tmp/anytls
-    git -C /tmp/anytls remote add origin https://github.com/anytls/anytls-go.git
-    git -C /tmp/anytls fetch -q --depth 1 origin v0.0.13
-    git -C /tmp/anytls checkout -q FETCH_HEAD
-    cp "$overlay" /tmp/anytls/cmd/server/main.go
-    cp "${ROOT}/third_party/patches/anytls-server-inbound_tcp.go.overlay" /tmp/anytls/cmd/server/inbound_tcp.go
-    cp "${ROOT}/third_party/patches/anytls-server-users.go.overlay" /tmp/anytls/cmd/server/users.go
-    cp "${ROOT}/third_party/patches/anytls-server-users_test.go.overlay" /tmp/anytls/cmd/server/users_test.go
+    # PIN: anytls/anytls-go v0.0.13
+    ANYTLS_REF="9666872946857b50a74fdb692896d77b53773cb2"
+    git init -q "${WORKDIR}/anytls"
+    git -C "${WORKDIR}/anytls" remote add origin https://github.com/anytls/anytls-go.git
+    git -C "${WORKDIR}/anytls" fetch -q --depth 1 origin "$ANYTLS_REF"
+    git -C "${WORKDIR}/anytls" checkout -q FETCH_HEAD
+    cp "$overlay" "${WORKDIR}/anytls/cmd/server/main.go"
+    cp "${ROOT}/third_party/patches/anytls-server-inbound_tcp.go.overlay" "${WORKDIR}/anytls/cmd/server/inbound_tcp.go"
+    cp "${ROOT}/third_party/patches/anytls-server-users.go.overlay" "${WORKDIR}/anytls/cmd/server/users.go"
+    cp "${ROOT}/third_party/patches/anytls-server-users_test.go.overlay" "${WORKDIR}/anytls/cmd/server/users_test.go"
     (
-        cd /tmp/anytls
+        cd "${WORKDIR}/anytls"
         # The users-file session registry is sidecar logic the panel never
         # links: run its overlay tests while the patched tree is on disk.
         CGO_ENABLED=0 go test ./cmd/server/
     )
     (
-        cd /tmp/anytls
+        cd "${WORKDIR}/anytls"
         GOTOOLCHAIN=auto CGO_ENABLED=0 GOOS=linux GOARCH="${ARCH}" go build -trimpath -ldflags="-s -w" -o "${DEST}/anytls-linux-${ARCH}" ./cmd/server
     )
     chmod +x "${DEST}/anytls-linux-${ARCH}"
-    rm -rf /tmp/anytls
+    rm -rf "${WORKDIR}/anytls"
 fi
 
 # Caddy L4 SNI mux — merged build: l4 routing + forwardproxy (naive/cover

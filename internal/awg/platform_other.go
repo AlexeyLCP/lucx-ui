@@ -8,7 +8,10 @@
 
 package awg
 
-import "fmt"
+import (
+	"fmt"
+	"sync"
+)
 
 // defaultRouteInterface is a no-op off Linux. AWG is a Linux kernel module;
 // other platforms are not a supported deployment target for the AWG sidecar,
@@ -33,9 +36,15 @@ func killStrayAwgInterfaces() int { return 0 }
 // ModuleSupportsAwg3 is a no-op off Linux (AWG is a Linux kernel module).
 // Dev/build hosts return false so renderers degrade AWG3 fields gracefully.
 // Tests override via SetModuleSupportsAwg3 to simulate a v3-capable module.
-var moduleSupportsAwg3Override *bool
+var (
+	moduleProbeMu               sync.Mutex
+	moduleSupportsAwg3Override  *bool
+	moduleSupportsAwg31Override *bool
+)
 
 func ModuleSupportsAwg3() bool {
+	moduleProbeMu.Lock()
+	defer moduleProbeMu.Unlock()
 	if moduleSupportsAwg3Override != nil {
 		return *moduleSupportsAwg3Override
 	}
@@ -45,12 +54,14 @@ func ModuleSupportsAwg3() bool {
 // SetModuleSupportsAwg3 overrides the module-support probe for tests.
 // Pass nil to clear the override (restore real probing). Test-only helper.
 func SetModuleSupportsAwg3(supported *bool) {
+	moduleProbeMu.Lock()
+	defer moduleProbeMu.Unlock()
 	moduleSupportsAwg3Override = supported
 }
 
-var moduleSupportsAwg31Override *bool
-
 func ModuleSupportsAwg31() bool {
+	moduleProbeMu.Lock()
+	defer moduleProbeMu.Unlock()
 	if moduleSupportsAwg31Override != nil {
 		return *moduleSupportsAwg31Override
 	}
@@ -58,6 +69,8 @@ func ModuleSupportsAwg31() bool {
 }
 
 func SetModuleSupportsAwg31(supported *bool) {
+	moduleProbeMu.Lock()
+	defer moduleProbeMu.Unlock()
 	moduleSupportsAwg31Override = supported
 }
 

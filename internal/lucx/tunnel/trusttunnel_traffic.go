@@ -74,6 +74,7 @@ func (m *Manager) CollectTrustTunnelTraffic(targets []TrustTunnelScrapeTarget) [
 		if !ok {
 			continue
 		}
+		rows, perUserOK := scrapeTrustTunnelClients(t.MetricsPort)
 		m.mu.Lock()
 		cur, ok := m.trustTunnelTraffic[t.Key]
 		if !ok {
@@ -89,7 +90,7 @@ func (m *Manager) CollectTrustTunnelTraffic(targets []TrustTunnelScrapeTarget) [
 				d.Down = down - cur.down
 			}
 		}
-		if rows, ok := scrapeTrustTunnelClients(t.MetricsPort); ok {
+		if perUserOK {
 			d.PerUser = true
 			d.Users = trustTunnelUserDeltas(cur, rows)
 		}

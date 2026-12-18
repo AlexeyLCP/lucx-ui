@@ -51,27 +51,45 @@ func TestResolveRequest_ForwardedHeaderTrust(t *testing.T) {
 		wantHostHeader   string
 	}{
 		{
-			name:             "no stored row keeps trusting forwarded headers",
+			name:             "no stored row ignores forwarded headers from external peer",
 			stored:           nil,
 			remoteAddr:       "203.0.113.9:51000",
-			wantScheme:       "https",
-			wantHost:         "sub.example.net",
-			wantHostWithPort: "sub.example.net",
-			wantHostHeader:   "sub.example.net",
+			wantScheme:       "http",
+			wantHost:         "panel.example.com",
+			wantHostWithPort: "panel.example.com:2096",
+			wantHostHeader:   "panel.example.com",
 		},
 		{
-			name:             "empty stored value keeps trusting forwarded headers",
+			name:             "empty stored value ignores forwarded headers from external peer",
 			stored:           new(""),
 			remoteAddr:       "203.0.113.9:51000",
+			wantScheme:       "http",
+			wantHost:         "panel.example.com",
+			wantHostWithPort: "panel.example.com:2096",
+			wantHostHeader:   "panel.example.com",
+		},
+		{
+			name:             "stored shipped default ignores forwarded headers from external peer",
+			stored:           new(service.DefaultTrustedProxyCIDRs),
+			remoteAddr:       "203.0.113.9:51000",
+			wantScheme:       "http",
+			wantHost:         "panel.example.com",
+			wantHostWithPort: "panel.example.com:2096",
+			wantHostHeader:   "panel.example.com",
+		},
+		{
+			name:             "no stored row trusts forwarded headers from IPv4 loopback",
+			stored:           nil,
+			remoteAddr:       "127.0.0.1:51000",
 			wantScheme:       "https",
 			wantHost:         "sub.example.net",
 			wantHostWithPort: "sub.example.net",
 			wantHostHeader:   "sub.example.net",
 		},
 		{
-			name:             "stored shipped default keeps trusting forwarded headers",
+			name:             "stored shipped default trusts forwarded headers from IPv6 loopback",
 			stored:           new(service.DefaultTrustedProxyCIDRs),
-			remoteAddr:       "203.0.113.9:51000",
+			remoteAddr:       "[::1]:51000",
 			wantScheme:       "https",
 			wantHost:         "sub.example.net",
 			wantHostWithPort: "sub.example.net",
@@ -207,10 +225,10 @@ func TestAwgEndpointHost_NeverRealIP(t *testing.T) {
 // used to put the subscriber's public IP into subscription "server" fields (#6589).
 func TestResolveRequest_IgnoresRealIPEvenWhenTrusted(t *testing.T) {
 	initSubDB(t)
-	// Empty / shipped-default CIDRs → forwardedHeadersTrusted returns true.
+	// Empty / shipped-default CIDRs trust loopback proxies.
 	s := &SubService{}
 
-	c := requestFrom(t, "10.1.2.3:44000", map[string]string{
+	c := requestFrom(t, "127.0.0.1:44000", map[string]string{
 		"X-Real-IP": "198.51.100.7",
 	})
 	_, host, hostWithPort, hostHeader := s.ResolveRequest(c)

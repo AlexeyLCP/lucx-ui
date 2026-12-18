@@ -163,6 +163,29 @@ func TestDiffV6AliasesPeerRemovedFromInstanceIsRemoveOnly(t *testing.T) {
 	}
 }
 
+func TestDiffV6AliasesPeerRenameAndTransferKeepLiveAlias(t *testing.T) {
+	t.Run("peer rename with same IPv6 address is a no-op", func(t *testing.T) {
+		oldInst := instV6(true, "eth0", "", peerWithIPs("alice@x", "fd86::2/128"))
+		newInst := instV6(true, "eth0", "", peerWithIPs("alice-renamed@x", "fd86::2/128"))
+		add, remove := diffV6Aliases(oldInst, newInst)
+		if len(add) != 0 || len(remove) != 0 {
+			t.Fatalf("expected no-op on peer rename with unchanged alias, got add=%v remove=%v", add, remove)
+		}
+	})
+
+	t.Run("address transfer between peers does not delete live alias", func(t *testing.T) {
+		oldInst := instV6(true, "eth0", "", peerWithIPs("alice@x", "fd86::2/128"), peerWithIPs("bob@x", "fd86::3/128"))
+		newInst := instV6(true, "eth0", "", peerWithIPs("bob@x", "fd86::2/128"))
+		add, remove := diffV6Aliases(oldInst, newInst)
+		if len(add) != 0 {
+			t.Fatalf("expected no adds when transferring existing alias, got %v", add)
+		}
+		if len(remove) != 1 || remove[0].Addr != "fd86::3" {
+			t.Fatalf("expected only orphaned fd86::3 removed, got %v", remove)
+		}
+	})
+}
+
 // --- exec-layer tests: swap runIP, never invoke a real ip binary ---
 
 func withFakeRunIP(t *testing.T, fn func(ctx context.Context, args ...string) (string, error)) *[][]string {

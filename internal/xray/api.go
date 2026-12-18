@@ -121,6 +121,10 @@ func (x *XrayAPI) Init(apiPort int) error {
 		return fmt.Errorf("failed to connect to Xray API: %w", err)
 	}
 
+	if x.grpcClient != nil {
+		_ = x.grpcClient.Close()
+		x.grpcClient = nil
+	}
 	x.grpcClient = conn
 	x.isConnected = true
 	if x.StatsLastValues == nil {
@@ -151,7 +155,8 @@ func (x *XrayAPI) ResetTrafficForManagedProcess() {
 // Close closes the gRPC connection and resets the XrayAPI client state.
 func (x *XrayAPI) Close() {
 	if x.grpcClient != nil {
-		x.grpcClient.Close()
+		_ = x.grpcClient.Close()
+		x.grpcClient = nil
 	}
 	x.HandlerServiceClient = nil
 	x.StatsServiceClient = nil
@@ -1306,14 +1311,17 @@ func processTraffic(matches []string, value int64, trafficMap map[string]*Traffi
 		return
 	}
 
-	traffic, ok := trafficMap[tag]
+	// Key by direction + tag so an inbound and an outbound that share the same
+	// tag never overwrite each other's counters or flags.
+	key := matches[1] + ">>>" + tag
+	traffic, ok := trafficMap[key]
 	if !ok {
 		traffic = &Traffic{
 			IsInbound:  isInbound,
 			IsOutbound: !isInbound,
 			Tag:        tag,
 		}
-		trafficMap[tag] = traffic
+		trafficMap[key] = traffic
 	}
 
 	if isDown {
