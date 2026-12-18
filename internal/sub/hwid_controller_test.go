@@ -330,12 +330,48 @@ func TestSubscriptionHwidGateAcrossBodyRoutes(t *testing.T) {
 func TestSubscriptionHwidGateSkipsHtmlInfoPage(t *testing.T) {
 	router, subID := initHwidSubRouter(t, 1)
 
-	rec := requestSub(t, router, http.MethodGet, "/sub/"+subID, "", "text/html")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("HTML sub page status = %d, want 200, body=%q", rec.Code, rec.Body.String())
+	for _, path := range []string{
+		"/sub/" + subID,
+		"/sub/" + subID + "?html=1",
+		"/json/" + subID + "?html=1",
+		"/clash/" + subID + "?html=1",
+	} {
+		rec := requestSub(t, router, http.MethodGet, path, "", "text/html")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s HTML sub page status = %d, want 200, body=%q", path, rec.Code, rec.Body.String())
+		}
+		if rec.Header().Get("X-Hwid-Not-Supported") != "" {
+			t.Fatalf("%s HTML sub page should not be HWID-gated: %#v", path, rec.Header())
+		}
+		if strings.Contains(rec.Body.String(), "11111111-2222-4333-8444-555555555555") {
+			t.Fatalf("%s HTML sub page leaked raw client credentials despite active HWID limit", path)
+		}
 	}
-	if rec.Header().Get("X-Hwid-Not-Supported") != "" {
-		t.Fatalf("HTML sub page should not be HWID-gated: %#v", rec.Header())
+	// Viewing the HTML page must not consume an HWID slot.
+	assertHwidStatus(t, requestSub(t, router, http.MethodGet, "/sub/"+subID+"/hwid-status", "", ""), true, 1, 0, 1, false)
+}
+
+func TestSubscriptionHwidGateCoversAwgRouteAndSetsNoCache(t *testing.T) {
+	router, subID := initHwidSubRouter(t, 1, WithSUBAwgPath("/awg/"), WithSUBAwgEnabled(true))
+
+	rec := requestSub(t, router, http.MethodGet, "/awg/"+subID, "", "")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("/awg missing HWID status = %d, want 404", rec.Code)
+	}
+	if rec.Header().Get("X-Hwid-Not-Supported") != "true" {
+		t.Fatalf("/awg missing X-Hwid-Not-Supported header: %#v", rec.Header())
+	}
+	if cc := rec.Header().Get("Cache-Control"); !strings.Contains(cc, "no-store") {
+		t.Fatalf("/awg missing Cache-Control no-store header: %q", cc)
+	}
+
+	// Register one device via /sub, then ensure a second device is rejected on /awg too.
+	if okRec := requestSub(t, router, http.MethodGet, "/sub/"+subID, "device-one", ""); okRec.Code != http.StatusOK {
+		t.Fatalf("register owner = %d", okRec.Code)
+	}
+	over := requestSub(t, router, http.MethodGet, "/awg/"+subID, "device-two", "")
+	if over.Code != http.StatusNotFound || over.Header().Get("X-Hwid-Max-Devices-Reached") != "true" {
+		t.Fatalf("/awg over-limit status = %d headers=%#v", over.Code, over.Header())
 	}
 }
 

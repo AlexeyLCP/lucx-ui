@@ -440,7 +440,7 @@ func (a *SUBController) initRouter(g *gin.RouterGroup) {
 	}
 	// LUCX-HOOK: AmneziaWG conf / vpn:// subscription
 	if a.awgEnabled {
-		gAwg := g.Group(a.subAwgPath)
+		gAwg := g.Group(a.subAwgPath, setNoCacheHeaders)
 		gAwg.GET(":subid", a.subAwgs)
 		gAwg.HEAD(":subid", a.subAwgs)
 	}
@@ -479,6 +479,12 @@ func (a *SUBController) maybeServeSubPage(c *gin.Context, format string) bool {
 	page, ok := a.buildSubPageData(c)
 	if !ok {
 		return true
+	}
+	if protected, err := a.clientService.HwidProtectionEnabledForSubID(c.Param("subid")); err != nil || protected {
+		// Keep the browser HTML info page accessible (usage/expiry/sub URL)
+		// without embedding raw proxy URIs that would bypass HWID limits.
+		page.Result = []string{}
+		page.LinkRemarks = []string{}
 	}
 	page.Format = format
 	a.serveSubPage(c, page.BasePath, page)
@@ -1050,11 +1056,16 @@ func (a *SUBController) serveClashBody(c *gin.Context, rawDownload bool, legacy 
 // .conf / vpn:// body. (maybeServeSubPage was hijacking Accept: text/html
 // and showing "Информация о подписке" instead of conf — report Aleksandr.)
 func (a *SUBController) subAwgs(c *gin.Context) {
+	if !a.enforceHwid(c, hwidLinks) {
+		return
+	}
 	rawDownload := strings.EqualFold(c.Query("view"), "raw") ||
 		strings.Contains(strings.ToLower(c.GetHeader("Accept")), "text/html")
 	if !a.serveAwgBody(c, rawDownload) {
 		writeSubError(c, nil)
+		return
 	}
+	a.recordSubscriptionFetch(c)
 }
 
 func (a *SUBController) serveAwgBody(c *gin.Context, forceDownload bool) bool {
