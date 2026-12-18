@@ -4,9 +4,9 @@ go 1.27.5
 
 require (
 	github.com/amnezia-vpn/amneziawg-go/v3 v3.1.20261116
-	github.com/apernet/quic-go v0.61.1-0.20260806010916-184d081eef3e
+	github.com/apernet/quic-go v0.63.1-0.20261004180939-a10df75c260c
 	github.com/gin-contrib/gzip v1.2.10
-	github.com/gin-contrib/sessions v1.1.4
+	github.com/gin-contrib/sessions v1.1.5
 	github.com/gin-gonic/gin v1.12.0
 	github.com/go-ldap/ldap/v3 v3.4.15
 	github.com/go-playground/validator/v10 v10.30.6
@@ -16,24 +16,24 @@ require (
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/joho/godotenv v1.5.1
-	github.com/klauspost/compress v1.20.5
-	github.com/mattn/go-sqlite3 v1.14.53
+	github.com/klauspost/compress v1.21.0
+	github.com/mattn/go-sqlite3 v1.14.55
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/mymmrac/telego v1.14.0
 	github.com/nicksnyder/go-i18n/v2 v2.7.0
 	github.com/op/go-logging v0.0.0-20160315200505-970db520ece7
-	github.com/oschwald/maxminddb-golang/v2 v2.9.1
+	github.com/oschwald/maxminddb-golang/v2 v2.10.0
 	github.com/quic-go/quic-go v0.66.0
 	github.com/refraction-networking/utls v1.8.3-0.20261108164504-a13c59ffe98b
 	github.com/robfig/cron/v3 v3.0.1
 	github.com/shirou/gopsutil/v4 v4.26.11
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
-	github.com/valyala/fasthttp v1.82.0
+	github.com/valyala/fasthttp v1.83.0
 	github.com/vishvananda/netlink v1.3.1
 	github.com/xlzd/gotp v0.1.0
 	github.com/xtls/xray-core v1.260327.1-0.20261109052709-676eaf66f8f0
-	golang.org/x/crypto v0.61.0
-	golang.org/x/net v0.64.0
+	golang.org/x/crypto v0.62.0
+	golang.org/x/net v0.65.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/text v0.45.0
@@ -43,7 +43,7 @@ require (
 	gorm.io/driver/postgres v1.6.3
 	gorm.io/driver/sqlite v1.6.0
 	gorm.io/gorm v1.31.2
-	gvisor.dev/gvisor v0.0.0-20260122175437-89a5d21be8f0
+	gvisor.dev/gvisor v0.0.0-20261207201845-820ace4e285a
 	pgregory.net/rapid v1.3.0
 )
 
