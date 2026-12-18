@@ -69,15 +69,23 @@ function defaultFormValues(): DnsServerForm {
   };
 }
 
+function modalDefaultPort(address: string): number {
+  return /^(quic|tls|tls\+local):\/\//i.test(address.trim()) ? 853 : 53;
+}
+
 function valuesFromServer(server: DnsServerValue | null): DnsServerForm {
   if (server == null) return defaultFormValues();
-  if (typeof server === 'string') return { ...defaultFormValues(), address: server };
+  if (typeof server === 'string') {
+    return { ...defaultFormValues(), address: server, port: modalDefaultPort(server) };
+  }
   const parsed = DnsServerObjectSchema.safeParse(server);
   const data = parsed.success ? parsed.data : null;
+  const address = (data?.address ?? server.address) || 'localhost';
   return {
     ...defaultFormValues(),
     ...(data ?? {}),
-    address: (data?.address ?? server.address) || 'localhost',
+    address,
+    port: data?.port ?? server.port ?? modalDefaultPort(address),
     domains: data?.domains ?? server.domains ?? [],
     expectedIPs: data?.expectedIPs ?? server.expectedIPs ?? server.expectIPs ?? [],
     unexpectedIPs: data?.unexpectedIPs ?? server.unexpectedIPs ?? [],
@@ -99,7 +107,7 @@ function valuesToWire(values: DnsServerForm): DnsServerValue {
     values.domains.length === 0 &&
     values.expectedIPs.length === 0 &&
     values.unexpectedIPs.length === 0 &&
-    values.port === 53 &&
+    values.port === modalDefaultPort(values.address) &&
     values.queryStrategy === 'UseIP' &&
     values.skipFallback === false &&
     values.disableCache === false &&

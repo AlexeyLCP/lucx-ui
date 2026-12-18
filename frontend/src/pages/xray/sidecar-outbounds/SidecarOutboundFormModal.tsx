@@ -29,6 +29,14 @@ export function SidecarOutboundFormModal({ open, onClose, onSaved, initial }: Pr
   const [port, setPort] = useState('');
   const [user, setUser] = useState('');
   const [pass, setPass] = useState('');
+  const [extraSettings, setExtraSettings] = useState<Record<string, unknown>>({});
+  const [linkBaseline, setLinkBaseline] = useState<{
+    link: string;
+    host: string;
+    port: string;
+    user: string;
+    pass: string;
+  }>({ link: '', host: '', port: '', user: '', pass: '' });
   const [saving, setSaving] = useState(false);
   const [messageApi, holder] = message.useMessage();
 
@@ -41,17 +49,32 @@ export function SidecarOutboundFormModal({ open, onClose, onSaved, initial }: Pr
       setEnable(initial.enable);
       try {
         const s = JSON.parse(initial.settings || '{}') as Record<string, unknown>;
-        setLink(String(s.link ?? ''));
-        setHost(String(s.host ?? ''));
-        setPort(s.port ? String(s.port) : '');
-        setUser(String(s.user ?? ''));
-        setPass(String(s.pass ?? ''));
+        const initLink = String(s.link ?? '');
+        const initHost = String(s.host ?? '');
+        const initPort = s.port ? String(s.port) : '';
+        const initUser = String(s.user ?? '');
+        const initPass = String(s.pass ?? '');
+        setExtraSettings(s);
+        setLink(initLink);
+        setHost(initHost);
+        setPort(initPort);
+        setUser(initUser);
+        setPass(initPass);
+        setLinkBaseline({
+          link: initLink,
+          host: initHost,
+          port: initPort,
+          user: initUser,
+          pass: initPass,
+        });
       } catch {
+        setExtraSettings({});
         setLink('');
         setHost('');
         setPort('');
         setUser('');
         setPass('');
+        setLinkBaseline({ link: '', host: '', port: '', user: '', pass: '' });
       }
       return;
     }
@@ -59,11 +82,13 @@ export function SidecarOutboundFormModal({ open, onClose, onSaved, initial }: Pr
     setTag('');
     setRemark('');
     setEnable(true);
+    setExtraSettings({});
     setLink('');
     setHost('');
     setPort('');
     setUser('');
     setPass('');
+    setLinkBaseline({ link: '', host: '', port: '', user: '', pass: '' });
   }, [open, initial]);
 
   async function parseLink() {
@@ -73,11 +98,27 @@ export function SidecarOutboundFormModal({ open, onClose, onSaved, initial }: Pr
         messageApi.error(res.msg || t('pages.xray.sidecarOutbound.parseFailed'));
         return;
       }
-      setProtocol(res.obj.protocol);
-      setHost(res.obj.settings.host);
-      setPort(res.obj.settings.port ? String(res.obj.settings.port) : '');
-      setUser(res.obj.settings.user);
-      setPass(res.obj.settings.pass ?? '');
+      const parsed = res.obj;
+      const nextHost = parsed.settings.host;
+      const nextPort = parsed.settings.port ? String(parsed.settings.port) : '';
+      const nextUser = parsed.settings.user;
+      const nextPass = parsed.settings.pass ?? '';
+      setProtocol(parsed.protocol);
+      setExtraSettings((prev) => ({
+        ...prev,
+        ...(parsed.settings as Record<string, unknown>),
+      }));
+      setHost(nextHost);
+      setPort(nextPort);
+      setUser(nextUser);
+      setPass(nextPass);
+      setLinkBaseline({
+        link,
+        host: nextHost,
+        port: nextPort,
+        user: nextUser,
+        pass: nextPass,
+      });
       messageApi.success(t('pages.xray.sidecarOutbound.parsed'));
     } catch (e) {
       messageApi.error((e as Error)?.message || t('pages.xray.sidecarOutbound.parseFailed'));
@@ -87,8 +128,15 @@ export function SidecarOutboundFormModal({ open, onClose, onSaved, initial }: Pr
   async function save() {
     setSaving(true);
     try {
+      const manualEdits =
+        host !== linkBaseline.host ||
+        port !== linkBaseline.port ||
+        user !== linkBaseline.user ||
+        pass !== linkBaseline.pass;
+      const effectiveLink = manualEdits && link === linkBaseline.link ? '' : link;
       const settings = JSON.stringify({
-        link,
+        ...extraSettings,
+        link: effectiveLink,
         host,
         port: Number(port) || 0,
         user,
@@ -101,10 +149,12 @@ export function SidecarOutboundFormModal({ open, onClose, onSaved, initial }: Pr
         enable,
         settings,
       };
-      if (initial) {
-        await sidecarOutboundsApi.update({ ...initial, ...payload });
-      } else {
-        await sidecarOutboundsApi.add(payload);
+      const res = initial
+        ? await sidecarOutboundsApi.update({ ...initial, ...payload })
+        : await sidecarOutboundsApi.add(payload);
+      if (!res.success) {
+        messageApi.error(res.msg || 'failed');
+        return;
       }
       messageApi.success(t('pages.xray.sidecarOutbound.saved'));
       onSaved();

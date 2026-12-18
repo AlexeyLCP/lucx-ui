@@ -6,12 +6,15 @@
 
 import { z } from 'zod';
 
-export const MasterdnsInboundSettingsSchema = z.object({
-  domains: z.string().default(''),
-  secret: z.string().default(''),
-  encryption: z.number().int().default(2),
-  resolvers: z.string().default(''),
-  routeThroughXray: z.boolean().default(false),
-  outboundTag: z.string().default(''),
-});
+export const MasterdnsInboundSettingsSchema = z
+  .object({
+    domains: z.string().default(''),
+    secret: z.string().default(''),
+    configDir: z.string().optional(),
+    encryption: z.number().int().default(2),
+    resolvers: z.string().default(''),
+    routeThroughXray: z.boolean().default(false),
+    outboundTag: z.string().default(''),
+  })
+  .loose();
 export type MasterdnsInboundSettings = z.infer<typeof MasterdnsInboundSettingsSchema>;

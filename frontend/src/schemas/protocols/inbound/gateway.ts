@@ -6,7 +6,9 @@
 
 import { z } from 'zod';
 
-export const GatewayInboundSettingsSchema = z.object({
-  publicHost: z.string().default(''),
-});
+export const GatewayInboundSettingsSchema = z
+  .object({
+    publicHost: z.string().default(''),
+  })
+  .loose();
 export type GatewayInboundSettings = z.infer<typeof GatewayInboundSettingsSchema>;

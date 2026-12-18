@@ -241,7 +241,14 @@ function httpFromWire(raw: Raw): HttpOutboundFormSettings {
 
 function wireguardFromWire(raw: Raw): WireguardOutboundFormSettings {
   const secretKey = asString(raw.secretKey);
-  const pubKey = secretKey.length > 0 ? Wireguard.generateKeypair(secretKey).publicKey : '';
+  let pubKey = '';
+  if (secretKey.length > 0) {
+    try {
+      pubKey = Wireguard.generateKeypair(secretKey).publicKey;
+    } catch {
+      pubKey = '';
+    }
+  }
   const addressArr = asArray(raw.address).map((x) =>
     typeof x === 'number' ? String(x) : asString(x),
   );
@@ -464,9 +471,10 @@ function amneziawgPeerFromWire(p: unknown): AmneziaWGOutboundFormSettings['peers
 }
 
 // The form state IS the wire shape; hydrate only to apply defaults for keys
-// an older template may omit.
+// an older template may omit. Use safeParse so an imported/saved config with
+// an out-of-range numeric field still opens in the editor instead of crashing.
 function amneziawgFromWire(raw: Raw): AmneziaWGOutboundFormSettings {
-  return AmneziaWGOutboundSettingsSchema.parse({
+  const candidate: AmneziaWGOutboundFormSettings = {
     mtu: asNumber(raw.mtu, 0),
     secretKey: asString(raw.secretKey),
     address: asArray(raw.address).map((x) => asString(x)),
@@ -498,7 +506,9 @@ function amneziawgFromWire(raw: Raw): AmneziaWGOutboundFormSettings {
     randomTrailers: raw.randomTrailers === undefined ? false : asBool(raw.randomTrailers),
     disableCookies: raw.disableCookies === undefined ? true : asBool(raw.disableCookies),
     peers: asArray(raw.peers).map(amneziawgPeerFromWire),
-  });
+  };
+  const parsed = AmneziaWGOutboundSettingsSchema.safeParse(candidate);
+  return parsed.success ? parsed.data : candidate;
 }
 
 function amneziawgToWire(s: AmneziaWGOutboundFormSettings): Raw {
