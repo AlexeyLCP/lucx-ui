@@ -6,6 +6,7 @@ package plugin
 
 import (
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -207,12 +208,22 @@ func MatchPanelToken(token string) (string, bool) {
 	}
 	panelTokenLock.Lock()
 	defer panelTokenLock.Unlock()
+	var matchedID string
 	for id, tok := range panelTokens {
-		if tok == token {
-			return id, true
+		if subtle.ConstantTimeCompare([]byte(tok), []byte(token)) == 1 {
+			matchedID = id
 		}
 	}
+	if matchedID != "" {
+		return matchedID, true
+	}
 	return "", false
+}
+
+func panelTokenFor(id string) string {
+	panelTokenLock.Lock()
+	defer panelTokenLock.Unlock()
+	return panelTokens[id]
 }
 
 // SetPanelURL tells the plugin runner where the panel API listens (loopback,
@@ -264,7 +275,7 @@ func pluginEnv(m Manifest) []string {
 		}
 	}
 	if len(m.Permissions["panelApi"]) > 0 {
-		env = append(env, PanelTokenEnv+"="+panelTokens[m.ID])
+		env = append(env, PanelTokenEnv+"="+panelTokenFor(m.ID))
 		if url := currentPanelURL(); url != "" {
 			env = append(env, PanelURLEnv+"="+url)
 		}

@@ -193,9 +193,31 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 	// large backups and streams them to disk, so only its exact route suffix is
 	// exempt. Follow-up: make the limit a setting.
 	const maxRequestBodyBytes = 10 << 20 // 10 MiB
-	// LUCX-HOOK: the tunnel core binary upload (~50 MB caddy build) is exempt
-	// from the global body limit, like the DB import.
-	engine.Use(middleware.MaxBodyBytes(maxRequestBodyBytes, "/panel/api/server/importDB", "/panel/api/tunnel/naive/upload", "/panel/api/tunnel/olcrtc/upload", "/panel/api/tunnel/qwdtt/upload", "/panel/api/tunnel/csqtt/upload", "/panel/api/tunnel/masterdns/upload", "/panel/api/tunnel/openflux/upload", "/panel/api/tunnel/mieru/upload", "/panel/api/tunnel/trusttunnel/upload", "/panel/api/tunnel/anytls/upload", "/panel/api/tunnel/tproxy/upload", "/panel/api/tunnel/mtproxy/upload", "/panel/api/tunnel/tproxy/uploadSite", "/panel/api/sidecar-outbounds/upload/naive", "/panel/api/sidecar-outbounds/upload/mieru", "/panel/api/sidecar-outbounds/upload/trusttunnel"))
+	// LUCX-HOOK: the tunnel core binary upload (~50 MB caddy build) and plugin
+	// ZIP upload (up to 200 MB) are exempt from the global body limit, like DB import.
+	engine.Use(middleware.MaxBodyBytes(maxRequestBodyBytes,
+		"/panel/api/server/importDB",
+		"/panel/api/plugins/install",
+		"/panel/api/tunnel/naive/upload",
+		"/panel/api/tunnel/olcrtc/upload",
+		"/panel/api/tunnel/qwdtt/upload",
+		"/panel/api/tunnel/csqtt/upload",
+		"/panel/api/tunnel/masterdns/upload",
+		"/panel/api/tunnel/aivpn/upload",
+		"/panel/api/tunnel/openflux/upload",
+		"/panel/api/tunnel/mieru/upload",
+		"/panel/api/tunnel/trusttunnel/upload",
+		"/panel/api/tunnel/anytls/upload",
+		"/panel/api/tunnel/wgo/upload",
+		"/panel/api/tunnel/tproxy/upload",
+		"/panel/api/tunnel/mtproxy/upload",
+		"/panel/api/tunnel/telemt/upload",
+		"/panel/api/tunnel/mtproto-zig/upload",
+		"/panel/api/tunnel/tproxy/uploadSite",
+		"/panel/api/sidecar-outbounds/upload/naive",
+		"/panel/api/sidecar-outbounds/upload/mieru",
+		"/panel/api/sidecar-outbounds/upload/trusttunnel",
+	))
 	// END LUCX-HOOK
 
 	webDomain, err := s.settingService.GetWebDomain()

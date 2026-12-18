@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 func renameAwgInterface(oldName, newName string) error {
@@ -82,6 +83,7 @@ func killStrayAwgInterfaces() int {
 }
 
 var (
+	moduleProbeMu       sync.Mutex
 	moduleAwg3Checked   bool
 	moduleAwg3Supported bool
 )
@@ -105,16 +107,25 @@ var (
 // next call retries and a host upgraded to AWG3 picks the fields up within
 // one reconcile tick — no panel restart needed.
 func ModuleSupportsAwg3() bool {
+	moduleProbeMu.Lock()
 	if moduleSupportsAwg3Override != nil {
-		return *moduleSupportsAwg3Override
+		v := *moduleSupportsAwg3Override
+		moduleProbeMu.Unlock()
+		return v
 	}
 	if moduleAwg3Checked {
-		return moduleAwg3Supported
+		v := moduleAwg3Supported
+		moduleProbeMu.Unlock()
+		return v
 	}
+	moduleProbeMu.Unlock()
+
 	supported := kernelExportsHeaderProtection() && awgToolsParseHeaderProtectionKey()
 	if supported {
-		moduleAwg3Checked = true
+		moduleProbeMu.Lock()
 		moduleAwg3Supported = true
+		moduleAwg3Checked = true
+		moduleProbeMu.Unlock()
 	}
 	return supported
 }
@@ -262,6 +273,8 @@ func parseMajorVersion(s string) int {
 // SetModuleSupportsAwg3 overrides the module-support probe for tests.
 // Pass nil to clear the override (restore real probing). Test-only helper.
 func SetModuleSupportsAwg3(supported *bool) {
+	moduleProbeMu.Lock()
+	defer moduleProbeMu.Unlock()
 	moduleSupportsAwg3Override = supported
 }
 
@@ -314,12 +327,19 @@ func moduleVersionAtLeast(wantMajor, wantMinor int) bool {
 // ModuleSupportsAwg31 needs module AND tools at v3.1+: a stale module accepts
 // the .conf line without the semantics; older tools reject it outright ("Line unrecognized").
 func ModuleSupportsAwg31() bool {
+	moduleProbeMu.Lock()
 	if moduleSupportsAwg31Override != nil {
-		return *moduleSupportsAwg31Override
+		v := *moduleSupportsAwg31Override
+		moduleProbeMu.Unlock()
+		return v
 	}
 	if moduleAwg31Checked {
-		return moduleAwg31Supported
+		v := moduleAwg31Supported
+		moduleProbeMu.Unlock()
+		return v
 	}
+	moduleProbeMu.Unlock()
+
 	if !moduleVersionAtLeast(3, 1) {
 		return false
 	}
@@ -331,14 +351,18 @@ func ModuleSupportsAwg31() bool {
 	// Cache only success — a miss may be a transient mid-upgrade race, so
 	// the next call retries instead of latching a false result.
 	if supported {
-		moduleAwg31Checked = true
+		moduleProbeMu.Lock()
 		moduleAwg31Supported = true
+		moduleAwg31Checked = true
+		moduleProbeMu.Unlock()
 	}
 	return supported
 }
 
 // SetModuleSupportsAwg31 overrides the 3.1 tools-support probe for tests.
 func SetModuleSupportsAwg31(supported *bool) {
+	moduleProbeMu.Lock()
+	defer moduleProbeMu.Unlock()
 	moduleSupportsAwg31Override = supported
 }
 
