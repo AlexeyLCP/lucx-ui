@@ -25,7 +25,7 @@ type OlcrtcConfig struct {
 	Remark  string `json:"remark"`
 	Enabled bool   `json:"enabled"`
 
-	// Provider is the meet auth backend: jitsi | telemost | wbstream | salutejazz | vkcalls | mtslink | dion | ktalk.
+	// Provider is the meet auth backend: jitsi | telemost | wbstream | salutejazz | vkcalls | mtslink | dion | ktalk | vkteams.
 	Provider string `json:"provider"`
 	// RoomID is the full room URL (jitsi) or room identifier (telemost/wb).
 	RoomID string `json:"roomId"`
@@ -144,9 +144,9 @@ func olcrtcTransportOK(provider, transport string) bool {
 		return provider == "jitsi" || provider == "salutejazz" || provider == "ktalk"
 	case "vp8channel":
 		// dion carries only the vp8channel transport.
-		return provider == "jitsi" || provider == "telemost" || provider == "wbstream" || provider == "vkcalls" || provider == "mtslink" || provider == "dion"
+		return provider == "jitsi" || provider == "telemost" || provider == "wbstream" || provider == "vkcalls" || provider == "mtslink" || provider == "dion" || provider == "vkteams"
 	case "videochannel":
-		return provider == "jitsi" || provider == "telemost" || provider == "wbstream" || provider == "vkcalls" || provider == "mtslink"
+		return provider == "jitsi" || provider == "telemost" || provider == "wbstream" || provider == "vkcalls" || provider == "mtslink" || provider == "vkteams"
 	case "seichannel":
 		return provider == "jitsi" || provider == "wbstream"
 	default:
@@ -173,9 +173,9 @@ func (c OlcrtcConfig) Validate() error {
 		return errors.New("olcrtc: room id is required")
 	}
 	switch c.Provider {
-	case "jitsi", "telemost", "wbstream", "salutejazz", "vkcalls", "mtslink", "dion", "ktalk":
+	case "jitsi", "telemost", "wbstream", "salutejazz", "vkcalls", "mtslink", "dion", "ktalk", "vkteams":
 	default:
-		return errors.New("olcrtc: provider must be jitsi | telemost | wbstream | salutejazz | vkcalls | mtslink | dion | ktalk")
+		return errors.New("olcrtc: provider must be jitsi | telemost | wbstream | salutejazz | vkcalls | mtslink | dion | ktalk | vkteams")
 	}
 	switch c.Transport {
 	case "datachannel", "vp8channel", "seichannel", "videochannel":
