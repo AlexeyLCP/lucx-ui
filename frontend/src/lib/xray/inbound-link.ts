@@ -48,11 +48,9 @@ type ForceTls = 'same' | 'tls' | 'none';
 const SHARE_HOSTNAME_RE =
   /^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$/;
 
-// Format a host for interpolation into a URL authority. IPv6 literals are
-// wrapped in square brackets per RFC 3986; IPv4 and hostnames are left as-is.
-// Any brackets already present are first stripped so the helper is idempotent.
-function formatUrlHost(address: string): string {
-  const bare = address.replace(/^\[|\]$/g, '');
+// Wrap IPv6 literals in square brackets per RFC 3986; idempotent if already bracketed.
+export function formatUrlHost(address: string): string {
+  const bare = address.trim().replace(/^\[|\]$/g, '');
   return bare.includes(':') ? `[${bare}]` : bare;
 }
 

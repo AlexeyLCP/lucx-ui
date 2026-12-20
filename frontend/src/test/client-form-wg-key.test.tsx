@@ -78,8 +78,12 @@ describe('ClientFormModal WireGuard private key input', () => {
     expect(privInput.value).toBe('AAAA');
     expect(pubInput.value).toBe('');
 
-    const nextKeypair = Wireguard.generateKeypair();
-    fireEvent.change(privInput, { target: { value: nextKeypair.privateKey } });
-    expect(pubInput.value).toBe(nextKeypair.publicKey);
+    fireEvent.change(privInput, { target: { value: btoa('x'.repeat(33)) } });
+    expect(pubInput.value).toBe('');
+
+    fireEvent.change(privInput, {
+      target: { value: 'dwdtCnMYpX08FsFyUbJmRd9ML4frwJkqsXf7pR25LCo=' },
+    });
+    expect(pubInput.value).toBe('hSDwCYkwp1R0i33ctD73Wg2/Og0mOBr066SpjqqbTmo=');
   });
 });

@@ -1508,17 +1508,7 @@ export default function ClientFormModal({
                                 onChange={(e) => {
                                   const priv = e.target.value;
                                   methods.setValue('wgPrivateKey', priv);
-                                  let pub = '';
-                                  if (priv) {
-                                    try {
-                                      if (Wireguard.keyFromBase64(priv).length === 32) {
-                                        pub = Wireguard.generateKeypair(priv).publicKey;
-                                      }
-                                    } catch {
-                                      pub = '';
-                                    }
-                                  }
-                                  methods.setValue('wgPublicKey', pub);
+                                  methods.setValue('wgPublicKey', Wireguard.derivePublicKey(priv));
                                 }}
                               />
                               <Button

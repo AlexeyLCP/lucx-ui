@@ -13,7 +13,7 @@ const sampleClient = {
 } as unknown as ClientRecord;
 
 describe('client config IPv6 endpoint bracketing', () => {
-  it('brackets bare IPv6 host in buildWireguardClientConfig', () => {
+  it.each(['2001:db8::10', '[2001:db8::10]'])('formats WireGuard endpoint %s', (host) => {
     const inbound = {
       id: 1,
       tag: 'wg-in',
@@ -22,8 +22,8 @@ describe('client config IPv6 endpoint bracketing', () => {
       wgPublicKey: 'CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC=',
     } as unknown as InboundOption;
 
-    const conf = buildWireguardClientConfig(sampleClient, inbound, '2001:db8::10', '', '', {
-      dest: '2001:db8::10',
+    const conf = buildWireguardClientConfig(sampleClient, inbound, host, '', '', {
+      dest: host,
       port: 51820,
       remark: '',
       forceTls: 'same',

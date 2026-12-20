@@ -4,7 +4,6 @@
 // Commercial use (including VPN resale) requires explicit written permission from the author.
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-import { formatEndpointHost } from './endpointHost';
 import { tunnelConfigEndpoints, tunnelEndpointLabel } from './tunnelEndpoints';
 import type { HostEndpoint } from '@/lib/hosts/host-link';
 import { formatInboundLabel } from '@/lib/inbounds/label';
@@ -12,6 +11,7 @@ import { collapseKeepaliveForVersion, normalizeAwgTimer } from '@/lib/awg/timer'
 import {
   awgVersionAtLeast,
   awgVersionCeiling,
+  formatUrlHost,
   preferPublicHost,
   resolveShareHost,
 } from '@/lib/xray/inbound-link';
@@ -72,7 +72,7 @@ export function buildWireguardClientConfig(
     hostEndpoint?.dest ||
     resolveShareHost(inbound ?? {}, inbound?.nodeAddress ?? '', preferPublicHost(host, publicHost));
   const address = addressOverride || client.allowedIPs || '10.0.0.2/32';
-  const endpoint = `${formatEndpointHost(endpointHost)}:${hostEndpoint?.port || inbound?.port || ''}`;
+  const endpoint = `${formatUrlHost(endpointHost)}:${hostEndpoint?.port || inbound?.port || ''}`;
   const inboundName = inbound ? formatInboundLabel(inbound.tag, inbound.remark) : '';
   const remark = [inboundName, hostEndpoint?.remark, client.email, client.comment]
     .filter(Boolean)
@@ -187,7 +187,7 @@ export function buildAwgClientConfig(
   const peerFromInbound =
     email && inbound?.awgPeerAddresses ? inbound.awgPeerAddresses[email] : undefined;
   const address = peerFromInbound || client.allowedIPs || '10.200.0.2/32';
-  const endpoint = `${formatEndpointHost(endpointHost)}:${hostEndpoint?.port || inbound?.port || ''}`;
+  const endpoint = `${formatUrlHost(endpointHost)}:${hostEndpoint?.port || inbound?.port || ''}`;
   const inboundName = inbound ? formatInboundLabel(inbound.tag, inbound.remark) : '';
   const remark = [inboundName, hostEndpoint?.remark, client.email, client.comment]
     .filter(Boolean)
