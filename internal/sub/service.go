@@ -1387,7 +1387,7 @@ func amneziaWGConfigText(server *amneziawg.ServerSettings, client *model.Client,
 	if client.PreSharedKey != "" {
 		lines = append(lines, "PresharedKey = "+client.PreSharedKey)
 	}
-	lines = append(lines, "AllowedIPs = 0.0.0.0/0, ::/0", fmt.Sprintf("Endpoint = %s:%d", host, port))
+	lines = append(lines, "AllowedIPs = 0.0.0.0/0, ::/0", "Endpoint = "+net.JoinHostPort(strings.Trim(host, "[]"), strconv.Itoa(port)))
 	if client.KeepAlive != nil {
 		keepAlive := client.KeepAliveText()
 		if (strings.Contains(keepAlive, "-") && client.KeepAlive.Validate(true) == nil) || client.KeepAlive.Seconds() > 0 {
