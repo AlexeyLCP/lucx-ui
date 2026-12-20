@@ -56,6 +56,10 @@ func QwdttTunGateway(inboundID int) string {
 // enters the Xray TUN instead of the binary's MASQUERADE-to-eth0 path.
 // Idempotent; safe while Xray/tun is down (no-op until link exists).
 func ensureQwdttXrayRouting(inst Instance) {
+	ensureQwdttXrayRoutingCtx(context.Background(), inst)
+}
+
+func ensureQwdttXrayRoutingCtx(ctx context.Context, inst Instance) {
 	if runtime.GOOS != "linux" || !inst.RouteThroughXray {
 		return
 	}
@@ -77,34 +81,52 @@ func ensureQwdttXrayRouting(inst Instance) {
 		waitIface = ifaces[0]
 	}
 	deadline := time.Now().Add(3 * time.Second)
-	for exec.CommandContext(context.Background(), "ip", "link", "show", waitIface).Run() != nil && time.Now().Before(deadline) {
-		time.Sleep(200 * time.Millisecond)
+	for exec.CommandContext(ctx, "ip", "link", "show", waitIface).Run() != nil && time.Now().Before(deadline) {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(200 * time.Millisecond):
+		}
 	}
-
-	if exec.CommandContext(context.Background(), "ip", "link", "show", tun).Run() != nil {
+	if ctx.Err() != nil {
 		return
 	}
 
-	runQuiet("ip", "route", "replace", "default", "dev", tun, "table", strconv.Itoa(table))
-	runQuiet("sysctl", "-qw", "net.ipv4.conf."+tun+".rp_filter=2")
-	runQuiet("sysctl", "-qw", "net.ipv4.ip_forward=1")
+	if exec.CommandContext(ctx, "ip", "link", "show", tun).Run() != nil {
+		return
+	}
+	if ctx.Err() != nil {
+		return
+	}
+
+	runQuiet(ctx, "ip", "route", "replace", "default", "dev", tun, "table", strconv.Itoa(table))
+	runQuiet(ctx, "sysctl", "-qw", "net.ipv4.conf."+tun+".rp_filter=2")
+	runQuiet(ctx, "sysctl", "-qw", "net.ipv4.ip_forward=1")
 
 	for _, iface := range ifaces {
-		if exec.CommandContext(context.Background(), "ip", "link", "show", iface).Run() != nil {
+		if ctx.Err() != nil {
+			return
+		}
+		if exec.CommandContext(ctx, "ip", "link", "show", iface).Run() != nil {
 			continue
 		}
-		out, err := exec.CommandContext(context.Background(), "ip", "rule", "show", "iif", iface).Output()
+		out, err := exec.CommandContext(ctx, "ip", "rule", "show", "iif", iface).Output()
 		if err != nil || ruleMissingLookup(string(out), table) {
-			if o2, err2 := exec.CommandContext(context.Background(), "ip", "rule", "add", "iif", iface, "lookup", strconv.Itoa(table)).CombinedOutput(); err2 != nil {
+			if o2, err2 := exec.CommandContext(ctx, "ip", "rule", "add", "iif", iface, "lookup", strconv.Itoa(table)).CombinedOutput(); err2 != nil {
 				logger.Warningf("tunnel: qwdtt rule iif %s lookup %d: %v\n%s", iface, table, err2, string(o2))
 			}
 		}
 	}
 
-	stripQwdttMasquerade()
+	if ctx.Err() != nil {
+		return
+	}
+	if inst.Core == Qwdtt {
+		stripQwdttMasquerade(ctx)
+	}
 	if inst.Core == Csqtt {
-		stripMasqueradeSubnet(csqttSubnet)
-		applyCsqttFirewall(csqttXrayFirewall(tun))
+		stripMasqueradeSubnet(ctx, csqttSubnet)
+		applyCsqttFirewall(ctx, csqttXrayFirewall(tun))
 	}
 }
 
@@ -117,7 +139,7 @@ func EnsureCsqttDirect() {
 		return
 	}
 	clearQwdttXrayRouting(csqttRouteTable, []string{csqttIface})
-	applyCsqttFirewall(csqttDirectFirewall())
+	applyCsqttFirewall(context.Background(), csqttDirectFirewall())
 }
 
 type csqttFirewallSpec struct {
@@ -150,27 +172,33 @@ func csqttDirectFirewall() []csqttFirewallSpec {
 	})
 }
 
-func applyCsqttFirewall(rules []csqttFirewallSpec) {
-	if runtime.GOOS != "linux" {
+func applyCsqttFirewall(ctx context.Context, rules []csqttFirewallSpec) {
+	if runtime.GOOS != "linux" || ctx.Err() != nil {
 		return
 	}
-	runQuiet("sysctl", "-qw", "net.ipv4.ip_forward=1")
-	runQuiet("sysctl", "-qw", "net.ipv4.conf."+csqttIface+".rp_filter=2")
+	runQuiet(ctx, "sysctl", "-qw", "net.ipv4.ip_forward=1")
+	runQuiet(ctx, "sysctl", "-qw", "net.ipv4.conf."+csqttIface+".rp_filter=2")
 	for _, r := range rules {
-		ensureIptables(r.table, r.chain, r.spec...)
+		if ctx.Err() != nil {
+			return
+		}
+		ensureIptables(ctx, r.table, r.chain, r.spec...)
 	}
 }
 
-func ensureIptables(table, chain string, spec ...string) {
-	if exec.CommandContext(context.Background(), "iptables", iptablesOp(table, "-C", chain, spec)...).Run() == nil {
+func ensureIptables(ctx context.Context, table, chain string, spec ...string) {
+	if ctx.Err() != nil {
+		return
+	}
+	if exec.CommandContext(ctx, "iptables", iptablesOp(table, "-C", chain, spec)...).Run() == nil {
 		return
 	}
 	// -I 1 so a UFW reject later in FORWARD cannot drop the new flow.
 	if chain == "FORWARD" {
-		runQuiet("iptables", iptablesOp(table, "-I", chain, append([]string{"1"}, spec...))...)
+		runQuiet(ctx, "iptables", iptablesOp(table, "-I", chain, append([]string{"1"}, spec...))...)
 		return
 	}
-	runQuiet("iptables", iptablesOp(table, "-A", chain, spec)...)
+	runQuiet(ctx, "iptables", iptablesOp(table, "-A", chain, spec)...)
 }
 
 func iptablesOp(table, op, chain string, spec []string) []string {
@@ -193,9 +221,34 @@ func CsqttTunGateway(inboundID int) string {
 	return "10.250." + strconv.Itoa((inboundID%253)+1) + ".1/30"
 }
 
+func removeIptablesRules(rules []csqttFirewallSpec) {
+	if runtime.GOOS != "linux" {
+		return
+	}
+	for _, r := range rules {
+		for i := 0; i < 4; i++ {
+			if exec.CommandContext(context.Background(), "iptables", iptablesOp(r.table, "-D", r.chain, r.spec)...).Run() != nil {
+				break
+			}
+		}
+	}
+}
+
+func removeCsqttFirewall(tun string) {
+	removeIptablesRules(csqttDirectFirewall())
+	if tun != "" {
+		removeIptablesRules(csqttIfaceRules(tun))
+	}
+}
+
 func clearQwdttRoutingForKey(key string) {
 	if key == CsqttKey {
 		clearQwdttXrayRouting(csqttRouteTable, []string{csqttIface})
+		removeCsqttFirewall("")
+		return
+	}
+	if key == QwdttKey {
+		clearAllQwdttPolicyRouting()
 		return
 	}
 	const p = "qwdtt-"
@@ -209,6 +262,87 @@ func clearQwdttRoutingForKey(key string) {
 	clearQwdttXrayRouting(QwdttRouteTable(id), nil)
 }
 
+func clearAllQwdttPolicyRouting() {
+	if runtime.GOOS != "linux" {
+		return
+	}
+	seen := map[int]bool{}
+	for _, iface := range []string{qwdttIfaceWG, qwdttIfaceRaw} {
+		out, err := exec.CommandContext(context.Background(), "ip", "rule", "show", "iif", iface).Output()
+		if err != nil {
+			continue
+		}
+		for _, table := range parseLookupTables(string(out)) {
+			if table < 1900 {
+				continue
+			}
+			ts := strconv.Itoa(table)
+			_ = exec.CommandContext(context.Background(), "ip", "rule", "del", "iif", iface, "lookup", ts).Run()
+			seen[table] = true
+		}
+	}
+	var csqttRules string
+	if out, err := exec.CommandContext(context.Background(), "ip", "rule", "show", "iif", csqttIface).Output(); err == nil {
+		csqttRules = string(out)
+	}
+	for table := range seen {
+		// Preserve a shared table (e.g. 1910) while csqtt1 still references it.
+		if csqttRules != "" && !ruleMissingLookup(csqttRules, table) {
+			continue
+		}
+		_ = exec.CommandContext(context.Background(), "ip", "route", "flush", "table", strconv.Itoa(table)).Run()
+	}
+}
+
+func parseLookupTables(ruleOutput string) []int {
+	seen := map[int]bool{}
+	var tables []int
+	for _, line := range strings.Split(ruleOutput, "\n") {
+		fields := strings.Fields(line)
+		for i := 0; i+1 < len(fields); i++ {
+			if fields[i] != "lookup" {
+				continue
+			}
+			t, err := strconv.Atoi(fields[i+1])
+			if err != nil || t <= 0 || seen[t] {
+				continue
+			}
+			seen[t] = true
+			tables = append(tables, t)
+		}
+	}
+	return tables
+}
+
+func remainingPolicyIfaces(cleared []string) []string {
+	clearedSet := make(map[string]bool, len(cleared))
+	for _, iface := range cleared {
+		clearedSet[iface] = true
+	}
+	var rest []string
+	for _, iface := range []string{qwdttIfaceWG, qwdttIfaceRaw, csqttIface} {
+		if !clearedSet[iface] {
+			rest = append(rest, iface)
+		}
+	}
+	return rest
+}
+
+func tableReferencedByOtherCore(table int, cleared []string, showRules func(iface string) (string, error)) bool {
+	for _, iface := range remainingPolicyIfaces(cleared) {
+		out, err := showRules(iface)
+		if err == nil && !ruleMissingLookup(out, table) {
+			return true
+		}
+	}
+	return false
+}
+
+func showIfaceRules(iface string) (string, error) {
+	out, err := exec.CommandContext(context.Background(), "ip", "rule", "show", "iif", iface).Output()
+	return string(out), err
+}
+
 func clearQwdttXrayRouting(table int, ifaces []string) {
 	if runtime.GOOS != "linux" || table <= 0 {
 		return
@@ -220,18 +354,24 @@ func clearQwdttXrayRouting(table int, ifaces []string) {
 	for _, iface := range ifaces {
 		_ = exec.CommandContext(context.Background(), "ip", "rule", "del", "iif", iface, "lookup", ts).Run()
 	}
+	if tableReferencedByOtherCore(table, ifaces, showIfaceRules) {
+		return
+	}
 	_ = exec.CommandContext(context.Background(), "ip", "route", "flush", "table", ts).Run()
 }
 
-func stripQwdttMasquerade() {
+func stripQwdttMasquerade(ctx context.Context) {
 	for _, subnet := range []string{qwdttSubnetWG, qwdttSubnetWGLegacy, qwdttSubnetRaw} {
-		stripMasqueradeSubnet(subnet)
+		stripMasqueradeSubnet(ctx, subnet)
 	}
 }
 
-func stripMasqueradeSubnet(subnet string) {
+func stripMasqueradeSubnet(ctx context.Context, subnet string) {
 	for i := 0; i < 4; i++ {
-		out, err := exec.CommandContext(context.Background(), "iptables", "-t", "nat", "-D", "POSTROUTING",
+		if ctx.Err() != nil {
+			return
+		}
+		out, err := exec.CommandContext(ctx, "iptables", "-t", "nat", "-D", "POSTROUTING",
 			"-s", subnet, "-j", "MASQUERADE").CombinedOutput()
 		if err != nil {
 			_ = out
@@ -250,8 +390,11 @@ func ruleMissingLookup(ruleOutput string, table int) bool {
 	return true
 }
 
-func runQuiet(name string, args ...string) {
-	if out, err := exec.CommandContext(context.Background(), name, args...).CombinedOutput(); err != nil {
+func runQuiet(ctx context.Context, name string, args ...string) {
+	if ctx.Err() != nil {
+		return
+	}
+	if out, err := exec.CommandContext(ctx, name, args...).CombinedOutput(); err != nil {
 		logger.Warningf("tunnel: qwdtt routing %s %s: %v\n%s", name, strings.Join(args, " "), err, string(out))
 	}
 }

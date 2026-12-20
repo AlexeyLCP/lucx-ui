@@ -53,9 +53,10 @@ func MasterdnsInstanceFromInbound(ib *model.Inbound) (Instance, bool) {
 		return Instance{Core: Masterdns, Key: MasterdnsKey, Enabled: false}, true
 	}
 	return Instance{
-		Core:    Masterdns,
-		Key:     MasterdnsKey,
-		Enabled: true,
-		Args:    cfg.BuildArgs(MasterdnsKey),
+		Core:             Masterdns,
+		Key:              MasterdnsKey,
+		Enabled:          true,
+		Args:             cfg.BuildArgs(MasterdnsKey),
+		FingerprintExtra: cfg.RenderServerConf(MasterdnsKey, port) + "\x00" + strings.TrimSpace(cfg.Secret),
 	}, true
 }

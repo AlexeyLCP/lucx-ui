@@ -109,21 +109,23 @@ func renderClientConf(ci ClientInstance) string {
 			b.WriteString("DisableCookies = on\n")
 		}
 	}
-	// Outer-leg source pin (multi-IP hosts): the encrypted UDP to the endpoint
-	// otherwise follows the main-table default-route source, which on a second
-	// whitelist IP is the wrong one. Both operands are netip-validated here and
-	// at save, so no shell metacharacters can reach the hook line. Literal-IP
-	// endpoints only — a DNS endpoint would pin the resolution of up-time.
+	// Pin outer-leg UDP source for literal-IP endpoints via the host's physical
+	// egress device (never %i), keeping matching IP families only.
 	if src, serr := netip.ParseAddr(strings.TrimSpace(s.SourceIP)); serr == nil {
+		src = src.Unmap()
 		if host, _, herr := net.SplitHostPort(strings.TrimSpace(s.Endpoint)); herr == nil {
 			if dst, derr := netip.ParseAddr(host); derr == nil {
-				fam := "-4"
-				plen := "/32"
-				if dst.Is6() {
-					fam = "-6"
-					plen = "/128"
+				dst = dst.Unmap()
+				if src.Is4() == dst.Is4() {
+					fam := "-4"
+					plen := "/32"
+					if dst.Is6() {
+						fam = "-6"
+						plen = "/128"
+					}
+					fmt.Fprintf(&b, "PostUp = r=$({ ip %s route get %s from %s 2>/dev/null || ip %s route get %s 2>/dev/null || true; } | head -n1); gw=$(printf '%%s\\n' \"$r\" | sed -n 's/.* via \\([^ ]*\\).*/via \\1/p'); dev=$(printf '%%s\\n' \"$r\" | sed -n 's/.* dev \\([^ ]*\\).*/\\1/p'); if [ -n \"$dev\" ] && [ \"$dev\" != \"%%i\" ]; then ip %s route replace %s%s $gw dev \"$dev\" src %s; fi\n", fam, dst, src, fam, dst, fam, dst, plen, src)
+					fmt.Fprintf(&b, "PostDown = ip %s route del %s%s src %s 2>/dev/null || true\n", fam, dst, plen, src)
 				}
-				fmt.Fprintf(&b, "PostUp = ip %s route replace %s%s dev %%i src %s\n", fam, dst, plen, src)
 			}
 		}
 	}
