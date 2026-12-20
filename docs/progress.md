@@ -1,5 +1,31 @@
 # LucX-UI — Progress
 
+## lucx.421 — chore(deps): dependabot wave merged (9 PRs), storybook a11y closed
+
+The dependabot security-update queue (the "3 vulnerabilities on default
+branch" push banner) is cleared. All merges are merge-commits — main history
+untouched.
+
+- **go:** x/net 0.64.0→0.65.0 (#302), fasthttp 1.82.0→1.83.0 (#303),
+  go-sqlite3 1.14.53→1.14.55 (#306), x/crypto 0.61.0→0.62.0 (#307),
+  klauspost/compress 1.20.5→1.21.0 (#304).
+- **frontend:** react-router 8.5.4→8.5.5 (#309), @hookform/resolvers
+  7.0.16→7.0.21 (#310), i18next 27.2.12→27.2.13 (#311), storybook
+  addon-vitest 11.0.5→11.0.7 (#305).
+- **Closed #308 (addon-a11y 11.0.5→11.0.7):** peer-requires storybook
+  ^11.0.7 while the rest of the family is pinned 11.0.5 → ERESOLVE in every
+  build job (the lucx.412 family lesson). Alert to be fixed by a coordinated
+  family bump, as in lucx.412.
+- #304's first CI run failed xray-e2e on the known
+  `bind: address already in use` parallel-core port race (lucx.419 flake
+  family), not a compress regression; merged after a clean rebase.
+- Local gates on the merged tree: go build/vet, service attach tests,
+  frontend typecheck + vitest smoke green. Full CI watched on main.
+
+**lucxVersion:** lucx.421
+
+---
+
 ## lucx.420 — fix(inbounds): client attach/detach accepts AWG and tunnel-sidecar inbounds
 
 The "attach clients" feature silently refused every scope touching a kernel
