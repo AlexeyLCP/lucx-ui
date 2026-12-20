@@ -1,5 +1,38 @@
 # LucX-UI — Progress
 
+## lucx.420 — fix(inbounds): client attach/detach accepts AWG and tunnel-sidecar inbounds
+
+The "attach clients" feature silently refused every scope touching a kernel
+AWG inbound (and the multi-user tunnel sidecars): `attachScope`'s protocol
+whitelist (upstream #7243) listed wireguard/amneziawg but never our
+`model.AWG`, `Naive`, `Mieru`, `TrustTunnel`. The frontend meanwhile shows
+the button for them (`isInboundMultiUser`), so the operator picked targets
+and got "inbound N does not support attaching clients" — or, on the clients
+page, the inbounds never appeared as targets at all (local protocol sets).
+The executor was already aware of all four (fillAwgPSK, Email identity,
+applyLocalNaive/Awg, sidecar render-from-DB), so this was an omission, not a
+design decision.
+
+- `attachScope` whitelist gains `model.AWG`, `model.Naive`, `model.Mieru`,
+  `model.TrustTunnel` — the only changed gate; single-add UI
+  (ClientFormModal / ClientBulkAddModal) already treated these as
+  multi-client.
+- `BulkAttachInboundsModal` / `BulkDetachInboundsModal` protocol sets gain
+  `awg`, `naive`, `mieru`, `trusttunnel` so the clients page offers them as
+  targets too.
+- Test: `TestAttachSelectionAcceptsSidecarInbounds` — table over
+  awg/naive/mieru/trusttunnel: candidates list an AWG-family target, explicit
+  attach links 2 clients, the AWG subtest asserts a minted PSK.
+- Single-credential sidecars (anytls, olcrtc, qwdtt, csqtt, masterdns,
+  aivpn, openflux, tproxy, …) stay excluded on purpose — nothing per-client
+  to attach.
+- Gates: targeted service tests + go build/vet + gofumpt clean, frontend
+  typecheck + lint + attach-clients-modal vitest green.
+
+**lucxVersion:** lucx.420
+
+---
+
 ## lucx.419 — test(ci): orphan sweep asserts the outcome, not the killer
 
 Follow-up on the lucx.418 CI run: `TestKillStrayTunnelProcessesKillsMatchingName`
