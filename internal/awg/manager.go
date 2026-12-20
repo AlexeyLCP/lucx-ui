@@ -199,13 +199,13 @@ func (m *Manager) Remove(id int) {
 	defer m.mu.Unlock()
 	if cur, ok := m.procs[id]; ok {
 		_ = cur.proc.Stop()
+		m.flushPeerRoutesLocked(id)
 		delete(m.procs, id)
 		logger.Infof("awg: stopped interface %s for inbound %d", cur.ifname, id)
 	}
 	cleanupTproxyConfig(configPathForID(id))
 	m.flushPortForwards(id)
 	m.flushP2PRules(id)
-	m.flushPeerRoutesLocked(id)
 	path := configPathForID(id)
 	if _, err := os.Stat(path); err == nil {
 		if berr := backupConfigFile(path); berr != nil {
@@ -234,10 +234,10 @@ func (m *Manager) Reconcile(desired []Instance) {
 	for id, cur := range m.procs {
 		if _, ok := want[id]; !ok {
 			_ = cur.proc.Stop()
-			delete(m.procs, id)
 			m.flushPortForwards(id)
 			m.flushP2PRules(id)
 			m.flushPeerRoutesLocked(id)
+			delete(m.procs, id)
 			// lucx.67: back up rather than delete (see Remove).
 			path := configPathForID(id)
 			if _, err := os.Stat(path); err == nil {
@@ -427,6 +427,9 @@ func (m *Manager) StopAll() {
 	defer m.mu.Unlock()
 	for id, cur := range m.procs {
 		_ = cur.proc.Stop()
+		m.flushPortForwards(id)
+		m.flushP2PRules(id)
+		m.flushPeerRoutesLocked(id)
 		path := configPathForID(id)
 		if _, err := os.Stat(path); err == nil {
 			if berr := backupConfigFile(path); berr != nil {

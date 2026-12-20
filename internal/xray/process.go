@@ -713,16 +713,18 @@ func (p *Process) GetUptime() uint64 {
 
 // refreshAPIPort updates the API port from the inbound configs.
 func (p *process) refreshAPIPort() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	port := 0
-	for _, inbound := range p.config.InboundConfigs {
-		if inbound.Tag == "api" {
-			port = inbound.Port
-			break
+	if p.config != nil {
+		for _, inbound := range p.config.InboundConfigs {
+			if inbound.Tag == "api" {
+				port = inbound.Port
+				break
+			}
 		}
 	}
-	p.mu.Lock()
 	p.apiPort = port
-	p.mu.Unlock()
 }
 
 // xrayCheckTimeout bounds `run -test`, which loads the config and its geo files but opens
@@ -791,7 +793,12 @@ func (p *process) Start() (err error) {
 		}
 	}()
 
-	data, err := json.MarshalIndent(p.config, "", "  ")
+	p.mu.RLock()
+	cfg := p.config
+	customConfigPath := p.configPath
+	p.mu.RUnlock()
+
+	data, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return common.NewErrorf("Failed to generate XRAY configuration files: %v", err)
 	}
@@ -802,8 +809,8 @@ func (p *process) Start() (err error) {
 	}
 
 	configPath := GetConfigPath()
-	if p.configPath != "" {
-		configPath = p.configPath
+	if customConfigPath != "" {
+		configPath = customConfigPath
 	}
 	err = writeFileAtomic(configPath, data, 0o600)
 	if err != nil {

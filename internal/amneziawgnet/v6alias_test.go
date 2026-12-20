@@ -163,6 +163,29 @@ func TestDiffV6AliasesPeerRemovedFromInstanceIsRemoveOnly(t *testing.T) {
 	}
 }
 
+func TestDiffV6AliasesPeerRenameAndTransferKeepLiveAlias(t *testing.T) {
+	t.Run("peer rename with same IPv6 address is a no-op", func(t *testing.T) {
+		oldInst := instV6(true, "eth0", "", peerWithIPs("alice@x", "fd86::2/128"))
+		newInst := instV6(true, "eth0", "", peerWithIPs("alice-renamed@x", "fd86::2/128"))
+		add, remove := diffV6Aliases(oldInst, newInst)
+		if len(add) != 0 || len(remove) != 0 {
+			t.Fatalf("expected no-op on peer rename with unchanged alias, got add=%v remove=%v", add, remove)
+		}
+	})
+
+	t.Run("address transfer between peers does not delete live alias", func(t *testing.T) {
+		oldInst := instV6(true, "eth0", "", peerWithIPs("alice@x", "fd86::2/128"), peerWithIPs("bob@x", "fd86::3/128"))
+		newInst := instV6(true, "eth0", "", peerWithIPs("bob@x", "fd86::2/128"))
+		add, remove := diffV6Aliases(oldInst, newInst)
+		if len(add) != 0 {
+			t.Fatalf("expected no adds when transferring existing alias, got %v", add)
+		}
+		if len(remove) != 1 || remove[0].Addr != "fd86::3" {
+			t.Fatalf("expected only orphaned fd86::3 removed, got %v", remove)
+		}
+	})
+}
+
 // --- exec-layer tests: swap runIP, never invoke a real ip binary ---
 
 func withFakeRunIP(t *testing.T, fn func(ctx context.Context, args ...string) (string, error)) *[][]string {
@@ -332,4 +355,94 @@ func TestManagerRemoveLeavesHostOwnedAddressInPlace(t *testing.T) {
 	if len(deleted) != 1 || deleted[0] != "2001:db8:beef::1/128" {
 		t.Fatalf("deleted %v, want only the alias this process added (2001:db8:beef::1/128)", deleted)
 	}
+}
+
+// TestManagerRebuildFailureCleansUpOldV6Aliases verifies failed rebuilds remove
+// the previous instance's host IPv6 aliases rather than leaking them.
+func TestManagerRebuildFailureCleansUpOldV6Aliases(t *testing.T) {
+	priv, pub, err := wireguard.GenerateWireguardKeypair()
+	if err != nil {
+		t.Fatalf("generate keypair: %v", err)
+	}
+	_, peerPub, err := wireguard.GenerateWireguardKeypair()
+	if err != nil {
+		t.Fatalf("generate peer keypair: %v", err)
+	}
+
+	baseInst := func(id int) amneziawg.Instance {
+		return amneziawg.Instance{
+			Id:                    id,
+			InterfaceName:         "awgtest-rebuild",
+			ListenPort:            0,
+			PrivateKey:            priv,
+			PublicKey:             pub,
+			Address:               []string{"10.208.0.1/24", "fd86:ea04:1116::1/64"},
+			MTU:                   1420,
+			Obfuscation:           amneziawg.Obfuscation31{Jc: 4, Jmin: 40, Jmax: 70, S1: 20, S2: 30, S3: 20, S4: 20},
+			IPv6Enabled:           true,
+			IPv6ExternalInterface: "lo",
+			Peers: []amneziawg.Peer{
+				{Email: "peer-a", PublicKey: peerPub, AllowedIPs: []string{"10.208.0.2/32", "2001:db8:cafe::1/128"}},
+			},
+		}
+	}
+
+	t.Run("newUnconfiguredDevice error cleans up old aliases", func(t *testing.T) {
+		calls := withFakeRunIP(t, func(ctx context.Context, args ...string) (string, error) {
+			return "", nil
+		})
+		m := &Manager{ifaces: map[int]*managed{}}
+		defer m.StopAll()
+
+		inst := baseInst(8)
+		if err := m.Ensure(Desired{Instance: inst}); err != nil {
+			t.Fatalf("initial Ensure: %v", err)
+		}
+
+		broken := inst
+		broken.Address = []string{"not-a-cidr"}
+		if err := m.Ensure(Desired{Instance: broken}); err == nil {
+			t.Fatal("expected rebuild Ensure with invalid address to fail")
+		}
+
+		var deleted []string
+		for _, c := range *calls {
+			if len(c) >= 4 && c[2] == "del" {
+				deleted = append(deleted, c[3])
+			}
+		}
+		if len(deleted) != 1 || deleted[0] != "2001:db8:cafe::1/128" {
+			t.Fatalf("deleted = %v, want [2001:db8:cafe::1/128]", deleted)
+		}
+	})
+
+	t.Run("Configure error cleans up old aliases", func(t *testing.T) {
+		calls := withFakeRunIP(t, func(ctx context.Context, args ...string) (string, error) {
+			return "", nil
+		})
+		m := &Manager{ifaces: map[int]*managed{}}
+		defer m.StopAll()
+
+		inst := baseInst(9)
+		if err := m.Ensure(Desired{Instance: inst}); err != nil {
+			t.Fatalf("initial Ensure: %v", err)
+		}
+
+		broken := inst
+		broken.MTU = 1380 // force rebuild path
+		broken.PrivateKey = "invalid-base64-key"
+		if err := m.Ensure(Desired{Instance: broken}); err == nil {
+			t.Fatal("expected rebuild Ensure with invalid private key to fail")
+		}
+
+		var deleted []string
+		for _, c := range *calls {
+			if len(c) >= 4 && c[2] == "del" {
+				deleted = append(deleted, c[3])
+			}
+		}
+		if len(deleted) != 1 || deleted[0] != "2001:db8:cafe::1/128" {
+			t.Fatalf("deleted = %v, want [2001:db8:cafe::1/128]", deleted)
+		}
+	})
 }
