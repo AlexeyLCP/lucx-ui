@@ -8,7 +8,7 @@ import {
   normalizeStreamSettingsForWire,
 } from '@/lib/xray/stream-wire-normalize';
 import { Wireguard } from '@/utils';
-import type { Sniffing, SniffingDest } from '@/schemas/primitives';
+import { OutboundProtocols, type Sniffing, type SniffingDest } from '@/schemas/primitives';
 import type { OutboundDomainStrategy } from '@/schemas/protocols/outbound';
 
 import type {
@@ -1042,4 +1042,12 @@ export function formValuesToWirePayload(values: OutboundFormValues): WireOutboun
     result.mux = values.mux;
   }
   return result;
+}
+
+const SUPPORTED_OUTBOUND_PROTOCOLS = new Set<string>(Object.values(OutboundProtocols));
+
+// True when rawOutboundToFormValues supports `protocol`, guarding against
+// unsupported schemes silently coercing into an empty vless outbound.
+export function isSupportedOutboundProtocol(protocol: unknown): boolean {
+  return typeof protocol === 'string' && SUPPORTED_OUTBOUND_PROTOCOLS.has(protocol.toLowerCase());
 }

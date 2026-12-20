@@ -4,6 +4,8 @@
 // Commercial use (including VPN resale) requires explicit written permission from the author.
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+import { formatUrlHost } from './inbound-link';
+
 const PREFIX = 'openflux://v1/';
 
 export interface OpenfluxLinkInput {
@@ -60,7 +62,7 @@ export function encodeOpenfluxLink(input: OpenfluxLinkInput): string {
   const host = input.host.trim();
   if (secret.length < 16 || !host || input.port < 1) return '';
   const transports: { type: string; priority: number; dial?: string; url?: string }[] = [
-    { type: 'direct', priority: 100, dial: `${host}:${input.port}` },
+    { type: 'direct', priority: 100, dial: `${formatUrlHost(host)}:${input.port}` },
   ];
   // LUCX-HOOK (#148): same priority order as the Go side — descending
   // upstream carrier order under the direct-first scheme.

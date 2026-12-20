@@ -9,6 +9,7 @@
 // tests in frontend/src/test/wgo-link.test.ts and the Go goldens must stay
 // byte-identical.
 
+import { formatUrlHost } from '@/lib/xray/inbound-link';
 import type { WgoPreset } from '@/schemas/protocols/inbound/wgo';
 
 export function base64UrlNoPad(s: string): string {
@@ -27,7 +28,7 @@ export function instanceSection(preset: WgoPreset, host: string): string {
     '[instance]',
     'source-if = 127.0.0.1',
     `source-lport = ${preset.clientWgLocalPort}`,
-    `target = ${host}:${preset.extPort}`,
+    `target = ${formatUrlHost(host)}:${preset.extPort}`,
     `key = ${preset.key}`,
     `masking = ${preset.masking}`,
     'verbose = INFO',
@@ -53,7 +54,7 @@ export function clustermIni(preset: WgoPreset, host: string): string {
   const lines = [
     '[main]',
     `source-lport = ${preset.clientWgLocalPort}`,
-    `target = ${host}:${preset.extPort}`,
+    `target = ${formatUrlHost(host)}:${preset.extPort}`,
     `key = ${preset.key}`,
     `masking = ${preset.masking}`,
     `max-dummy = ${preset.maxDummy}`,
@@ -94,7 +95,7 @@ export function wgosocksClientConf(
     'role = client',
     'source-if = 127.0.0.1',
     'source-lport = 1080',
-    `target = ${host}:${port}`,
+    `target = ${formatUrlHost(host)}:${port}`,
     `key = ${preset.key}`,
     `masking = ${preset.masking}`,
     'verbose = INFO',
