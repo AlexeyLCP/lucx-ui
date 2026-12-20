@@ -325,11 +325,28 @@ func TestUnbindableSockets(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = tcp.Close() })
-	udp, err := net.ListenPacket("udp", "0.0.0.0:0")
+	var udp net.PacketConn
+	var reservation net.Listener
+	// Reserve TCP on the UDP port until the remaining test listeners are allocated.
+	for range 10 {
+		udp, err = net.ListenPacket("udp", "0.0.0.0:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		reservation, err = net.Listen("tcp", net.JoinHostPort("0.0.0.0", strconv.Itoa(udp.LocalAddr().(*net.UDPAddr).Port)))
+		if err == nil {
+			break
+		}
+		_ = udp.Close()
+		if !errors.Is(err, syscall.EADDRINUSE) {
+			t.Fatal(err)
+		}
+	}
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("reserve TCP on the UDP listener port: %v", err)
 	}
 	t.Cleanup(func() { _ = udp.Close() })
+	t.Cleanup(func() { _ = reservation.Close() })
 	tcp4, err := net.Listen("tcp4", "0.0.0.0:0")
 	if err != nil {
 		t.Fatal(err)
@@ -343,6 +360,9 @@ func TestUnbindableSockets(t *testing.T) {
 	t.Cleanup(func() { _ = shared.Close() })
 	tcpPort, udpPort, tcp4Port := tcp.Addr().(*net.TCPAddr).Port, udp.LocalAddr().(*net.UDPAddr).Port, tcp4.Addr().(*net.TCPAddr).Port
 	sharedPort := shared.Addr().(*net.TCPAddr).Port
+	if err := reservation.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	inbound := func(tag, listen string, port int, protocol, stream string) string {
 		return `{"tag":"` + tag + `","listen":"` + listen + `","port":` + strconv.Itoa(port) + `,"protocol":"` + protocol +

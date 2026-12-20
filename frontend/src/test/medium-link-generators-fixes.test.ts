@@ -12,6 +12,7 @@ import {
   genShadowsocksLink,
   genTrojanLink,
   genVlessLink,
+  genWireguardLink,
   genWireguardConfig,
 } from '@/lib/xray/inbound-link';
 import { encodeOpenfluxLink } from '@/lib/xray/openflux-link';
@@ -24,6 +25,22 @@ import type { WireguardInboundSettings } from '@/schemas/protocols/inbound/wireg
 import type { WgoPreset } from '@/schemas/protocols/inbound/wgo';
 
 describe('link generator fixes (#36)', () => {
+  it.each(['bad!', btoa('x'.repeat(31)), btoa('x'.repeat(33))])(
+    'does not derive a false WireGuard public key from %s',
+    (secretKey) => {
+      const input = {
+        settings: {
+          secretKey,
+          peers: [{ privateKey: 'peer', allowedIPs: ['10.0.0.2/32'] }],
+        } as unknown as WireguardInboundSettings,
+        address: 'example.com',
+        port: 51820,
+        peerIndex: 0,
+      };
+      expect(new URL(genWireguardLink(input)).searchParams.has('publickey')).toBe(false);
+    },
+  );
+
   it('emits single-user Shadowsocks 2022 link from genInboundLinks without trailing colon', () => {
     const inbound = {
       protocol: 'shadowsocks',

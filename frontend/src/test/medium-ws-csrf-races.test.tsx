@@ -87,11 +87,16 @@ describe('WebSocket per-topic debounce & CSRF 403 refresh race (#38)', () => {
         resolveCsrf = resolve;
       });
       let csrfCalls = 0;
+      let refreshStarted!: () => void;
+      const refreshing = new Promise<void>((resolve) => {
+        refreshStarted = resolve;
+      });
       const postTokens: string[] = [];
 
       fetchMock.mockImplementation((url: string, init?: RequestInit) => {
         if (url.endsWith('/csrf-token')) {
           csrfCalls += 1;
+          refreshStarted();
           return csrfDeferred;
         }
         const tok = new Headers(init?.headers).get('X-CSRF-Token') ?? '';
@@ -109,7 +114,7 @@ describe('WebSocket per-topic debounce & CSRF 403 refresh race (#38)', () => {
 
       // First POST triggers 403 with stale-meta-tok and starts a single /csrf-token fetch.
       const req1 = http.httpRequest('POST', '/panel/api/a', { x: 1 });
-      await vi.waitFor(() => expect(csrfCalls).toBe(1));
+      await refreshing;
 
       // Second POST starts while /csrf-token is still in flight — must await the
       // in-flight refresh instead of re-reading stale-meta-tok from <meta>.

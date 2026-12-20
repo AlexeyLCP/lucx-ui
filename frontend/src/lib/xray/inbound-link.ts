@@ -1101,8 +1101,7 @@ export function genWireguardLink(input: GenWireguardLinkInput): string {
   const url = new URL(`wireguard://${formatUrlHost(address)}:${port}`);
   url.username = peer.privateKey ?? '';
 
-  const pubKey =
-    settings.secretKey.length > 0 ? Wireguard.generateKeypair(settings.secretKey).publicKey : '';
+  const pubKey = Wireguard.derivePublicKey(settings.secretKey);
   if (pubKey.length > 0) url.searchParams.set('publickey', pubKey);
   if (peer.allowedIPs.length > 0) {
     url.searchParams.set('address', peer.allowedIPs.join(','));
@@ -1129,8 +1128,7 @@ export function genWireguardConfig(input: GenWireguardLinkInput): string {
   if (!peer?.privateKey) return '';
   // END LUCX-HOOK
 
-  const pubKey =
-    settings.secretKey.length > 0 ? Wireguard.generateKeypair(settings.secretKey).publicKey : '';
+  const pubKey = Wireguard.derivePublicKey(settings.secretKey);
 
   const lines = [
     '[Interface]',
@@ -2198,10 +2196,8 @@ export function genAwgLink(input: GenAwgLinkInput): string {
   url.username = peer.privateKey ?? '';
 
   // Server public key is derived from the inbound privateKey (Curve25519).
-  if (settings.privateKey.length > 0) {
-    const pubKey = Wireguard.generateKeypair(settings.privateKey).publicKey;
-    if (pubKey.length > 0) url.searchParams.set('publickey', pubKey);
-  }
+  const pubKey = Wireguard.derivePublicKey(settings.privateKey);
+  if (pubKey.length > 0) url.searchParams.set('publickey', pubKey);
   const allowedAddresses = peer.allowedIPs.filter(Boolean);
   if (allowedAddresses.length > 0) {
     url.searchParams.set('address', allowedAddresses.join(','));
@@ -2291,8 +2287,7 @@ export function genAwgConfig(input: GenAwgLinkInput): string {
   const hostSupports3 = input.hostAwgSupport?.moduleAwg3 ?? false;
   const hostSupports31 = input.hostAwgSupport?.moduleAwg31 ?? false;
 
-  const pubKey =
-    settings.privateKey.length > 0 ? Wireguard.generateKeypair(settings.privateKey).publicKey : '';
+  const pubKey = Wireguard.derivePublicKey(settings.privateKey);
 
   const lines: string[] = [
     '[Interface]',

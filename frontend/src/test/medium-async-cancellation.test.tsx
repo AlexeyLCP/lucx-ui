@@ -72,6 +72,48 @@ describe('async cancellation and stale-response guards (#39)', () => {
     expect(result.current.fallbacks[0].dest).toBe('2000');
   });
 
+  it('SystemHistoryModal advances when each slow poll finishes after the next starts', async () => {
+    vi.useFakeTimers();
+    const pending: Array<ReturnType<typeof deferred<Msg>>> = [];
+    vi.spyOn(HttpUtil, 'get').mockImplementation(() => {
+      const request = deferred<Msg>();
+      pending.push(request);
+      return request.promise;
+    });
+    renderWithProviders(<SystemHistoryModal open status={{} as Status} onClose={vi.fn()} />);
+    for (const [index, value] of [11, 22, 33].entries()) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000);
+      });
+      expect(pending).toHaveLength(index + 2);
+      await act(async () => {
+        pending[index].resolve(new Msg(true, '', [{ t: 1700000000 + index * 2, v: value }]));
+      });
+      expect(screen.getByTestId('sparkline').getAttribute('data-points')).toBe(
+        JSON.stringify([value]),
+      );
+    }
+  });
+
+  it('SystemHistoryModal keeps a newer response when an older poll finishes last', async () => {
+    vi.useFakeTimers();
+    const first = deferred<Msg>();
+    const second = deferred<Msg>();
+    vi.spyOn(HttpUtil, 'get')
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    renderWithProviders(<SystemHistoryModal open status={{} as Status} onClose={vi.fn()} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+      second.resolve(new Msg(true, '', [{ t: 1700000002, v: 22 }]));
+    });
+    expect(screen.getByTestId('sparkline').getAttribute('data-points')).toBe('[22]');
+    await act(async () => {
+      first.resolve(new Msg(true, '', [{ t: 1700000000, v: 11 }]));
+    });
+    expect(screen.getByTestId('sparkline').getAttribute('data-points')).toBe('[22]');
+  });
+
   it('SystemHistoryModal discards stale polling responses after tab switch', async () => {
     vi.useFakeTimers();
     const cpuPoll = deferred<Msg>();
