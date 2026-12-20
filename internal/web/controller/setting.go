@@ -239,8 +239,15 @@ func (a *SettingController) updateUser(c *gin.Context) {
 	}
 	err = a.userService.UpdateUser(user.Id, form.NewUsername, form.NewPassword)
 	if err == nil {
-		user.Username = form.NewUsername
-		user.Password, _ = crypto.HashPasswordAsBcrypt(form.NewPassword)
+		// UpdateUser bumps login_epoch in DB; reload the user (or increment
+		// locally) so the refreshed cookie matches the new epoch.
+		if updated, getErr := a.userService.GetFirstUser(); getErr == nil && updated != nil && updated.Id == user.Id {
+			user = updated
+		} else {
+			user.Username = form.NewUsername
+			user.Password, _ = crypto.HashPasswordAsBcrypt(form.NewPassword)
+			user.LoginEpoch++
+		}
 		if saveErr := session.SetLoginUser(c, user); saveErr != nil {
 			err = saveErr
 		}

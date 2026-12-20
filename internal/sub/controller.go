@@ -754,9 +754,11 @@ func (a *SUBController) serveSubPage(c *gin.Context, basePath string, page PageD
 		`"`, `\"`,
 		"\n", `\n`,
 		"\r", `\r`,
-		"<", `<`,
-		">", `>`,
-		"&", `&`,
+		"<", `\u003c`,
+		">", `\u003e`,
+		"&", `\u0026`,
+		"\u2028", `\u2028`,
+		"\u2029", `\u2029`,
 	)
 	escapedBase := jsEscape.Replace(basePath)
 
