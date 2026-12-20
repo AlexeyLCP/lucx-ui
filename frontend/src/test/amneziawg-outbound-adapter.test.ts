@@ -132,10 +132,12 @@ describe('Wireguard.derivePublicKey', () => {
     expect(Wireguard.derivePublicKey(null)).toBe('');
     expect(Wireguard.derivePublicKey('not-valid-base64!!!')).toBe('');
     expect(Wireguard.derivePublicKey('AAAA')).toBe('');
+    expect(Wireguard.derivePublicKey(btoa('a'.repeat(31)))).toBe('');
     expect(Wireguard.derivePublicKey(btoa('a'.repeat(33)))).toBe('');
 
-    const kp = Wireguard.generateKeypair();
-    expect(Wireguard.derivePublicKey(kp.privateKey)).toBe(kp.publicKey);
-    expect(Wireguard.derivePublicKey(`  ${kp.privateKey}  `)).toBe(kp.publicKey);
+    const privateKey = 'dwdtCnMYpX08FsFyUbJmRd9ML4frwJkqsXf7pR25LCo=';
+    const publicKey = 'hSDwCYkwp1R0i33ctD73Wg2/Og0mOBr066SpjqqbTmo=';
+    expect(Wireguard.derivePublicKey(privateKey)).toBe(publicKey);
+    expect(Wireguard.derivePublicKey(`  ${privateKey}  `)).toBe(publicKey);
   });
 });

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { QueryClientProvider } from '@tanstack/react-query';
+import { EditorView } from '@codemirror/view';
 
 import { ThemeProvider } from '@/hooks/useTheme';
 import OutboundFormModal from '@/pages/xray/outbounds/OutboundFormModal';
@@ -842,6 +843,91 @@ describe('OutboundFormModal UDP hop', () => {
     ]);
     expect(payload.streamSettings.finalmask.quicParams?.udpHop).toBeUndefined();
     expect(payload.streamSettings.finalmask.quicParams?.congestion).toBe('bbr');
+  });
+});
+
+describe('OutboundFormModal AmneziaWG validation', () => {
+  function openModal(settings: Record<string, unknown> = {}) {
+    const onConfirm = vi.fn();
+    renderWithProviders(
+      <OutboundFormModal
+        open
+        outbound={{ protocol: 'amneziawg', tag: 'awg', settings }}
+        existingTags={[]}
+        onClose={() => {}}
+        onConfirm={onConfirm}
+      />,
+    );
+    return onConfirm;
+  }
+
+  function editor() {
+    const element = document.querySelector<HTMLElement>('.cm-editor')!;
+    return EditorView.findFromDOM(element)!;
+  }
+
+  async function replaceJson(settings: Record<string, unknown>) {
+    const view = editor();
+    const text = JSON.stringify({ protocol: 'amneziawg', tag: 'awg', settings });
+    await act(async () => {
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
+    });
+    return text;
+  }
+
+  async function save() {
+    await act(async () => {
+      fireEvent.click(document.querySelector('.ant-modal-footer .ant-btn-primary')!);
+    });
+  }
+
+  it.each([{ listenPort: -1 }, { s4: 33 }])(
+    'rejects invalid AWG JSON %j until repaired',
+    async (settings) => {
+      const onConfirm = openModal();
+      fireEvent.click(screen.getByRole('tab', { name: 'JSON' }));
+      const text = await replaceJson(settings);
+      await save();
+      expect(onConfirm).not.toHaveBeenCalled();
+      expect(editor().state.doc.toString()).toBe(text);
+      expect(document.querySelector('.ant-message-error')?.textContent).toContain(
+        Object.keys(settings)[0],
+      );
+      await replaceJson({ listenPort: 51820, s4: 32 });
+      await save();
+      expect(onConfirm.mock.calls[0][0]).toMatchObject({
+        protocol: 'amneziawg',
+        settings: { listenPort: 51820, s4: 32 },
+      });
+    },
+  );
+
+  it('keeps an invalid saved port visible across tabs and permits repair in Basics', async () => {
+    const onConfirm = openModal({ listenPort: -1, address: ['10.0.0.2/32'] });
+    const port = () => screen.getByLabelText('Listen Port (optional)') as HTMLInputElement;
+    expect(port().value).toBe('-1');
+    await save();
+    expect(onConfirm).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('tab', { name: 'JSON' }));
+    expect(JSON.parse(editor().state.doc.toString()).settings.listenPort).toBe(-1);
+    fireEvent.click(screen.getByRole('tab', { name: 'Basics' }));
+    fireEvent.change(port(), { target: { value: '0' } });
+    await save();
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(onConfirm.mock.calls[0][0].settings.listenPort).toBeUndefined();
+  });
+
+  it('preserves automatic port and MTU when clearing optional numeric fields', async () => {
+    const onConfirm = openModal({ listenPort: 51820, mtu: 1380, address: ['10.0.0.2/32'] });
+    for (const value of ['51820', '1380']) {
+      const input = screen.getByDisplayValue(value);
+      fireEvent.change(input, { target: { value: '' } });
+      fireEvent.blur(input);
+    }
+    await save();
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(onConfirm.mock.calls[0][0].settings.listenPort).toBeUndefined();
+    expect(onConfirm.mock.calls[0][0].settings.mtu).toBeUndefined();
   });
 });
 

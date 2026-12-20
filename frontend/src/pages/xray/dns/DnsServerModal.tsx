@@ -70,14 +70,19 @@ function defaultFormValues(): DnsServerForm {
 }
 
 function valuesFromServer(server: DnsServerValue | null): DnsServerForm {
-  if (server == null) return defaultFormValues();
-  if (typeof server === 'string') return { ...defaultFormValues(), address: server };
+  const defaults = defaultFormValues();
+  if (server == null) return defaults;
+  if (typeof server === 'string') return { ...defaults, address: server };
   const parsed = DnsServerObjectSchema.safeParse(server);
   const data = parsed.success ? parsed.data : null;
+  const address = (data?.address ?? server.address) || 'localhost';
   return {
-    ...defaultFormValues(),
+    ...defaults,
     ...(data ?? {}),
-    address: (data?.address ?? server.address) || 'localhost',
+    address,
+    port: isPortlessDnsAddress(address)
+      ? defaults.port
+      : (data?.port ?? server.port ?? defaults.port),
     domains: data?.domains ?? server.domains ?? [],
     expectedIPs: data?.expectedIPs ?? server.expectedIPs ?? server.expectIPs ?? [],
     unexpectedIPs: data?.unexpectedIPs ?? server.unexpectedIPs ?? [],
@@ -99,7 +104,7 @@ function valuesToWire(values: DnsServerForm): DnsServerValue {
     values.domains.length === 0 &&
     values.expectedIPs.length === 0 &&
     values.unexpectedIPs.length === 0 &&
-    values.port === 53 &&
+    (isPortlessDnsAddress(values.address) || values.port === 53) &&
     values.queryStrategy === 'UseIP' &&
     values.skipFallback === false &&
     values.disableCache === false &&

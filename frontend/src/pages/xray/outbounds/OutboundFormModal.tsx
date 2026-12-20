@@ -6,6 +6,7 @@ import { FinalMaskField, SniffingField } from '@/lib/xray/forms/fields';
 import { FormField, rhfZodValidate } from '@/components/form/rhf';
 import { JsonEditor } from '@/components/form';
 import { Wireguard } from '@/utils';
+import { AmneziaWGOutboundSettingsSchema } from '@/schemas/protocols/outbound';
 import { formValuesToWirePayload, rawOutboundToFormValues } from '@/lib/xray/outbound-form-adapter';
 import { parseOutboundLink } from '@/lib/xray/outbound-link-parser';
 import XDriveForm from '@/lib/xray/forms/transport/XDriveForm';
@@ -334,11 +335,28 @@ export default function OutboundFormModal({
         return;
       }
       values = rawOutboundToFormValues(parsed);
-      methods.reset(values);
-      setJsonDirty(false);
     } else {
       if (!(await methods.trigger())) return;
       values = methods.getValues();
+    }
+    if (values.protocol === 'amneziawg') {
+      // InputNumber returns null when cleared; zero preserves automatic MTU and port.
+      const result = AmneziaWGOutboundSettingsSchema.safeParse({
+        ...values.settings,
+        mtu: values.settings.mtu ?? 0,
+        listenPort: values.settings.listenPort ?? 0,
+      });
+      if (!result.success) {
+        const issue = result.error.issues[0];
+        messageApi.error(
+          t('pages.inbounds.toasts.invalidField', {
+            field: issue.path.join('.'),
+            reason: issue.message,
+          }),
+        );
+        return;
+      }
+      values = { ...values, settings: result.data };
     }
     if (values.streamSettings?.network === 'xhttp') {
       const result = XHttpChunkSizeSchema.safeParse(
@@ -364,6 +382,10 @@ export default function OutboundFormModal({
     if (isDuplicateTag) {
       messageApi.error('Tag already used by another outbound');
       return;
+    }
+    if (activeKey === '2') {
+      methods.reset(values);
+      setJsonDirty(false);
     }
     onConfirm(formValuesToWirePayload(values));
   }
