@@ -10,6 +10,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/xray"
 )
@@ -22,6 +23,10 @@ func globalTrafficClock(t *testing.T, db *gorm.DB, queued bool) *atomic.Int64 {
 	clock.Store(time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC).UnixMilli())
 	db.NowFunc = func() time.Time { return time.UnixMilli(clock.Load()) }
 	t.Cleanup(func() {
+		// Background sidecar syncs (mrtt/csqtt desired) spawned by earlier
+		// mutations still read this DB via Session(); drain them before the
+		// NowFunc write or the race detector fires (lucx.390 pattern).
+		database.DrainBackgroundDB()
 		StopTrafficWriter()
 		db.NowFunc = old
 	})
