@@ -184,9 +184,9 @@ mv "$NAIVE_CLIENT_BIN" "naive-client-linux-${ARCH}"
 chmod +x "naive-client-linux-${ARCH}"
 rm -rf /tmp/naiveclient "${NAIVE_CLIENT_XZ}"
 
-OLCRTC_REF="42dd44d28883bd42d31dbed9fee5313599a23406"
+OLCRTC_REF="8e99b6fc6fe2d7ac4a57c82471a0ff6eb0060ec9"
 git init -q /tmp/olcrtc
-git -C /tmp/olcrtc remote add origin https://github.com/openlibrecommunity/olcrtc.git
+git -C /tmp/olcrtc remote add origin https://github.com/ghostlane-project/olcrtc.git
 git -C /tmp/olcrtc fetch -q --depth 1 origin "${OLCRTC_REF}"
 git -C /tmp/olcrtc checkout -q FETCH_HEAD
 (

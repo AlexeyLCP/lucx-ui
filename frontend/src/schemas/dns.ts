@@ -13,6 +13,17 @@ export function isEncryptedDnsAddress(address: string): boolean {
   return /^(https|https\+local|h2c|h2c\+local|quic\+local):\/\//i.test(address);
 }
 
+export function isPortlessDnsAddress(address: string): boolean {
+  const trimmed = address.trim();
+  return isEncryptedDnsAddress(trimmed) || /^(localhost|fakedns)$/i.test(trimmed);
+}
+
+// Encrypted URLs, localhost, and fakedns carry no UDP/TCP port; leaving it
+// undefined avoids stamping port 53 onto those server objects on load/save.
+export function defaultDnsPortForAddress(address: string): number | undefined {
+  return isPortlessDnsAddress(address) ? undefined : 53;
+}
+
 export const DnsServerObjectInnerSchema = z.object({
   id: z.string().optional(),
   address: z.string(),
@@ -41,8 +52,11 @@ export const DnsServerObjectSchema = z
     return val;
   }, DnsServerObjectInnerSchema)
   .transform((v) => {
-    if (v.port === undefined && !isEncryptedDnsAddress(v.address)) {
-      return { ...v, port: 53 };
+    if (v.port === undefined) {
+      const def = defaultDnsPortForAddress(v.address);
+      if (def !== undefined) {
+        return { ...v, port: def };
+      }
     }
     return v;
   });

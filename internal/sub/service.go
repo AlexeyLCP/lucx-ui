@@ -914,7 +914,7 @@ func (s *SubService) loadInboundsBySubId(subId string) ([]*model.Inbound, error)
 		JOIN client_inbounds ON client_inbounds.inbound_id = inbounds.id
 		JOIN clients ON clients.id = client_inbounds.client_id
 		WHERE
-			inbounds.protocol in ('vmess','vless','trojan','shadowsocks','hysteria','wireguard','amneziawg','mtproto','telemt','tuic','masque','awg','naive','olcrtc','qwdtt','csqtt','masterdns','openflux','mieru','trusttunnel','anytls','tproxy','wgosocks')
+			inbounds.protocol in ('vmess','vless','trojan','shadowsocks','hysteria','wireguard','amneziawg','mtproto','telemt','tuic','masque','awg','naive','olcrtc','qwdtt','csqtt','mrtt','masterdns','openflux','mieru','trusttunnel','anytls','tproxy','wgosocks')
 			AND clients.sub_id = ? AND inbounds.enable = ?
 	)`, subId, true).Order("sub_sort_index ASC").Order("id ASC")
 	if cached {
@@ -1112,6 +1112,8 @@ func (s *SubService) GetLink(inbound *model.Inbound, email string) string {
 			}
 		}
 		return s.genCsqttLink(inbound)
+	case "mrtt": // LUCX-HOOK: per-client MRTT URI (derived password)
+		return s.genMrttLink(inbound, email)
 	case "masterdns": // LUCX-HOOK: MasterDNSVPN client config wrapper
 		cfg, ok := tunnel.MasterdnsConfigFromInbound(inbound)
 		if !ok || !inbound.Enable || cfg.Validate(inbound.Port) != nil {
@@ -4011,6 +4013,28 @@ func (s *SubService) genCsqttLink(inbound *model.Inbound) string {
 		}
 	}
 	return cfg.ClientURI()
+}
+
+// genMrttLink hands out the client's own derived-password mrtt:// link. A
+// switched-off or detached client gets no link at all (lucx.400 rule — never
+// fall back to a credential the server does not revoke).
+func (s *SubService) genMrttLink(inbound *model.Inbound, email string) string {
+	cfg, ok := tunnel.MrttConfigFromInbound(inbound)
+	if !ok || !inbound.Enable || cfg.Validate() != nil || email == "" {
+		return ""
+	}
+	client, ok := s.clientForLink(inbound, email)
+	if !ok || !client.Enable {
+		return ""
+	}
+	if strings.TrimSpace(cfg.SubHost) == "" {
+		cfg = cfg.WithPeerHost(s.resolveInboundAddress(inbound))
+	}
+	secret, err := s.settingService.GetSecret()
+	if err != nil || len(secret) == 0 {
+		return ""
+	}
+	return cfg.MrttClientURI(inbound.Id, secret, email)
 }
 
 // genAnytlsLink returns the anytls://password@host:port/?sni= URI for an

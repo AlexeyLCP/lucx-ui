@@ -12,6 +12,7 @@ export { default as NaiveFields } from './naive'; // LUCX-HOOK: NaiveProxy
 export { default as OlcrtcFields } from './olcrtc'; // LUCX-HOOK: olcRTC
 export { default as QwdttFields } from './qwdtt'; // LUCX-HOOK: qWDTT
 export { default as CsqttFields } from './csqtt'; // LUCX-HOOK: CSQTT
+export { default as MrttFields } from './mrtt'; // LUCX-HOOK: MRTT
 export { default as MasterdnsFields } from './masterdns'; // LUCX-HOOK: MasterDNSVPN
 export { default as AivpnFields } from './aivpn'; // LUCX-HOOK: AIVPN
 export { default as OpenfluxFields } from './openflux'; // LUCX-HOOK: OpenFlux

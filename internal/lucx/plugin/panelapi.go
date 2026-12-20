@@ -6,6 +6,7 @@ package plugin
 
 import (
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -71,6 +72,7 @@ var neverReachableServer = map[string]bool{
 	"/server/importDB":                true,
 	"/server/getDb":                   true,
 	"/server/updatePanel":             true,
+	"/server/setUpdateChannel":        true,
 	"/server/getMigration":            true,
 	"/server/restartPanel":            true,
 	"/server/getNewXray":              true,
@@ -79,14 +81,59 @@ var neverReachableServer = map[string]bool{
 	"/server/getNewEchCert":           true,
 	"/server/getNewPanelCert":         true,
 	"/server/getNewMrzCert":           true,
+	"/server/getWebCertFiles":         true,
+	"/server/getConfigJson":           true,
 	"/server/downloadXray":            true,
+	"/server/installXray/:version":    true,
+	"/server/updateGeofile":           true,
+	"/server/updateGeofile/:fileName": true,
 	"/server/checkPanelLoginSecurity": true,
 	"/server/updateConfig":            true,
 	"/server/restartXrayService":      true,
 	"/server/stopXrayService":         true,
 	"/server/restartXray":             true,
+	"/server/restartAwg":              true,
+	"/server/rebuildAwgModule":        true,
+	"/server/uninstallAwgModule":      true,
+	"/server/enableBbr":               true,
+	"/server/disableBbr":              true,
 	"/server/installPanel":            true,
 	"/server/logs/:type":              true,
+	"/server/logs/:count":             true,
+	"/server/xraylogs/:count":         true,
+	"/server/amneziawglogs/:count":    true,
+	"/server/getCertHash":             true,
+	"/server/getRemoteCertHash":       true,
+	"/server/scanRealityTarget":       true,
+	"/server/scanRealityTargets":      true,
+}
+
+// isNeverReachablePluginRoute blocks host/binary mutation routes across
+// /server, /tunnel, and /sidecar-outbounds to prevent sandbox escapes.
+func isNeverReachablePluginRoute(relPath string) bool {
+	if neverReachableServer[relPath] {
+		return true
+	}
+	if strings.HasPrefix(relPath, "/plugins") || strings.HasPrefix(relPath, "/setting") ||
+		strings.HasPrefix(relPath, "/xray") || strings.HasPrefix(relPath, "/nodes") {
+		return true
+	}
+	if strings.HasPrefix(relPath, "/tunnel/") {
+		switch {
+		case strings.HasSuffix(relPath, "/upload"),
+			strings.HasSuffix(relPath, "/download"),
+			strings.HasSuffix(relPath, "/deleteBinary"),
+			strings.HasSuffix(relPath, "/uploadSite"):
+			return true
+		}
+	}
+	if strings.HasPrefix(relPath, "/sidecar-outbounds/") {
+		if strings.HasPrefix(relPath, "/sidecar-outbounds/upload") ||
+			strings.HasPrefix(relPath, "/sidecar-outbounds/deleteBinary") {
+			return true
+		}
+	}
+	return false
 }
 
 func validatePanelPermissions(rules []string) error {
@@ -207,12 +254,22 @@ func MatchPanelToken(token string) (string, bool) {
 	}
 	panelTokenLock.Lock()
 	defer panelTokenLock.Unlock()
+	var matchedID string
 	for id, tok := range panelTokens {
-		if tok == token {
-			return id, true
+		if subtle.ConstantTimeCompare([]byte(tok), []byte(token)) == 1 {
+			matchedID = id
 		}
 	}
+	if matchedID != "" {
+		return matchedID, true
+	}
 	return "", false
+}
+
+func panelTokenFor(id string) string {
+	panelTokenLock.Lock()
+	defer panelTokenLock.Unlock()
+	return panelTokens[id]
 }
 
 // SetPanelURL tells the plugin runner where the panel API listens (loopback,
@@ -264,7 +321,7 @@ func pluginEnv(m Manifest) []string {
 		}
 	}
 	if len(m.Permissions["panelApi"]) > 0 {
-		env = append(env, PanelTokenEnv+"="+panelTokens[m.ID])
+		env = append(env, PanelTokenEnv+"="+panelTokenFor(m.ID))
 		if url := currentPanelURL(); url != "" {
 			env = append(env, PanelURLEnv+"="+url)
 		}
@@ -283,14 +340,17 @@ func PluginPanelAllowed(id, relPath, method string) bool {
 	if err := validateID(id); err != nil {
 		return false
 	}
-	if neverReachableServer[relPath] {
+	if isNeverReachablePluginRoute(relPath) {
 		return false
 	}
-	if strings.HasPrefix(relPath, "/plugins") || strings.HasPrefix(relPath, "/setting") ||
-		strings.HasPrefix(relPath, "/xray") || strings.HasPrefix(relPath, "/nodes") {
+	parts := strings.SplitN(relPath, "/", 3)
+	if len(parts) < 2 {
 		return false
 	}
-	res := strings.TrimPrefix(strings.SplitN(relPath, "/", 3)[1], "/") // "/inbounds/list" -> "inbounds"
+	res := strings.TrimPrefix(parts[1], "/") // "/inbounds/list" -> "inbounds"
+	if res == "" {
+		return false
+	}
 	rules := permissionRules(id, "panelApi")
 	if len(rules) == 0 {
 		return false

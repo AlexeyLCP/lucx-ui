@@ -6,7 +6,7 @@
 
 import { z } from 'zod';
 
-export const WgosocksMaskings = ['MEDIA', 'TLS', 'AUTO', 'NONE'] as const;
+export const WgosocksMaskings = ['MEDIA', 'TLS', 'STUN', 'AUTO', 'NONE'] as const;
 
 export const WgosocksClientSchema = z.object({
   email: z.string().min(1),

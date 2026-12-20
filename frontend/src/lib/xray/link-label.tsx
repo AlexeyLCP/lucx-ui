@@ -38,6 +38,7 @@ const PROTOCOL_LABELS: Record<string, string> = {
   olcrtc: 'olcRTC',
   qwdtt: 'qWDTT',
   csqtt: 'CSQTT',
+  mrtt: 'MRTT',
   masterdns: 'MasterDnsVPN', // LUCX-HOOK: masterdns:// client-config wrapper
   aivpn: 'AIVPN', // LUCX-HOOK: aivpn:// connection key
   openflux: 'OpenFlux',
@@ -64,6 +65,8 @@ const PROTOCOL_COLORS: Record<string, string> = {
   Naive: 'orange',
   olcRTC: 'cyan',
   qWDTT: 'gold',
+  CSQTT: 'gold',
+  MRTT: 'gold',
   MasterDnsVPN: 'green', // LUCX-HOOK: masterdns://
   mieru: 'geekblue',
   TrustTunnel: 'purple',

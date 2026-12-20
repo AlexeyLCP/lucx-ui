@@ -6,11 +6,16 @@ import { FinalMaskField, SniffingField } from '@/lib/xray/forms/fields';
 import { FormField, rhfZodValidate } from '@/components/form/rhf';
 import { JsonEditor } from '@/components/form';
 import { Wireguard } from '@/utils';
-import { formValuesToWirePayload, rawOutboundToFormValues } from '@/lib/xray/outbound-form-adapter';
-import { parseOutboundLink } from '@/lib/xray/outbound-link-parser';
+import {
+  formValuesToWirePayload,
+  isSupportedOutboundProtocol,
+  rawOutboundToFormValues,
+} from '@/lib/xray/outbound-form-adapter';
+import { parseXrayOutboundLink } from '@/lib/xray/outbound-link-parser';
 import XDriveForm from '@/lib/xray/forms/transport/XDriveForm';
 import { XHttpChunkSizeSchema, XMUX_FRESH_DEFAULTS } from '@/schemas/protocols/stream/xhttp';
 import { OutboundFormBaseSchema, type OutboundFormValues } from '@/schemas/forms/outbound-form';
+import { AmneziaWGOutboundSettingsSchema } from '@/schemas/protocols/outbound';
 import {
   canEnableReality,
   canEnableStream,
@@ -133,9 +138,9 @@ export default function OutboundFormModal({
   async function importLink() {
     const link = linkInput.trim();
     if (!link) return;
-    const parsed = await parseOutboundLink(link);
-    if (!parsed) {
-      messageApi.error('Wrong Link!');
+    const parsed = await parseXrayOutboundLink(link);
+    if (!parsed || !isSupportedOutboundProtocol(parsed.protocol)) {
+      messageApi.error(t('pages.clients.externalLinkInvalid'));
       return;
     }
     const currentTag = methods.getValues('tag');
@@ -198,17 +203,7 @@ export default function OutboundFormModal({
 
   useEffect(() => {
     if (protocol !== 'wireguard') return;
-    const sk = (wgSecretKey ?? '').trim();
-    if (!sk) {
-      methods.setValue('settings.pubKey', '');
-      return;
-    }
-    try {
-      const { publicKey } = Wireguard.generateKeypair(sk);
-      methods.setValue('settings.pubKey', publicKey);
-    } catch {
-      methods.setValue('settings.pubKey', '');
-    }
+    methods.setValue('settings.pubKey', Wireguard.derivePublicKey(wgSecretKey));
   }, [protocol, wgSecretKey, methods]);
 
   useEffect(() => {
@@ -293,17 +288,37 @@ export default function OutboundFormModal({
    * any edits into form state. When entering JSON tab, snapshot current
    * form values so the user sees the live shape.
    */
+  function parseJsonOutbound(raw: string): Record<string, unknown> | null {
+    let value: unknown;
+    try {
+      value = JSON.parse(raw);
+    } catch (e) {
+      messageApi.error(`JSON: ${(e as Error).message}`);
+      return null;
+    }
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      messageApi.error(t('pages.login.toasts.invalidFormData'));
+      return null;
+    }
+    const parsed = value as Record<string, unknown>;
+    if (Object.hasOwn(parsed, 'protocol') && !isSupportedOutboundProtocol(parsed.protocol)) {
+      messageApi.error(
+        t('pages.inbounds.toasts.invalidField', {
+          field: t('protocol'),
+          reason: t('pages.login.toasts.invalidFormData'),
+        }),
+      );
+      return null;
+    }
+    return parsed;
+  }
+
   function applyJsonToForm(): boolean {
     if (!jsonDirty) return true;
     const raw = jsonText.trim();
     if (!raw) return true;
-    let parsed: Record<string, unknown>;
-    try {
-      parsed = JSON.parse(raw) as Record<string, unknown>;
-    } catch (e) {
-      messageApi.error(`JSON: ${(e as Error).message}`);
-      return false;
-    }
+    const parsed = parseJsonOutbound(raw);
+    if (!parsed) return false;
     const next = rawOutboundToFormValues(parsed);
     methods.reset(next);
     setJsonDirty(false);
@@ -336,19 +351,31 @@ export default function OutboundFormModal({
     if (activeKey === '2') {
       const raw = jsonText.trim();
       if (!raw) return;
-      let parsed: Record<string, unknown>;
-      try {
-        parsed = JSON.parse(raw) as Record<string, unknown>;
-      } catch (e) {
-        messageApi.error(`JSON: ${(e as Error).message}`);
-        return;
-      }
+      const parsed = parseJsonOutbound(raw);
+      if (!parsed) return;
       values = rawOutboundToFormValues(parsed);
-      methods.reset(values);
-      setJsonDirty(false);
     } else {
       if (!(await methods.trigger())) return;
       values = methods.getValues();
+    }
+    if (values.protocol === 'amneziawg') {
+      // InputNumber returns null when cleared; zero preserves automatic MTU and port.
+      const result = AmneziaWGOutboundSettingsSchema.safeParse({
+        ...values.settings,
+        mtu: values.settings.mtu ?? 0,
+        listenPort: values.settings.listenPort ?? 0,
+      });
+      if (!result.success) {
+        const issue = result.error.issues[0];
+        messageApi.error(
+          t('pages.inbounds.toasts.invalidField', {
+            field: issue.path.join('.'),
+            reason: issue.message,
+          }),
+        );
+        return;
+      }
+      values = { ...values, settings: result.data };
     }
     if (values.streamSettings?.network === 'xhttp') {
       const result = XHttpChunkSizeSchema.safeParse(
@@ -374,6 +401,10 @@ export default function OutboundFormModal({
     if (isDuplicateTag) {
       messageApi.error('Tag already used by another outbound');
       return;
+    }
+    if (activeKey === '2') {
+      methods.reset(values);
+      setJsonDirty(false);
     }
     onConfirm(formValuesToWirePayload(values));
   }

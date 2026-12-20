@@ -63,7 +63,17 @@ export const OlcrtcConfigSchema = z.object({
   remark: z.string().default(''),
   enabled: z.boolean().default(false),
   provider: z
-    .enum(['jitsi', 'telemost', 'wbstream', 'salutejazz', 'vkcalls', 'mtslink', 'dion', 'ktalk'])
+    .enum([
+      'jitsi',
+      'telemost',
+      'wbstream',
+      'salutejazz',
+      'vkcalls',
+      'mtslink',
+      'dion',
+      'ktalk',
+      'vkteams',
+    ])
     .default('jitsi'),
   roomId: z.string().default(''),
   cryptoKey: z.string().default(''),
@@ -178,7 +188,9 @@ export const TproxyStatusSchema = AnytlsStatusSchema;
 export type TproxyStatus = AnytlsStatus;
 
 export const CsqttStatusSchema = AnytlsStatusSchema;
+export const MrttStatusSchema = AnytlsStatusSchema;
 export type CsqttStatus = AnytlsStatus;
+export type MrttStatus = AnytlsStatus;
 
 export const MasterdnsStatusSchema = AnytlsStatusSchema; // LUCX-HOOK: MasterDNSVPN
 export type MasterdnsStatus = AnytlsStatus;

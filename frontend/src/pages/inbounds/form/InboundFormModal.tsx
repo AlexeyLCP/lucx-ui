@@ -90,6 +90,7 @@ import {
   OlcrtcFields, // LUCX-HOOK: olcRTC
   QwdttFields, // LUCX-HOOK: qWDTT
   CsqttFields, // LUCX-HOOK: CSQTT
+  MrttFields, // LUCX-HOOK: MRTT
   MasterdnsFields, // LUCX-HOOK: MasterDNSVPN
   AivpnFields, // LUCX-HOOK: AIVPN
   OpenfluxFields, // LUCX-HOOK: OpenFlux
@@ -447,10 +448,7 @@ export default function InboundFormModal({
     }
   };
   const wgSecretKey = useWatch({ control, name: 'settings.secretKey' });
-  const wgPubKey =
-    typeof wgSecretKey === 'string' && wgSecretKey.length > 0
-      ? Wireguard.generateKeypair(wgSecretKey).publicKey
-      : '';
+  const wgPubKey = Wireguard.derivePublicKey(wgSecretKey);
 
   const regenInboundWg = () => {
     const kp = Wireguard.generateKeypair();
@@ -465,10 +463,7 @@ export default function InboundFormModal({
   // sync even when the user free-types a new private key instead of using
   // the regenerate button.
   const awgPrivateKey = useWatch({ control, name: 'settings.server.privateKey' });
-  const awgPubKey =
-    typeof awgPrivateKey === 'string' && awgPrivateKey.length > 0
-      ? Wireguard.generateKeypair(awgPrivateKey).publicKey
-      : '';
+  const awgPubKey = Wireguard.derivePublicKey(awgPrivateKey);
 
   useEffect(() => {
     if (protocol === Protocols.AMNEZIAWG) {
@@ -1151,6 +1146,7 @@ export default function InboundFormModal({
       {protocol === Protocols.OLCRTC && <OlcrtcFields />}
       {protocol === Protocols.QWDTT && <QwdttFields />}
       {protocol === Protocols.CSQTT && <CsqttFields />}
+      {protocol === Protocols.MRTT && <MrttFields />}
       {protocol === Protocols.MASTERDNS && <MasterdnsFields />}
       {protocol === Protocols.AIVPN && <AivpnFields />}
       {protocol === Protocols.OPENFLUX && <OpenfluxFields />}

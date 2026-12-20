@@ -49,6 +49,7 @@ var jsonIncapableProtocols = map[string]struct{}{
 	"csqtt":       {},
 	"masterdns":   {},
 	"mieru":       {},
+	"mrtt":        {},
 	"naive":       {},
 	"olcrtc":      {},
 	"openflux":    {},

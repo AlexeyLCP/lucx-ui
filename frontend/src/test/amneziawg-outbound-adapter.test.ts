@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 
 import { formValuesToWirePayload, rawOutboundToFormValues } from '@/lib/xray/outbound-form-adapter';
 import type { AmneziaWGOutboundFormSettings } from '@/schemas/forms/outbound-form';
+import { Wireguard } from '@/utils';
 
 // amneziawg outbound: lossless form->wire->form; payload stays a raw row.
 describe('amneziawg outbound adapter', () => {
@@ -97,5 +98,46 @@ describe('amneziawg outbound adapter', () => {
     const payload = formValuesToWirePayload(values);
     // Non-stream protocol keeps only sockopt; here there is none.
     expect(payload.streamSettings).toBeUndefined();
+  });
+
+  it('does not throw when hydrating out-of-range amneziawg fields or malformed wireguard keys', () => {
+    const badAwg = rawOutboundToFormValues({
+      protocol: 'amneziawg',
+      tag: 'awg-bad',
+      settings: { ...wire, s4: 99, jc: 500 },
+    });
+    const awgSettings = badAwg.settings as AmneziaWGOutboundFormSettings;
+    expect(awgSettings.s4).toBe(99);
+    expect(awgSettings.jc).toBe(500);
+
+    const badWg = rawOutboundToFormValues({
+      protocol: 'wireguard',
+      tag: 'wg-bad',
+      settings: { secretKey: 'not-valid-base64!!!' },
+    });
+    expect((badWg.settings as { secretKey: string; pubKey: string }).pubKey).toBe('');
+
+    const shortWg = rawOutboundToFormValues({
+      protocol: 'wireguard',
+      tag: 'wg-short',
+      settings: { secretKey: 'AAAA' },
+    });
+    expect((shortWg.settings as { secretKey: string; pubKey: string }).pubKey).toBe('');
+  });
+});
+
+describe('Wireguard.derivePublicKey', () => {
+  it('returns empty string for invalid, short, or non-32-byte keys and derives for valid 32-byte keys', () => {
+    expect(Wireguard.derivePublicKey('')).toBe('');
+    expect(Wireguard.derivePublicKey(null)).toBe('');
+    expect(Wireguard.derivePublicKey('not-valid-base64!!!')).toBe('');
+    expect(Wireguard.derivePublicKey('AAAA')).toBe('');
+    expect(Wireguard.derivePublicKey(btoa('a'.repeat(31)))).toBe('');
+    expect(Wireguard.derivePublicKey(btoa('a'.repeat(33)))).toBe('');
+
+    const privateKey = 'dwdtCnMYpX08FsFyUbJmRd9ML4frwJkqsXf7pR25LCo=';
+    const publicKey = 'hSDwCYkwp1R0i33ctD73Wg2/Og0mOBr066SpjqqbTmo=';
+    expect(Wireguard.derivePublicKey(privateKey)).toBe(publicKey);
+    expect(Wireguard.derivePublicKey(`  ${privateKey}  `)).toBe(publicKey);
   });
 });

@@ -276,3 +276,58 @@ func TestAttachTenThousandClientsScale(t *testing.T) {
 		t.Fatalf("target has %d excluded clients, err=%v", unexpected, err)
 	}
 }
+
+// attachScope's protocol whitelist forgot the kernel AWG inbound (and the
+// multi-user tunnel sidecars naive/mieru/trusttunnel), so every attach
+// touching one failed with "does not support attaching clients" while the
+// executor itself is aware of them (fillAwgPSK, Email identity, sidecar
+// render-from-DB).
+func TestAttachSelectionAcceptsSidecarInbounds(t *testing.T) {
+	for _, proto := range []model.Protocol{model.AWG, model.Naive, model.Mieru, model.TrustTunnel} {
+		t.Run(string(proto), func(t *testing.T) {
+			setupBulkDB(t)
+			ctx := context.Background()
+			svc := &ClientService{}
+			inboundSvc := &InboundService{}
+
+			source := []model.Client{
+				{Email: "alice@x", ID: "11111111-1111-1111-1111-111111111111", SubID: "sa", Enable: true},
+				{Email: "bob@x", ID: "22222222-2222-2222-2222-222222222222", SubID: "sb", Enable: true},
+			}
+			ib := mkInbound(t, 20101, model.VLESS, clientsSettings(t, source))
+			dst := mkInbound(t, 20102, proto, `{"clients":[]}`)
+			if err := svc.SyncInbound(nil, ib.Id, source); err != nil {
+				t.Fatalf("seed source linkage: %v", err)
+			}
+
+			page, err := svc.ListAttachCandidates(ctx, AttachCandidateParams{
+				SourceID: ib.Id, Targets: strconv.Itoa(dst.Id),
+			})
+			if err != nil || page.Total != 2 {
+				t.Fatalf("candidates for %s target = %d, err=%v", proto, page.Total, err)
+			}
+			ids := make([]int, 0, len(page.Items))
+			for _, row := range page.Items {
+				ids = append(ids, row.ID)
+			}
+			res, _, err := svc.BulkAttachSelection(ctx, inboundSvc, []int{dst.Id},
+				AttachSelection{Mode: "explicit", SourceID: ib.Id, ClientIDs: ids})
+			if err != nil || res.Attached != 2 {
+				t.Fatalf("attach to %s inbound = %+v, err=%v", proto, res, err)
+			}
+			reloaded, err := inboundSvc.GetInbound(dst.Id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			clients, err := inboundSvc.GetClients(reloaded)
+			if err != nil || len(clients) != 2 {
+				t.Fatalf("%s settings clients = %d, err=%v", proto, len(clients), err)
+			}
+			for _, c := range clients {
+				if proto == model.AWG && c.PreSharedKey == "" {
+					t.Fatalf("awg client %s got no PSK", c.Email)
+				}
+			}
+		})
+	}
+}

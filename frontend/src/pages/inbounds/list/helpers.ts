@@ -93,6 +93,7 @@ export function isInboundMultiUser(record: { protocol: string }): boolean {
     case 'amneziawg':
     case 'tuic':
     case 'awg': // LUCX-HOOK: AWG — multi-client (peers), like WireGuard
+    case 'mrtt': // LUCX-HOOK: MRTT — multi-client via the desired file
     case 'naive': // LUCX-HOOK: NaiveProxy inbound multi-client
     case 'mieru':
     case 'trusttunnel':

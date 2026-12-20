@@ -7,6 +7,7 @@
 package tunnel
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -32,17 +33,48 @@ func TestParseIptablesSave(t *testing.T) {
 [10:100] -A INPUT -p tcp -m tcp --dport 8443 -m comment --comment lucx-anytls-anytls-1 -j MARK --set-xmark 0x0/0x0
 [4:40] -A OUTPUT -p tcp -m tcp --sport 8443 -m comment --comment "lucx-anytls-anytls-1" -j MARK --set-xmark 0x0/0x0
 `
+	// INPUT (--dport) is client upload -> Up; OUTPUT (--sport) is client download -> Down.
 	up, down, ok := parseIptablesSave(dump, "lucx-anytls-anytls-1")
-	if !ok || up != 40 || down != 100 {
-		t.Fatalf("up=%d down=%d ok=%v", up, down, ok)
+	if !ok || up != 100 || down != 40 {
+		t.Fatalf("up=%d down=%d ok=%v, want up=100 down=40 ok=true", up, down, ok)
 	}
 	legacy := `*filter
 [10:100] -A INPUT -p tcp --dport 8443 -m comment --comment lucx-anytls-anytls-1 -j RETURN
 [4:40] -A OUTPUT -p tcp --sport 8443 -m comment --comment lucx-anytls-anytls-1 -j RETURN
 `
 	up, down, ok = parseIptablesSave(legacy, "lucx-anytls-anytls-1")
-	if !ok || up != 40 || down != 100 {
-		t.Fatalf("legacy RETURN up=%d down=%d ok=%v", up, down, ok)
+	if !ok || up != 100 || down != 40 {
+		t.Fatalf("legacy RETURN up=%d down=%d ok=%v, want up=100 down=40 ok=true", up, down, ok)
+	}
+}
+
+func TestStaleAnytlsRuleArgsAndCommentDelete(t *testing.T) {
+	dump := `*filter
+[10:100] -A INPUT -p tcp -m tcp --dport 8443 -m comment --comment "lucx-anytls-anytls-1" -j MARK --set-xmark 0x0/0x0
+[4:40] -A OUTPUT -p tcp -m tcp --sport 8443 -m comment --comment "lucx-anytls-anytls-1" -j MARK --set-xmark 0x0/0x0
+[1:10] -A INPUT -p tcp -m tcp --dport 9443 -m comment --comment lucx-anytls-anytls-1 -j MARK --set-xmark 0x0/0x0
+[1:10] -A OUTPUT -p tcp -m tcp --sport 9443 -m comment --comment lucx-anytls-anytls-1 -j MARK --set-xmark 0x0/0x0
+[2:20] -A INPUT -p tcp -m tcp --dport 7443 -m comment --comment lucx-anytls-anytls-2 -j MARK --set-xmark 0x0/0x0
+`
+	// anytls-1 moved from 8443 -> 9443, and anytls-2 was removed.
+	stale := staleAnytlsRuleArgs(dump, map[string]int{
+		"lucx-anytls-anytls-1": 9443,
+	})
+	wantStale := [][]string{
+		{"-D", "INPUT", "-p", "tcp", "-m", "tcp", "--dport", "8443", "-m", "comment", "--comment", "lucx-anytls-anytls-1", "-j", "MARK", "--set-xmark", "0x0/0x0"},
+		{"-D", "OUTPUT", "-p", "tcp", "-m", "tcp", "--sport", "8443", "-m", "comment", "--comment", "lucx-anytls-anytls-1", "-j", "MARK", "--set-xmark", "0x0/0x0"},
+		{"-D", "INPUT", "-p", "tcp", "-m", "tcp", "--dport", "7443", "-m", "comment", "--comment", "lucx-anytls-anytls-2", "-j", "MARK", "--set-xmark", "0x0/0x0"},
+	}
+	if !reflect.DeepEqual(stale, wantStale) {
+		t.Fatalf("staleAnytlsRuleArgs = %#v, want %#v", stale, wantStale)
+	}
+
+	del := anytlsRuleDeleteArgsForComment(dump, "lucx-anytls-anytls-2")
+	wantDel := [][]string{
+		{"-D", "INPUT", "-p", "tcp", "-m", "tcp", "--dport", "7443", "-m", "comment", "--comment", "lucx-anytls-anytls-2", "-j", "MARK", "--set-xmark", "0x0/0x0"},
+	}
+	if !reflect.DeepEqual(del, wantDel) {
+		t.Fatalf("anytlsRuleDeleteArgsForComment = %#v, want %#v", del, wantDel)
 	}
 }
 

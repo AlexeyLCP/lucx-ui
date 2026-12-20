@@ -221,6 +221,9 @@ func (m *Manager) ensureLocked(d Desired) error {
 	}
 	dev, err := newUnconfiguredDevice(inst, opts)
 	if err != nil {
+		if exists {
+			m.applyV6Aliases(diffV6Aliases(oldInst, amneziawg.Instance{}))
+		}
 		return err
 	}
 
@@ -254,6 +257,9 @@ func (m *Manager) ensureLocked(d Desired) error {
 	if err := dev.Configure(inst, opts); err != nil {
 		udpRelay.Close()
 		portForwards.Close()
+		if exists {
+			m.applyV6Aliases(diffV6Aliases(oldInst, amneziawg.Instance{}))
+		}
 		return err
 	}
 	// dev.Configure already rendered and applied this exact config

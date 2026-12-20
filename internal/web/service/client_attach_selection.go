@@ -89,7 +89,8 @@ func attachScope(db *gorm.DB, sourceID int, ids []int) ([]int, error) {
 	for _, row := range rows {
 		switch row.Protocol {
 		case model.VMESS, model.VLESS, model.Trojan, model.Shadowsocks, model.Hysteria,
-			model.MTProto, model.WireGuard, model.AmneziaWG, model.TUIC, model.MASQUE:
+			model.MTProto, model.WireGuard, model.AmneziaWG, model.AWG, model.TUIC, model.MASQUE,
+			model.Naive, model.Mieru, model.TrustTunnel:
 		default:
 			return nil, fmt.Errorf("inbound %d does not support attaching clients", row.Id)
 		}

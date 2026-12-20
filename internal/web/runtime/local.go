@@ -123,6 +123,9 @@ func (l *Local) AddInbound(_ context.Context, ib *model.Inbound) error {
 	if ib.Protocol == model.Csqtt {
 		return l.ensureCsqttInbound(ib)
 	}
+	if ib.Protocol == model.Mrtt {
+		return l.ensureMrttInbound(ib)
+	}
 	if ib.Protocol == model.Masterdns {
 		return l.ensureMasterdnsInbound(ib)
 	}
@@ -419,6 +422,17 @@ func (l *Local) ensureQwdttInbound(ib *model.Inbound) error {
 
 func (l *Local) ensureCsqttInbound(ib *model.Inbound) error {
 	inst, ok := tunnel.CsqttInstanceFromInbound(ib)
+	if !ok {
+		return nil
+	}
+	return tunnel.GetManager().Ensure(inst)
+}
+
+// ensureMrttInbound converges the process only; the desired members file is
+// written by the service layer (mutation hooks + reconcile tick), so
+// membership changes never restart the process.
+func (l *Local) ensureMrttInbound(ib *model.Inbound) error {
+	inst, ok := tunnel.MrttInstanceFromInbound(ib)
 	if !ok {
 		return nil
 	}

@@ -1,5 +1,189 @@
 # LucX-UI — Progress
 
+## lucx.424 — feat(mrtt): MRTT sidecar inbound — stage 1 (issue #278)
+
+Stage 1 of the accepted MRTT integration (#278, Aitamij's homework + live
+stand): the panel-managed `mrtt-server` inbound (ttrroyy/MRTT, GPL-3.0, PIN
+tag `v2.6` = `29b236ef`) — TCP-over-WebRTC media riding VK Teams/MAX relays
+over a kernel TUN. One inbound per host (csqtt/aivpn rule).
+
+- **Core** (`internal/lucx/tunnel/mrtt.go`): `MrttConfig` → instance-mode
+  argv (`-listen/-instance mrtt-{id}/-no-nat/-no-web/-iface mrtt1/
+  -tun-addr 10.66.68.0/24/-dns/-config-dir/-desired`); UDP-only listener →
+  process-alive status (ProbePort 0, olcrtc pattern). Subnet chosen clear of
+  csqtt `10.66.67.0/24` and qWDTT `10.68.66.1/16` (stand report).
+- **Multi-client via the polled desired file** (upstream `server/desired.go`
+  contract, 3s poll + SIGHUP): `MrttDesiredJSON` renders one active entry per
+  enabled/unexpired client — quota-exhausted members are filtered service-
+  side (csqtt wantActive rule). Member passwords are **derived, nothing
+  stored** (naive HMAC pattern): `HMAC-SHA256(panelSecret,
+  "lucx-mrtt-pass:<id>:<email>")` hex-32 — meets every upstream constraint
+  (≤256, no `|`, no control chars). The file is rewritten atomically on
+  client mutations (`TriggerMrttDesiredSync` beside the csqtt triggers),
+  each reconcile tick (expiry enforcement without mutations) — membership
+  changes never restart the process.
+- **Routing** (`routeThroughXray`): policy-route `mrtt1` into the Xray TUN
+  (table 1911 + FORWARD/MSS, `injectMrttEgress` TUN bridge MTU 1300 with
+  optional outboundTag force-route — csqtt clone); direct mode installs
+  MASQUERADE/FORWARD (the binary runs `-no-nat`, deploy.sh is never used).
+- **Share**: per-client `mrtt://<base64url(nonce||ct||tag)>` over
+  `connect?v=2&host=&peer=&password=&name=` — AES-256-GCM, key
+  `SHA256("mrtt-chiper-key")` (upstream typo preserved), random 12-byte
+  nonce prefix (upstream LegacyMrttLink.kt envelope; unlike csqtt's
+  deterministic IV). Built Go-side (`genMrttLink`); a disabled client gets
+  no link (lucx.400 rule). `mrtt` already rode the OPAQUE_LINK_SCHEMES
+  whitelist (lucx.390); frontend link-label gained the MRTT tag.
+- **Wiring**: model oneof + `Mrtt` const; tunnel registry/All/Valid;
+  runtime delegate; reconcile (single-wins + desired refresh) + tunnel job
+  `/proc/io` traffic; Cores card (`/panel/api/tunnel/mrtt/{status,logs,
+  upload,download,deleteBinary}`, endpoints.ts + openapi regen);
+  client-apply identity cases + triggers; `inboundHasSidecar`/
+  `lucxRuntimeSidecar`/`lucxRoutesThroughXray`/JSON-sub skip lists;
+  frontend schema/form/defaults/multi-user lists (attach/detach/client
+  modals) + i18n keys in all 14 locales.
+- **Packaging**: `bin/pack-sidecars.sh` builds `mrtt-linux-{arch}` from the
+  pinned tag (Go 1.26 < our 1.27.5, CGO_ENABLED=0); release.yml pins +
+  tarball check include it. SourceCraft mirror does not ship it yet (Cores
+  upload path).
+- Tests: `mrtt_test.go` (8) — port follows inbound, CIDR window, argv
+  shape, disabled instance, password derivation/charset/stability, desired
+  JSON enabled-only, link envelope (nonce+tag, non-deterministic), no-host
+  → no link. Gates: go build/vet, tunnel+service suites targeted green,
+  gofumpt clean; frontend typecheck + full unit suite (1838) + vite build
+  green; `npm run gen` regenerated openapi + zod.
+- **E2E gate pending** before any stable tag: live VK/MAX stand run of the
+  panel-rendered config + links (Aitamij's stand, #278).
+
+**lucxVersion:** lucx.424
+
+---
+
+## lucx.423 — merge: Aitamij audit wave #292–#298 + #301 (8 of 10 PRs)
+
+The cross-audit series (#291) by Aitamij — reviewed against upstream
+MHSanaei/3x-ui maintainer feedback (#7696–#7699) — merged to main with merge
+commits (history untouched). Skim review found no Rule-0 red flags; local
+gates on the merged tree: go build/vet, service + tunnel tests, frontend
+typecheck + adapter vitest green.
+
+- **#292** runtime hardening: plugin API deny-list, AWG PostUp under `set -e`,
+  qwdtt routing race + table reset, `/server/getCertHash` in the panel-api
+  blocklist, orphan test isolation.
+- **#293** security: HTML sub pages, plugin archive extraction paths,
+  install/update/cert script hardening (compatibility-breaking bits rolled
+  back per upstream review — e.g. no unconditional enforceHwid on
+  `/awg/:subid`).
+- **#294** backend/tunnel/DB runtime fixes (SQLite dump, amneziawgnet).
+- **#295** frontend HIGH: `vpn://` decoder, WG/AWG form guards, keypair
+  validation, sidecar link-key leak on re-parse.
+- **#296** medium backend: session epoch, locks, upload limits, SQLite pool
+  PRAGMAs (busy_timeout/cache/mmap via ConnectHook), `sqlDB` leak on ping
+  failure.
+- **#297** medium frontend: link parser/generators, rule-form coercion,
+  WS/CSRF races, async cancellation.
+- **#298** LOW cleanup: supportUrl aligned with backend `EnsureURLScheme`,
+  roscomvpn 1 MiB body limit restored.
+- **#301** olcRTC core v0.18.0 + VK Teams (vkteams) provider.
+
+**Held back (comments posted on the PRs):**
+- **#312** — SSRF hardening breaks `TestNodeSync/enrolled_with_admin_token`
+  (31s deadline, enroll never lands while the node-sync-token path passes on
+  the same stand): the new private/loopback dial filter catches the internal
+  panel→node admin-enroll call. Needs an internal-caller exemption before
+  merge.
+- **#299** — mieru 3.41.0 deps PR conflicts with the dependabot wave
+  (go.mod/go.sum/package-lock); asked for a rebase keeping only
+  non-overlapping bumps.
+
+**lucxVersion:** lucx.423
+
+---
+
+## lucx.422 — fix(xray): a Telemt inbound no longer kills the whole Xray config (#300)
+
+Tester report (VozdyxSky, #300, with the root cause already pinpointed):
+enabling a local Telemt inbound put `"protocol": "telemt"` into the generated
+`bin/config.json` — xray-core rejects the unknown protocol (exit 23) and the
+watchdog crash-loops on the same invalid config, taking every other inbound
+down with it.
+
+- `lucxRuntimeSidecar` (the gate `GetXrayConfig` uses to skip sidecars)
+  listed AWG/Naive/tunnels/… but omitted `model.Telemt`, while
+  `inboundHasSidecar` already had it — Telemt was added to the former's
+  siblings but missed this gate. Telemt is a fully standalone process
+  (`runtime/local.go` → `TelemtInstancesFromInbound`, own config render, own
+  port, users from the settings JSON) with no Xray loopback variant, so
+  skipping it in the render is correct everywhere the gate is used (config
+  render, hot-apply guards, live inbounds).
+- Test: `TestGetXrayConfig_ExcludesTelemtInbound` — enabled Telemt + regular
+  VLESS inbound; the generated config must contain the VLESS inbound and no
+  trace of the Telemt one.
+- Healing for affected hosts: disable the Telemt inbound (or update to
+  lucx.422+), then restart Xray.
+
+**lucxVersion:** lucx.422
+
+---
+
+## lucx.421 — chore(deps): dependabot wave merged (9 PRs), storybook a11y closed
+
+The dependabot security-update queue (the "3 vulnerabilities on default
+branch" push banner) is cleared. All merges are merge-commits — main history
+untouched.
+
+- **go:** x/net 0.64.0→0.65.0 (#302), fasthttp 1.82.0→1.83.0 (#303),
+  go-sqlite3 1.14.53→1.14.55 (#306), x/crypto 0.61.0→0.62.0 (#307),
+  klauspost/compress 1.20.5→1.21.0 (#304).
+- **frontend:** react-router 8.5.4→8.5.5 (#309), @hookform/resolvers
+  7.0.16→7.0.21 (#310), i18next 27.2.12→27.2.13 (#311), storybook
+  addon-vitest 11.0.5→11.0.7 (#305).
+- **Closed #308 (addon-a11y 11.0.5→11.0.7):** peer-requires storybook
+  ^11.0.7 while the rest of the family is pinned 11.0.5 → ERESOLVE in every
+  build job (the lucx.412 family lesson). Alert to be fixed by a coordinated
+  family bump, as in lucx.412.
+- #304's first CI run failed xray-e2e on the known
+  `bind: address already in use` parallel-core port race (lucx.419 flake
+  family), not a compress regression; merged after a clean rebase.
+- Local gates on the merged tree: go build/vet, service attach tests,
+  frontend typecheck + vitest smoke green. Full CI watched on main.
+
+**lucxVersion:** lucx.421
+
+---
+
+## lucx.420 — fix(inbounds): client attach/detach accepts AWG and tunnel-sidecar inbounds
+
+The "attach clients" feature silently refused every scope touching a kernel
+AWG inbound (and the multi-user tunnel sidecars): `attachScope`'s protocol
+whitelist (upstream #7243) listed wireguard/amneziawg but never our
+`model.AWG`, `Naive`, `Mieru`, `TrustTunnel`. The frontend meanwhile shows
+the button for them (`isInboundMultiUser`), so the operator picked targets
+and got "inbound N does not support attaching clients" — or, on the clients
+page, the inbounds never appeared as targets at all (local protocol sets).
+The executor was already aware of all four (fillAwgPSK, Email identity,
+applyLocalNaive/Awg, sidecar render-from-DB), so this was an omission, not a
+design decision.
+
+- `attachScope` whitelist gains `model.AWG`, `model.Naive`, `model.Mieru`,
+  `model.TrustTunnel` — the only changed gate; single-add UI
+  (ClientFormModal / ClientBulkAddModal) already treated these as
+  multi-client.
+- `BulkAttachInboundsModal` / `BulkDetachInboundsModal` protocol sets gain
+  `awg`, `naive`, `mieru`, `trusttunnel` so the clients page offers them as
+  targets too.
+- Test: `TestAttachSelectionAcceptsSidecarInbounds` — table over
+  awg/naive/mieru/trusttunnel: candidates list an AWG-family target, explicit
+  attach links 2 clients, the AWG subtest asserts a minted PSK.
+- Single-credential sidecars (anytls, olcrtc, qwdtt, csqtt, masterdns,
+  aivpn, openflux, tproxy, …) stay excluded on purpose — nothing per-client
+  to attach.
+- Gates: targeted service tests + go build/vet + gofumpt clean, frontend
+  typecheck + lint + attach-clients-modal vitest green.
+
+**lucxVersion:** lucx.420
+
+---
+
 ## lucx.419 — test(ci): orphan sweep asserts the outcome, not the killer
 
 Follow-up on the lucx.418 CI run: `TestKillStrayTunnelProcessesKillsMatchingName`

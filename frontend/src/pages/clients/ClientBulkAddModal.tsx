@@ -46,6 +46,7 @@ const MULTI_CLIENT_PROTOCOLS = new Set([
   'trusttunnel',
   'qwdtt',
   'csqtt',
+  'mrtt',
   'masterdns',
   'aivpn',
   'openflux',

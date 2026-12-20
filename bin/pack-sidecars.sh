@@ -58,19 +58,21 @@ if ! have "naive-client-linux-${ARCH}"; then
     rm -rf /tmp/naiveclient "/tmp/${naive_xz}"
 fi
 
-# olcRTC core = ghostlane-project/olcrtc v0.17.0 (00189eff), the actively
+# olcRTC core = ghostlane-project/olcrtc v0.18.0 (8e99b6fc), the actively
 # maintained fork of archived openlibrecommunity/olcrtc (#157). V0.15.1 ended a
 # vk-calls signaling socket gone silent for 30 s so the session rejoins;
-# v0.17.0 adds the DION and ktalk providers plus jitsi relay/keepalive fixes.
-# Wire format (OLC2 records, OLVC5 frames), the srv YAML schema (mode/auth/
-# room/crypto/net/vp8/sei/video/socks.proxy_*/liveness/debug) and the olcrtc://
-# URI grammar are unchanged from the archived engine, so the panel's
-# RenderYAML/ClientURI need no edits. Providers: jitsi, telemost, wbstream,
-# salutejazz, vkcalls, mtslink. go 1.26.3 via GOTOOLCHAIN=auto.
+# v0.17.0 adds the DION and ktalk providers plus jitsi relay/keepalive fixes;
+# v0.18.0 adds the VK Teams (vkteams) guest carrier, /stats refusal reasons and
+# stalled-link rejoin. Wire format (OLC2 records, OLVC5 frames), the srv YAML
+# schema (mode/auth/room/crypto/net/vp8/sei/video/socks.proxy_*/liveness/debug)
+# and the olcrtc:// URI grammar are unchanged from the archived engine, so the
+# panel's RenderYAML/ClientURI need no edits. Providers: jitsi, telemost,
+# wbstream, salutejazz, vkcalls, mtslink, dion, ktalk, vkteams. go 1.26.3 via
+# GOTOOLCHAIN=auto.
 if ! have "olcrtc-linux-${ARCH}"; then
     git init -q /tmp/olcrtc
     git -C /tmp/olcrtc remote add origin https://github.com/ghostlane-project/olcrtc.git
-    git -C /tmp/olcrtc fetch -q --depth 1 origin 00189effcb03c7a3ca1f5a8d0dc46b8f64283b7e
+    git -C /tmp/olcrtc fetch -q --depth 1 origin 8e99b6fc6fe2d7ac4a57c82471a0ff6eb0060ec9
     git -C /tmp/olcrtc checkout -q FETCH_HEAD
     (
         cd /tmp/olcrtc
@@ -216,6 +218,22 @@ if ! have "csqtt-linux-${ARCH}"; then
     )
     chmod +x "${DEST}/csqtt-linux-${ARCH}"
     rm -rf /tmp/csqtt
+fi
+
+# MRTT server (ttrroyy/MRTT, GPL-3.0, Go). PIN v2.6 (29b236ef) — not
+# unpinned master (Pattern 1o). Panel-managed instance mode (-instance
+# -no-nat -no-web -desired); Go 1.26 toolchain < ours, CGO_ENABLED=0.
+if ! have "mrtt-linux-${ARCH}"; then
+    git init -q /tmp/mrtt
+    git -C /tmp/mrtt remote add origin https://github.com/ttrroyy/MRTT.git
+    git -C /tmp/mrtt fetch -q --depth 1 origin 29b236efc7180387ea4e12c1c639ccf8fd5a7528
+    git -C /tmp/mrtt checkout -q FETCH_HEAD
+    (
+        cd /tmp/mrtt
+        GOTOOLCHAIN=auto CGO_ENABLED=0 GOOS=linux GOARCH="${ARCH}" go build -trimpath -ldflags="-s -w" -o "${DEST}/mrtt-linux-${ARCH}" ./server
+    )
+    chmod +x "${DEST}/mrtt-linux-${ARCH}"
+    rm -rf /tmp/mrtt
 fi
 
 # qWDTT (SpaceNeuroX/proxy-turn-vk-android, Go). PIN 81179e54 (v1.5.1) — not

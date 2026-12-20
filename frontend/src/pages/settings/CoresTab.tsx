@@ -40,6 +40,7 @@ type CoreKind =
   | 'olcrtc'
   | 'qwdtt'
   | 'csqtt'
+  | 'mrtt'
   | 'masterdns'
   | 'aivpn'
   | 'openflux'
@@ -105,6 +106,14 @@ const CORE_API: Record<
     upload: tunnelsApi.csqttUpload,
     download: tunnelsApi.csqttDownload,
     deleteBinary: tunnelsApi.csqttDeleteBinary,
+  },
+  mrtt: {
+    key: keys.tunnels.mrttStatus,
+    status: tunnelsApi.mrttStatus,
+    logs: tunnelsApi.mrttLogs,
+    upload: tunnelsApi.mrttUpload,
+    download: tunnelsApi.mrttDownload,
+    deleteBinary: tunnelsApi.mrttDeleteBinary,
   },
   masterdns: {
     key: keys.tunnels.masterdnsStatus,
@@ -601,6 +610,7 @@ export default function CoresTab() {
       <BinaryCard kind="olcrtc" title="olcRTC" />
       <BinaryCard kind="qwdtt" title="qWDTT" />
       <BinaryCard kind="csqtt" title="CSQTT" />
+      <BinaryCard kind="mrtt" title="MRTT" />
       <BinaryCard kind="masterdns" title="MasterDnsVPN" />
       <BinaryCard kind="aivpn" title="AIVPN" />
       <BinaryCard kind="openflux" title="OpenFlux" />

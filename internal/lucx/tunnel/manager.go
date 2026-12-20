@@ -138,9 +138,64 @@ type Status struct {
 // SIGTERM grace period to die cannot block status reads or the lifecycle of
 // every other core the way a single manager-wide lock did.
 type managed struct {
-	opMu sync.Mutex
-	proc *Proc
-	fp   string
+	opMu        sync.Mutex
+	proc        *Proc
+	fp          string
+	routeCancel context.CancelFunc
+	routeDone   chan struct{}
+	routeCore   Name
+	routeTable  int
+	routeIfaces []string
+	routeTun    string
+}
+
+func cancelManagedRoute(mc *managed) {
+	if mc == nil {
+		return
+	}
+	if mc.routeCancel != nil {
+		mc.routeCancel()
+		mc.routeCancel = nil
+	}
+	if mc.routeDone != nil {
+		<-mc.routeDone
+		mc.routeDone = nil
+	}
+}
+
+func clearManagedRouting(key string, mc *managed) {
+	cancelManagedRoute(mc)
+	if mc != nil {
+		switch {
+		case mc.routeCore == Csqtt || key == CsqttKey:
+			table := mc.routeTable
+			if table <= 0 {
+				table = csqttRouteTable
+			}
+			clearQwdttXrayRouting(table, []string{csqttIface})
+			removeCsqttFirewall(mc.routeTun)
+		case mc.routeCore == Mrtt || strings.HasPrefix(key, "mrtt-"):
+			table := mc.routeTable
+			if table <= 0 {
+				table = mrttRouteTable
+			}
+			clearQwdttXrayRouting(table, []string{mrttIface})
+			removeMrttFirewall(mc.routeTun)
+		case mc.routeCore == Qwdtt || key == QwdttKey || strings.HasPrefix(key, "qwdtt-"):
+			if mc.routeTable > 0 {
+				clearQwdttXrayRouting(mc.routeTable, mc.routeIfaces)
+			}
+			clearQwdttRoutingForKey(key)
+		default:
+			clearQwdttRoutingForKey(key)
+		}
+		mc.routeCore = ""
+		mc.routeTable = 0
+		mc.routeIfaces = nil
+		mc.routeTun = ""
+		return
+	}
+	clearQwdttRoutingForKey(key)
 }
 
 // Manager owns the supervised tunnel-core processes keyed by ManageKey
@@ -151,7 +206,9 @@ type managed struct {
 // work runs under managed.opMu, taken after mu has been released.
 type Manager struct {
 	mu       sync.Mutex
+	sweepMu  sync.Mutex
 	swept    bool
+	sweepFn  func([]string) int
 	keyLocks sync.Map
 	// sweepEnabled is set only on the shared instance built by GetManager.
 	// The orphan sweep SIGKILLs every process named like one of our cores,
@@ -232,17 +289,36 @@ func (m *Manager) sweepOrphans() {
 		m.mu.Unlock()
 		return
 	}
-	m.swept = true
 	m.mu.Unlock()
 
+	// Serialize the startup sweep so concurrent Ensure() waits without
+	// holding m.mu across /proc scanning.
+	m.sweepMu.Lock()
+	defer m.sweepMu.Unlock()
+
+	m.mu.Lock()
+	if m.swept || !m.sweepEnabled {
+		m.mu.Unlock()
+		return
+	}
+	sweepFn := m.sweepFn
+	m.mu.Unlock()
+
+	if sweepFn == nil {
+		sweepFn = killStrayTunnelProcesses
+	}
 	cores := append(All(), ClientCores()...)
 	paths := make([]string, 0, len(cores))
 	for _, core := range cores {
 		paths = append(paths, core.BinaryPath())
 	}
-	if n := killStrayTunnelProcesses(paths); n > 0 {
+	if n := sweepFn(paths); n > 0 {
 		logger.Warningf("tunnel: terminated %d orphaned sidecar process(es) from a previous run", n)
 	}
+
+	m.mu.Lock()
+	m.swept = true
+	m.mu.Unlock()
 }
 
 // Ensure converges one core toward the desired instance: disabled -> stopped
@@ -262,13 +338,16 @@ func (m *Manager) Ensure(inst Instance) error {
 	defer mc.opMu.Unlock()
 
 	if !inst.Enabled {
+		cancelManagedRoute(mc)
+		var stopErr error
 		if mc.proc != nil && mc.proc.IsRunning() {
-			if err := mc.proc.Stop(); err != nil {
-				return fmt.Errorf("tunnel: stop %s: %w", key, err)
-			}
+			stopErr = mc.proc.Stop()
 		}
 		mc.fp = ""
-		clearQwdttRoutingForKey(key)
+		clearManagedRouting(key, mc)
+		if stopErr != nil {
+			return fmt.Errorf("tunnel: stop %s: %w", key, stopErr)
+		}
 		return nil
 	}
 
@@ -280,6 +359,7 @@ func (m *Manager) Ensure(inst Instance) error {
 		if fp == mc.fp {
 			return nil
 		}
+		cancelManagedRoute(mc)
 		if mc.fp != "" {
 			logger.Infof("tunnel: %s config changed, restarting", key)
 		}
@@ -292,12 +372,51 @@ func (m *Manager) Ensure(inst Instance) error {
 		return err
 	}
 	mc.fp = fp
-	// qWDTT routeThroughXray: binary always installs MASQUERADE; override
-	// with policy routing once the process (and wdtt0) is up.
+	// Route qWDTT/CSQTT via Xray TUN policy tables instead of binary MASQUERADE;
+	// clear stale policy rules/tables when switching back to direct mode.
+	cancelManagedRoute(mc)
 	if inst.RouteThroughXray {
-		go ensureQwdttXrayRouting(inst)
+		if mc.routeTable > 0 && (mc.routeTable != inst.RouteTable || mc.routeTun != inst.TunName) {
+			clearQwdttXrayRouting(mc.routeTable, mc.routeIfaces)
+			if mc.routeCore == Csqtt && mc.routeTun != "" && mc.routeTun != inst.TunName {
+				removeIptablesRules(csqttIfaceRules(mc.routeTun))
+			}
+			if mc.routeCore == Mrtt && mc.routeTun != "" && mc.routeTun != inst.TunName {
+				removeIptablesRules(csqttIfaceRules(mc.routeTun))
+			}
+		}
+		mc.routeCore = inst.Core
+		mc.routeTable = inst.RouteTable
+		mc.routeIfaces = append([]string(nil), inst.RouteIfaces...)
+		mc.routeTun = inst.TunName
+		rctx, rcancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		mc.routeCancel = rcancel
+		mc.routeDone = done
+		go func() {
+			defer close(done)
+			ensureQwdttXrayRoutingCtx(rctx, inst)
+		}()
+	} else if inst.Core == Qwdtt {
+		clearManagedRouting(key, mc)
 	} else if inst.Core == Csqtt {
+		if mc.routeTun != "" {
+			removeIptablesRules(csqttIfaceRules(mc.routeTun))
+		}
+		mc.routeCore = ""
+		mc.routeTable = 0
+		mc.routeIfaces = nil
+		mc.routeTun = ""
 		EnsureCsqttDirect()
+	} else if inst.Core == Mrtt {
+		if mc.routeTun != "" {
+			removeIptablesRules(csqttIfaceRules(mc.routeTun))
+		}
+		mc.routeCore = ""
+		mc.routeTable = 0
+		mc.routeIfaces = nil
+		mc.routeTun = ""
+		EnsureMrttDirect()
 	}
 	return nil
 }
@@ -336,6 +455,7 @@ func (m *Manager) Remove(key string) {
 		// still hold it; opMu makes sure we stop the process after that
 		// operation finished rather than in the middle of its exec.
 		mc.opMu.Lock()
+		cancelManagedRoute(mc)
 		if mc.proc != nil && mc.proc.IsRunning() {
 			if err := mc.proc.Stop(); err != nil {
 				logger.Warningf("tunnel: remove stop %s: %v", key, err)
@@ -343,7 +463,9 @@ func (m *Manager) Remove(key string) {
 		}
 		mc.fp = ""
 		removeManagedFiles(key)
+		clearManagedRouting(key, mc)
 		mc.opMu.Unlock()
+		return
 	}
 	clearQwdttRoutingForKey(key)
 }
@@ -408,11 +530,18 @@ func removeManagedFiles(key string) {
 		core = Olcrtc
 	case strings.HasPrefix(key, "openflux-"):
 		core = Openflux
+	case strings.HasPrefix(key, "gateway-"):
+		core = Gateway
+	case strings.HasPrefix(key, "wgo-"):
+		core = Wgo
+	case strings.HasPrefix(key, "wgosocks-"):
+		core = Wgosocks
 	default:
 		return
 	}
 	paths := []string{configPathFor(key, core)}
 	if core == Anytls {
+		removeAnytlsAcct(key)
 		paths = append(paths,
 			filepath.Join(workDir(), key+"-cert.pem"),
 			filepath.Join(workDir(), key+"-key.pem"),
@@ -446,16 +575,25 @@ func removeManagedFiles(key string) {
 // single-credential sidecars that live in the shared work dir.
 func workDirFilesForSingleInstanceKey(key string) []string {
 	if strings.HasPrefix(key, "masterdns") {
-		return []string{key + ".toml", key + "-secret.txt"}
+		return []string{
+			filepath.Join(workDir(), key+".toml"),
+			filepath.Join(workDir(), key+"-secret.txt"),
+		}
 	}
 	if strings.HasPrefix(key, "aivpn") {
-		return []string{key + ".json"}
+		return []string{filepath.Join(workDir(), key+".json")}
 	}
 	return nil
 }
 
 func isMultiInstanceKey(key string) bool {
-	for _, p := range []string{"trusttunnel-", "mieru-", "naive-", "olcrtc-", "openflux-", "anytls-", "tproxycaddy-", "cover-", "tproxy-", "mtproxy-", "naiveout-", "mieruout-", "ttout-"} {
+	for _, p := range []string{
+		"trusttunnel-", "mieru-", "naive-", "olcrtc-", "openflux-",
+		"anytls-", "tproxycaddy-", "cover-", "tproxy-", "mtproxy-",
+		"telemt-", "mtproto-zig-", "gateway-", "wgo-", "wgosocks-",
+		"mrtt-",
+		"naiveout-", "mieruout-", "ttout-",
+	} {
 		if strings.HasPrefix(key, p) && len(key) > len(p) {
 			return true
 		}
