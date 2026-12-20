@@ -77,10 +77,10 @@ func TestMrttInstanceFromInbound_InstanceModeArgs(t *testing.T) {
 			t.Fatalf("argv[%d] = %q, want %q (full: %v)", i, inst.Args[i], w, inst.Args)
 		}
 	}
-	if !inst.RouteThroughXray || inst.TunName != MrttTunName(7) || inst.RouteTable != mrttRouteTableConstant {
+	if !inst.RouteThroughXray || inst.TunName != MrttTunName(7) || inst.RouteTable != mrttRouteTable {
 		t.Fatalf("routing state = %+v", inst)
 	}
-	if inst.RouteIfaces[0] != mrttIfaceConstant {
+	if inst.RouteIfaces[0] != mrttIface {
 		t.Fatalf("route ifaces = %v", inst.RouteIfaces)
 	}
 	if inst.ProbePort != 0 {

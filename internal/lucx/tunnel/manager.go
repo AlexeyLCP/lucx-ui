@@ -177,9 +177,9 @@ func clearManagedRouting(key string, mc *managed) {
 		case mc.routeCore == Mrtt || strings.HasPrefix(key, "mrtt-"):
 			table := mc.routeTable
 			if table <= 0 {
-				table = mrttRouteTableConstant
+				table = mrttRouteTable
 			}
-			clearQwdttXrayRouting(table, []string{mrttIfaceConstant})
+			clearQwdttXrayRouting(table, []string{mrttIface})
 			removeMrttFirewall(mc.routeTun)
 		case mc.routeCore == Qwdtt || key == QwdttKey || strings.HasPrefix(key, "qwdtt-"):
 			if mc.routeTable > 0 {

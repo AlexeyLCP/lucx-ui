@@ -29,10 +29,6 @@ const (
 	csqttIface      = "csqtt1"
 	csqttSubnet     = "10.66.67.0/24"
 	csqttRouteTable = 1910
-
-	mrttIfaceConstant      = "mrtt1"
-	mrttSubnetConstant     = "10.66.68.0/24"
-	mrttRouteTableConstant = 1911
 )
 
 // QwdttTunName returns the Xray TUN device name for a qWDTT inbound id
@@ -133,7 +129,7 @@ func ensureQwdttXrayRoutingCtx(ctx context.Context, inst Instance) {
 		applyCsqttFirewall(ctx, csqttXrayFirewall(tun))
 	}
 	if inst.Core == Mrtt {
-		stripMasqueradeSubnet(ctx, mrttSubnetConstant)
+		stripMasqueradeSubnet(ctx, mrttSubnet)
 		applyCsqttFirewall(ctx, mrttXrayFirewall(tun))
 	}
 }
@@ -145,12 +141,12 @@ func EnsureMrttDirect() {
 	if runtime.GOOS != "linux" {
 		return
 	}
-	clearQwdttXrayRouting(mrttRouteTableConstant, []string{mrttIfaceConstant})
+	clearQwdttXrayRouting(mrttRouteTable, []string{mrttIface})
 	applyCsqttFirewall(context.Background(), mrttDirectFirewall())
 }
 
 func mrttIfaceRules() []csqttFirewallSpec {
-	return csqttIfaceRules(mrttIfaceConstant)
+	return csqttIfaceRules(mrttIface)
 }
 
 func mrttXrayFirewall(tun string) []csqttFirewallSpec {
@@ -164,7 +160,7 @@ func mrttXrayFirewall(tun string) []csqttFirewallSpec {
 func mrttDirectFirewall() []csqttFirewallSpec {
 	return append(mrttIfaceRules(), csqttFirewallSpec{
 		table: "nat", chain: "POSTROUTING",
-		spec: []string{"-s", mrttSubnetConstant, "-j", "MASQUERADE"},
+		spec: []string{"-s", mrttSubnet, "-j", "MASQUERADE"},
 	})
 }
 
@@ -293,7 +289,7 @@ func clearQwdttRoutingForKey(key string) {
 		return
 	}
 	if strings.HasPrefix(key, "mrtt-") {
-		clearQwdttXrayRouting(mrttRouteTableConstant, []string{mrttIfaceConstant})
+		clearQwdttXrayRouting(mrttRouteTable, []string{mrttIface})
 		removeMrttFirewall("")
 		return
 	}
@@ -370,7 +366,7 @@ func remainingPolicyIfaces(cleared []string) []string {
 		clearedSet[iface] = true
 	}
 	var rest []string
-	for _, iface := range []string{qwdttIfaceWG, qwdttIfaceRaw, csqttIface, mrttIfaceConstant} {
+	for _, iface := range []string{qwdttIfaceWG, qwdttIfaceRaw, csqttIface, mrttIface} {
 		if !clearedSet[iface] {
 			rest = append(rest, iface)
 		}
