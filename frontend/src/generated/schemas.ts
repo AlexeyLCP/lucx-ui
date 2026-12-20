@@ -4009,6 +4009,7 @@ export const SCHEMAS: Record<string, unknown> = {
           "olcrtc",
           "qwdtt",
           "csqtt",
+          "mrtt",
           "masterdns",
           "aivpn",
           "openflux",

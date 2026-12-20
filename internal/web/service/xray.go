@@ -538,6 +538,13 @@ func (s *XrayService) GetXrayConfig() (*xray.Config, error) {
 		}
 		injectCsqttEgress(xrayConfig, inbound)
 	}
+	for i := range inbounds {
+		inbound := inbounds[i]
+		if inbound.Protocol != model.Mrtt || !inbound.Enable || inbound.NodeID != nil {
+			continue
+		}
+		injectMrttEgress(xrayConfig, inbound)
+	}
 	// olcRTC routeThroughXray: SOCKS bridge (binary socks: YAML → loopback SOCKS).
 	for i := range inbounds {
 		inbound := inbounds[i]
@@ -1533,6 +1540,62 @@ func injectCsqttEgress(cfg *xray.Config, inbound *model.Inbound) {
 	tunName := tunnel.CsqttTunName(inbound.Id)
 	mtu := 1280
 	tunSettings := fmt.Sprintf(awgEgressTunSettingsFmt, tunName, mtu, tunnel.CsqttTunGateway(inbound.Id))
+	cfg.InboundConfigs = append(cfg.InboundConfigs, xray.InboundConfig{
+		Protocol: "tun",
+		Settings: json_util.RawMessage(tunSettings),
+		Sniffing: json_util.RawMessage(awgEgressTunSniffing),
+		Tag:      tag,
+	})
+}
+
+// injectMrttEgress wires a routed mrtt inbound into Xray as a TUN bridge
+// (csqtt clone). Kernel iface mrtt1 is policy-routed into this TUN by
+// tunnel.ensureQwdttXrayRouting.
+func injectMrttEgress(cfg *xray.Config, inbound *model.Inbound) {
+	cfgM, ok := tunnel.MrttConfigFromInbound(inbound)
+	if !ok || !cfgM.RouteThroughXray || inbound.Tag == "" {
+		return
+	}
+	tag := inbound.Tag
+	for i := range cfg.InboundConfigs {
+		if cfg.InboundConfigs[i].Tag == tag {
+			logger.Warning("mrtt egress: inbound tag [", tag, "] already present, skipping bridge")
+			return
+		}
+	}
+	if cfgM.OutboundTag != "" {
+		routing := map[string]any{}
+		parseOK := true
+		if len(cfg.RouterConfig) > 0 {
+			if err := json.Unmarshal(cfg.RouterConfig, &routing); err != nil {
+				logger.Warning("mrtt egress: routing unparsable, skipping rule:", err)
+				parseOK = false
+			}
+		}
+		if parseOK && !routingTargetExists(routing, cfg.OutboundConfigs, cfgM.OutboundTag) {
+			logger.Warning("mrtt egress: target tag [", cfgM.OutboundTag, "] not found, injecting TUN without force-route")
+			parseOK = false
+		}
+		if parseOK {
+			rules, _ := routing["rules"].([]any)
+			rule := map[string]any{
+				"type":       "field",
+				"inboundTag": []any{tag},
+			}
+			if routingTagIsBalancer(routing, cfgM.OutboundTag) {
+				rule["balancerTag"] = cfgM.OutboundTag
+			} else {
+				rule["outboundTag"] = cfgM.OutboundTag
+			}
+			routing["rules"] = append([]any{rule}, rules...)
+			if newRouting, err := json.Marshal(routing); err == nil {
+				cfg.RouterConfig = json_util.RawMessage(newRouting)
+			}
+		}
+	}
+	tunName := tunnel.MrttTunName(inbound.Id)
+	mtu := 1300
+	tunSettings := fmt.Sprintf(awgEgressTunSettingsFmt, tunName, mtu, tunnel.MrttTunGateway(inbound.Id))
 	cfg.InboundConfigs = append(cfg.InboundConfigs, xray.InboundConfig{
 		Protocol: "tun",
 		Settings: json_util.RawMessage(tunSettings),

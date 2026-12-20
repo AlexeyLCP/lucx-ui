@@ -90,6 +90,7 @@ import {
   OlcrtcFields, // LUCX-HOOK: olcRTC
   QwdttFields, // LUCX-HOOK: qWDTT
   CsqttFields, // LUCX-HOOK: CSQTT
+  MrttFields, // LUCX-HOOK: MRTT
   MasterdnsFields, // LUCX-HOOK: MasterDNSVPN
   AivpnFields, // LUCX-HOOK: AIVPN
   OpenfluxFields, // LUCX-HOOK: OpenFlux
@@ -1145,6 +1146,7 @@ export default function InboundFormModal({
       {protocol === Protocols.OLCRTC && <OlcrtcFields />}
       {protocol === Protocols.QWDTT && <QwdttFields />}
       {protocol === Protocols.CSQTT && <CsqttFields />}
+      {protocol === Protocols.MRTT && <MrttFields />}
       {protocol === Protocols.MASTERDNS && <MasterdnsFields />}
       {protocol === Protocols.AIVPN && <AivpnFields />}
       {protocol === Protocols.OPENFLUX && <OpenfluxFields />}

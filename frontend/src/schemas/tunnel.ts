@@ -188,7 +188,9 @@ export const TproxyStatusSchema = AnytlsStatusSchema;
 export type TproxyStatus = AnytlsStatus;
 
 export const CsqttStatusSchema = AnytlsStatusSchema;
+export const MrttStatusSchema = AnytlsStatusSchema;
 export type CsqttStatus = AnytlsStatus;
+export type MrttStatus = AnytlsStatus;
 
 export const MasterdnsStatusSchema = AnytlsStatusSchema; // LUCX-HOOK: MasterDNSVPN
 export type MasterdnsStatus = AnytlsStatus;

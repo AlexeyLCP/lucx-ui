@@ -222,6 +222,12 @@ func (m *Manager) CollectMasterdnsTraffic(tag string) SidecarTraffic {
 	return m.collectProcIO(MasterdnsKey, tag)
 }
 
+// CollectMrttTraffic meters one mrtt inbound via /proc/<pid>/io deltas
+// (same relay shortcut as olcRTC/tproxy).
+func (m *Manager) CollectMrttTraffic(key, tag string) SidecarTraffic {
+	return m.collectProcIO(key, tag)
+}
+
 // CollectAivpnTraffic meters the singleton aivpn core (same shortcut).
 func (m *Manager) CollectAivpnTraffic(tag string) SidecarTraffic {
 	return m.collectProcIO(AivpnKey, tag)

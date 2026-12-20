@@ -174,7 +174,7 @@ func TestQwdttNameRegistry(t *testing.T) {
 		t.Fatalf("BinaryName = %q", got)
 	}
 	all := All()
-	if len(all) != 18 || all[2] != Qwdtt || all[3] != Csqtt || all[4] != Masterdns || all[5] != Aivpn || all[6] != Mieru || all[7] != TrustTunnel || all[8] != Anytls || all[9] != Tproxy || all[12] != MtprotoZig || all[13] != TproxyCaddy || all[14] != Cover || all[15] != Gateway || all[16] != Openflux || all[17] != Wgosocks {
+	if len(all) != 19 || all[2] != Qwdtt || all[3] != Csqtt || all[4] != Mrtt || all[5] != Masterdns || all[6] != Aivpn || all[7] != Mieru || all[8] != TrustTunnel || all[9] != Anytls || all[10] != Tproxy || all[13] != MtprotoZig || all[14] != TproxyCaddy || all[15] != Cover || all[16] != Gateway || all[17] != Openflux || all[18] != Wgosocks {
 		t.Fatalf("All() = %v", all)
 	}
 }

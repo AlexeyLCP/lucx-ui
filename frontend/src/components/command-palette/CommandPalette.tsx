@@ -90,6 +90,7 @@ export const PALETTE_KEYWORDS: Record<string, string[]> = {
     'olcrtc',
     'csqtt',
     'qwdtt',
+    'mrtt',
     'masterdns',
     'aivpn',
     'openflux',

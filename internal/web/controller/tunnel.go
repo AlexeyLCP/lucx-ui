@@ -200,6 +200,13 @@ func (a *TunnelController) initRouter(g *gin.RouterGroup) {
 	csqtt.POST("/download", a.csqttDownloadBinary)
 	csqtt.POST("/deleteBinary", a.csqttDeleteBinary)
 
+	mrtt := g.Group("/mrtt")
+	mrtt.GET("/status", a.mrttStatus)
+	mrtt.GET("/logs", a.mrttLogs)
+	mrtt.POST("/upload", a.mrttUploadBinary)
+	mrtt.POST("/download", a.mrttDownloadBinary)
+	mrtt.POST("/deleteBinary", a.mrttDeleteBinary)
+
 	masterdns := g.Group("/masterdns")
 	masterdns.GET("/status", a.masterdnsStatus)
 	masterdns.GET("/logs", a.masterdnsLogs)
@@ -686,6 +693,56 @@ func (a *TunnelController) csqttDeleteBinary(c *gin.Context) {
 		return
 	}
 	jsonMsg(c, I18nWeb(c, "pages.tunnels.csqtt.toasts.deleted"), nil)
+}
+
+func (a *TunnelController) mrttStatus(c *gin.Context) {
+	st, err := a.svc.MrttStatus()
+	if err != nil {
+		jsonMsg(c, "tunnel: mrtt status failed", err)
+		return
+	}
+	jsonObj(c, st, nil)
+}
+
+func (a *TunnelController) mrttLogs(c *gin.Context) {
+	lines := 200
+	if n := c.Query("lines"); n != "" {
+		if parsed, err := strconv.Atoi(n); err == nil && parsed > 0 {
+			lines = parsed
+		}
+	}
+	jsonObj(c, a.svc.MrttLogs(lines), nil)
+}
+
+func (a *TunnelController) mrttUploadBinary(c *gin.Context) {
+	dst := tunnel.Mrtt.BinaryPath()
+	if err := saveCoreUpload(c, dst); err != nil {
+		logger.Warning("tunnel: save uploaded mrtt binary failed:", err)
+		jsonMsg(c, "tunnel: mrtt upload failed", err)
+		return
+	}
+	jsonMsg(c, I18nWeb(c, "pages.tunnels.mrtt.toasts.uploaded"), nil)
+}
+
+func (a *TunnelController) mrttDownloadBinary(c *gin.Context) {
+	var body tunnelDownloadRequest
+	if err := c.ShouldBindJSON(&body); err != nil {
+		jsonMsg(c, "tunnel: invalid mrtt download body", err)
+		return
+	}
+	if err := a.svc.DownloadMrttBinary(body.URL, body.SHA256); err != nil {
+		jsonMsg(c, "tunnel: mrtt download failed", err)
+		return
+	}
+	jsonMsg(c, I18nWeb(c, "pages.tunnels.mrtt.toasts.downloaded"), nil)
+}
+
+func (a *TunnelController) mrttDeleteBinary(c *gin.Context) {
+	if err := a.svc.DeleteMrttBinary(); err != nil {
+		jsonMsg(c, "tunnel: mrtt binary delete failed", err)
+		return
+	}
+	jsonMsg(c, I18nWeb(c, "pages.tunnels.mrtt.toasts.deleted"), nil)
 }
 
 func (a *TunnelController) masterdnsStatus(c *gin.Context) {

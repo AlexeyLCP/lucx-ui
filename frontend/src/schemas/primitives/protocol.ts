@@ -20,6 +20,7 @@ export const ProtocolSchema = z.enum([
   'olcrtc', // LUCX-HOOK: olcRTC sidecar
   'qwdtt', // LUCX-HOOK: qWDTT sidecar
   'csqtt', // LUCX-HOOK: CSQTT sidecar
+  'mrtt', // LUCX-HOOK: MRTT sidecar (ttrroyy/MRTT, VK Teams media tunnel)
   'masterdns', // LUCX-HOOK: MasterDNSVPN DNS-tunnel sidecar
   'aivpn', // LUCX-HOOK: AIVPN anti-DPI UDP VPN sidecar
   'openflux', // LUCX-HOOK: OpenFlux sidecar
@@ -60,6 +61,7 @@ export const Protocols = Object.freeze({
   OLCRTC: 'olcrtc', // LUCX-HOOK: olcRTC
   QWDTT: 'qwdtt', // LUCX-HOOK: qWDTT
   CSQTT: 'csqtt', // LUCX-HOOK: CSQTT
+  MRTT: 'mrtt', // LUCX-HOOK: MRTT
   MASTERDNS: 'masterdns', // LUCX-HOOK: MasterDNSVPN
   AIVPN: 'aivpn', // LUCX-HOOK: AIVPN
   OPENFLUX: 'openflux', // LUCX-HOOK: OpenFlux

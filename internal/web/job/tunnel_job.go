@@ -51,6 +51,7 @@ func (j *TunnelJob) Run() {
 	j.collectWgosocksTraffic()
 	j.collectCsqttTraffic()
 	j.collectMasterdnsTraffic()
+	j.collectMrttTraffic()
 	j.collectOpenfluxTraffic()
 	j.collectAivpnTraffic()
 	if inbounds, err := j.inboundService.GetAllInbounds(); err == nil {
@@ -963,6 +964,34 @@ func (j *TunnelJob) collectAivpnTraffic() {
 		snaps = append(snaps, tunnel.GetManager().CollectAivpnTraffic(tag))
 	}
 	j.commitSidecarScrape("aivpn", snaps, emailsByTag, nil)
+}
+
+// collectMrttTraffic meters mrtt inbounds via /proc/<pid>/io deltas
+// (tproxy/olcRTC pattern). Per-client attribution is not separable (the TUN
+// carries all members); routed inbounds skip the scrape (policy-route bridge
+// meters inbound>>>tag).
+func (j *TunnelJob) collectMrttTraffic() {
+	inbounds, err := j.inboundService.GetAllInbounds()
+	if err != nil {
+		logger.Warning("tunnel job: get inbounds failed:", err)
+		return
+	}
+	var snaps []tunnel.SidecarTraffic
+	routedTags := map[string]bool{}
+	for _, ib := range inbounds {
+		if ib == nil || ib.Protocol != model.Mrtt || !ib.Enable || ib.NodeID != nil {
+			continue
+		}
+		tag := strings.TrimSpace(ib.Tag)
+		if tag == "" {
+			continue
+		}
+		if cfg, ok := tunnel.MrttConfigFromInbound(ib); ok && cfg.RouteThroughXray {
+			routedTags[tag] = true
+		}
+		snaps = append(snaps, tunnel.GetManager().CollectMrttTraffic(tunnel.MrttKey(ib.Id), tag))
+	}
+	j.commitSidecarScrape("mrtt", snaps, nil, routedTags)
 }
 
 // recordSidecarLive marks each online email as using the sidecar inbounds it

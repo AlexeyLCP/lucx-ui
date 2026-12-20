@@ -17,6 +17,7 @@ const MULTI_USER_PROTOCOLS = new Set([
   'wireguard',
   'awg',
   'naive',
+  'mrtt',
   'mieru',
   'trusttunnel',
   'mtproto',

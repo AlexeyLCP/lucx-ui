@@ -1,5 +1,63 @@
 # LucX-UI — Progress
 
+## lucx.424 — feat(mrtt): MRTT sidecar inbound — stage 1 (issue #278)
+
+Stage 1 of the accepted MRTT integration (#278, Aitamij's homework + live
+stand): the panel-managed `mrtt-server` inbound (ttrroyy/MRTT, GPL-3.0, PIN
+tag `v2.6` = `29b236ef`) — TCP-over-WebRTC media riding VK Teams/MAX relays
+over a kernel TUN. One inbound per host (csqtt/aivpn rule).
+
+- **Core** (`internal/lucx/tunnel/mrtt.go`): `MrttConfig` → instance-mode
+  argv (`-listen/-instance mrtt-{id}/-no-nat/-no-web/-iface mrtt1/
+  -tun-addr 10.66.68.0/24/-dns/-config-dir/-desired`); UDP-only listener →
+  process-alive status (ProbePort 0, olcrtc pattern). Subnet chosen clear of
+  csqtt `10.66.67.0/24` and qWDTT `10.68.66.1/16` (stand report).
+- **Multi-client via the polled desired file** (upstream `server/desired.go`
+  contract, 3s poll + SIGHUP): `MrttDesiredJSON` renders one active entry per
+  enabled/unexpired client — quota-exhausted members are filtered service-
+  side (csqtt wantActive rule). Member passwords are **derived, nothing
+  stored** (naive HMAC pattern): `HMAC-SHA256(panelSecret,
+  "lucx-mrtt-pass:<id>:<email>")` hex-32 — meets every upstream constraint
+  (≤256, no `|`, no control chars). The file is rewritten atomically on
+  client mutations (`TriggerMrttDesiredSync` beside the csqtt triggers),
+  each reconcile tick (expiry enforcement without mutations) — membership
+  changes never restart the process.
+- **Routing** (`routeThroughXray`): policy-route `mrtt1` into the Xray TUN
+  (table 1911 + FORWARD/MSS, `injectMrttEgress` TUN bridge MTU 1300 with
+  optional outboundTag force-route — csqtt clone); direct mode installs
+  MASQUERADE/FORWARD (the binary runs `-no-nat`, deploy.sh is never used).
+- **Share**: per-client `mrtt://<base64url(nonce||ct||tag)>` over
+  `connect?v=2&host=&peer=&password=&name=` — AES-256-GCM, key
+  `SHA256("mrtt-chiper-key")` (upstream typo preserved), random 12-byte
+  nonce prefix (upstream LegacyMrttLink.kt envelope; unlike csqtt's
+  deterministic IV). Built Go-side (`genMrttLink`); a disabled client gets
+  no link (lucx.400 rule). `mrtt` already rode the OPAQUE_LINK_SCHEMES
+  whitelist (lucx.390); frontend link-label gained the MRTT tag.
+- **Wiring**: model oneof + `Mrtt` const; tunnel registry/All/Valid;
+  runtime delegate; reconcile (single-wins + desired refresh) + tunnel job
+  `/proc/io` traffic; Cores card (`/panel/api/tunnel/mrtt/{status,logs,
+  upload,download,deleteBinary}`, endpoints.ts + openapi regen);
+  client-apply identity cases + triggers; `inboundHasSidecar`/
+  `lucxRuntimeSidecar`/`lucxRoutesThroughXray`/JSON-sub skip lists;
+  frontend schema/form/defaults/multi-user lists (attach/detach/client
+  modals) + i18n keys in all 14 locales.
+- **Packaging**: `bin/pack-sidecars.sh` builds `mrtt-linux-{arch}` from the
+  pinned tag (Go 1.26 < our 1.27.5, CGO_ENABLED=0); release.yml pins +
+  tarball check include it. SourceCraft mirror does not ship it yet (Cores
+  upload path).
+- Tests: `mrtt_test.go` (8) — port follows inbound, CIDR window, argv
+  shape, disabled instance, password derivation/charset/stability, desired
+  JSON enabled-only, link envelope (nonce+tag, non-deterministic), no-host
+  → no link. Gates: go build/vet, tunnel+service suites targeted green,
+  gofumpt clean; frontend typecheck + full unit suite (1838) + vite build
+  green; `npm run gen` regenerated openapi + zod.
+- **E2E gate pending** before any stable tag: live VK/MAX stand run of the
+  panel-rendered config + links (Aitamij's stand, #278).
+
+**lucxVersion:** lucx.424
+
+---
+
 ## lucx.423 — merge: Aitamij audit wave #292–#298 + #301 (8 of 10 PRs)
 
 The cross-audit series (#291) by Aitamij — reviewed against upstream

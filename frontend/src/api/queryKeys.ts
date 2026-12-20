@@ -63,6 +63,7 @@ export const keys = {
     olcrtcStatus: () => ['tunnels', 'olcrtcStatus'] as const,
     qwdttStatus: () => ['tunnels', 'qwdttStatus'] as const,
     csqttStatus: () => ['tunnels', 'csqttStatus'] as const,
+    mrttStatus: () => ['tunnels', 'mrttStatus'] as const,
     masterdnsStatus: () => ['tunnels', 'masterdnsStatus'] as const,
     aivpnStatus: () => ['tunnels', 'aivpnStatus'] as const,
     aivpnClients: (inboundId: number) => ['tunnels', 'aivpnClients', String(inboundId)] as const,

@@ -174,6 +174,13 @@ func clearManagedRouting(key string, mc *managed) {
 			}
 			clearQwdttXrayRouting(table, []string{csqttIface})
 			removeCsqttFirewall(mc.routeTun)
+		case mc.routeCore == Mrtt || strings.HasPrefix(key, "mrtt-"):
+			table := mc.routeTable
+			if table <= 0 {
+				table = mrttRouteTableConstant
+			}
+			clearQwdttXrayRouting(table, []string{mrttIfaceConstant})
+			removeMrttFirewall(mc.routeTun)
 		case mc.routeCore == Qwdtt || key == QwdttKey || strings.HasPrefix(key, "qwdtt-"):
 			if mc.routeTable > 0 {
 				clearQwdttXrayRouting(mc.routeTable, mc.routeIfaces)
@@ -374,6 +381,9 @@ func (m *Manager) Ensure(inst Instance) error {
 			if mc.routeCore == Csqtt && mc.routeTun != "" && mc.routeTun != inst.TunName {
 				removeIptablesRules(csqttIfaceRules(mc.routeTun))
 			}
+			if mc.routeCore == Mrtt && mc.routeTun != "" && mc.routeTun != inst.TunName {
+				removeIptablesRules(csqttIfaceRules(mc.routeTun))
+			}
 		}
 		mc.routeCore = inst.Core
 		mc.routeTable = inst.RouteTable
@@ -398,6 +408,15 @@ func (m *Manager) Ensure(inst Instance) error {
 		mc.routeIfaces = nil
 		mc.routeTun = ""
 		EnsureCsqttDirect()
+	} else if inst.Core == Mrtt {
+		if mc.routeTun != "" {
+			removeIptablesRules(csqttIfaceRules(mc.routeTun))
+		}
+		mc.routeCore = ""
+		mc.routeTable = 0
+		mc.routeIfaces = nil
+		mc.routeTun = ""
+		EnsureMrttDirect()
 	}
 	return nil
 }
@@ -572,6 +591,7 @@ func isMultiInstanceKey(key string) bool {
 		"trusttunnel-", "mieru-", "naive-", "olcrtc-", "openflux-",
 		"anytls-", "tproxycaddy-", "cover-", "tproxy-", "mtproxy-",
 		"telemt-", "mtproto-zig-", "gateway-", "wgo-", "wgosocks-",
+		"mrtt-",
 		"naiveout-", "mieruout-", "ttout-",
 	} {
 		if strings.HasPrefix(key, p) && len(key) > len(p) {

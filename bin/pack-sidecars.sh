@@ -220,6 +220,22 @@ if ! have "csqtt-linux-${ARCH}"; then
     rm -rf /tmp/csqtt
 fi
 
+# MRTT server (ttrroyy/MRTT, GPL-3.0, Go). PIN v2.6 (29b236ef) — not
+# unpinned master (Pattern 1o). Panel-managed instance mode (-instance
+# -no-nat -no-web -desired); Go 1.26 toolchain < ours, CGO_ENABLED=0.
+if ! have "mrtt-linux-${ARCH}"; then
+    git init -q /tmp/mrtt
+    git -C /tmp/mrtt remote add origin https://github.com/ttrroyy/MRTT.git
+    git -C /tmp/mrtt fetch -q --depth 1 origin 29b236efc7180387ea4e12c1c639ccf8fd5a7528
+    git -C /tmp/mrtt checkout -q FETCH_HEAD
+    (
+        cd /tmp/mrtt
+        GOTOOLCHAIN=auto CGO_ENABLED=0 GOOS=linux GOARCH="${ARCH}" go build -trimpath -ldflags="-s -w" -o "${DEST}/mrtt-linux-${ARCH}" ./server
+    )
+    chmod +x "${DEST}/mrtt-linux-${ARCH}"
+    rm -rf /tmp/mrtt
+fi
+
 # qWDTT (SpaceNeuroX/proxy-turn-vk-android, Go). PIN 81179e54 (v1.5.1) — not
 # unpinned; carries our subnet patch (third_party/patches/qwdtt-subnet.patch,
 # applies clean to v1.5.1; server/main.go flags unchanged). v1.5.x answers

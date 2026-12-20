@@ -100,6 +100,7 @@ export function canEnableSniffing(values: { protocol: string }): boolean {
     values.protocol !== 'olcrtc' &&
     values.protocol !== 'qwdtt' &&
     values.protocol !== 'csqtt' &&
+    values.protocol !== 'mrtt' &&
     values.protocol !== 'masterdns' &&
     values.protocol !== 'aivpn' &&
     values.protocol !== 'openflux' &&

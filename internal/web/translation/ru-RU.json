@@ -997,6 +997,18 @@
         "csqttRouteOutbound": "Outbound",
         "csqttRouteOutboundHint": "Необязательно. Принудительно направить трафик CSQTT через этот outbound (или balancer). Пусто = решают правила маршрутизации Xray.",
         "csqttRouteOutboundPlaceholder": "Использовать правила маршрутизации",
+        "mrttSingleNote": "MRTT (ttrroyy/MRTT) — TCP-over-WebRTC туннель через релеи звонков VK Teams/MAX поверх raw-IP TUN. Мульти-клиентский: каждому включённому клиенту — свой производный пароль и ссылка mrtt://. Нужен root (TUN + файрвол под управлением панели).",
+        "mrttSubHost": "Публичный хост",
+        "mrttSubHostHint": "IP или домен, к которому подключаются клиенты. Пусто — адрес инбаунда.",
+        "mrttDns": "DNS клиентов",
+        "mrttDnsHint": "DNS-сервер, выдаваемый подключённым клиентам.",
+        "mrttTunAddr": "Подсеть TUN",
+        "mrttTunAddrHint": "Подсеть клиентов /16../24 для интерфейса mrtt1 (по умолчанию 10.66.68.0/24; не должна пересекаться с csqtt 10.66.67.0/24 и qWDTT 10.68.66.1/16).",
+        "mrttRouteThroughXray": "Через Xray",
+        "mrttRouteThroughXrayHint": "Вкл: mrtt1 заводится policy-роутингом в Xray TUN — egress ходит по правилам роутинга (бинарник запускается с -no-nat). Выкл: панель ставит MASQUERADE/FORWARD для прямого выхода.",
+        "mrttRouteOutbound": "Outbound",
+        "mrttRouteOutboundHint": "Опционально. Принудительно выпускать трафик MRTT через этот outbound (или балансер). Пусто — решают ваши правила Xray.",
+        "mrttRouteOutboundPlaceholder": "По правилам роутинга",
         "qwdttListenAddr": "DTLS listen",
         "qwdttWgPort": "WG port",
         "qwdttPassword": "Password",
@@ -3770,6 +3782,25 @@
           "uploaded": "CSQTT binary uploaded",
           "downloaded": "CSQTT binary downloaded",
           "deleted": "CSQTT binary deleted"
+        },
+        "binary": {
+          "title": "Бинарник ядра",
+          "exists": "установлен",
+          "missing": "не установлен",
+          "upload": "Загрузить файл",
+          "download": "Скачать",
+          "delete": "Удалить",
+          "deleteConfirm": "Остановить ядро и удалить бинарник?",
+          "sha256Placeholder": "Контрольная сумма SHA-256 (необязательно)",
+          "sha256Hint": "Пусто — будет установлено то, что вернёт ссылка. Если указать, загрузка с другим хешем отбрасывается, текущий бинарник остаётся на месте.",
+          "sha256Invalid": "Контрольная сумма SHA-256 — это 64 шестнадцатеричных символа."
+        }
+      },
+"mrtt": {
+        "toasts": {
+          "uploaded": "MRTT binary uploaded",
+          "downloaded": "MRTT binary downloaded",
+          "deleted": "MRTT binary deleted"
         },
         "binary": {
           "title": "Бинарник ядра",

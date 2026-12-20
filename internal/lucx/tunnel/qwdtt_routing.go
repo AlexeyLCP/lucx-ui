@@ -29,6 +29,10 @@ const (
 	csqttIface      = "csqtt1"
 	csqttSubnet     = "10.66.67.0/24"
 	csqttRouteTable = 1910
+
+	mrttIfaceConstant      = "mrtt1"
+	mrttSubnetConstant     = "10.66.68.0/24"
+	mrttRouteTableConstant = 1911
 )
 
 // QwdttTunName returns the Xray TUN device name for a qWDTT inbound id
@@ -127,6 +131,47 @@ func ensureQwdttXrayRoutingCtx(ctx context.Context, inst Instance) {
 	if inst.Core == Csqtt {
 		stripMasqueradeSubnet(ctx, csqttSubnet)
 		applyCsqttFirewall(ctx, csqttXrayFirewall(tun))
+	}
+	if inst.Core == Mrtt {
+		stripMasqueradeSubnet(ctx, mrttSubnetConstant)
+		applyCsqttFirewall(ctx, mrttXrayFirewall(tun))
+	}
+}
+
+// EnsureMrttDirect is the routeThroughXray=off path: the binary is started
+// with -no-nat, so the panel owns FORWARD/MSS for mrtt1 and MASQUERADE for
+// the client subnet. A leftover iif rule is dropped.
+func EnsureMrttDirect() {
+	if runtime.GOOS != "linux" {
+		return
+	}
+	clearQwdttXrayRouting(mrttRouteTableConstant, []string{mrttIfaceConstant})
+	applyCsqttFirewall(context.Background(), mrttDirectFirewall())
+}
+
+func mrttIfaceRules() []csqttFirewallSpec {
+	return csqttIfaceRules(mrttIfaceConstant)
+}
+
+func mrttXrayFirewall(tun string) []csqttFirewallSpec {
+	rules := mrttIfaceRules()
+	if tun != "" {
+		rules = append(rules, csqttIfaceRules(tun)...)
+	}
+	return rules
+}
+
+func mrttDirectFirewall() []csqttFirewallSpec {
+	return append(mrttIfaceRules(), csqttFirewallSpec{
+		table: "nat", chain: "POSTROUTING",
+		spec: []string{"-s", mrttSubnetConstant, "-j", "MASQUERADE"},
+	})
+}
+
+func removeMrttFirewall(tun string) {
+	removeIptablesRules(mrttDirectFirewall())
+	if tun != "" {
+		removeIptablesRules(csqttIfaceRules(tun))
 	}
 }
 
@@ -247,6 +292,11 @@ func clearQwdttRoutingForKey(key string) {
 		removeCsqttFirewall("")
 		return
 	}
+	if strings.HasPrefix(key, "mrtt-") {
+		clearQwdttXrayRouting(mrttRouteTableConstant, []string{mrttIfaceConstant})
+		removeMrttFirewall("")
+		return
+	}
 	if key == QwdttKey {
 		clearAllQwdttPolicyRouting()
 		return
@@ -320,7 +370,7 @@ func remainingPolicyIfaces(cleared []string) []string {
 		clearedSet[iface] = true
 	}
 	var rest []string
-	for _, iface := range []string{qwdttIfaceWG, qwdttIfaceRaw, csqttIface} {
+	for _, iface := range []string{qwdttIfaceWG, qwdttIfaceRaw, csqttIface, mrttIfaceConstant} {
 		if !clearedSet[iface] {
 			rest = append(rest, iface)
 		}

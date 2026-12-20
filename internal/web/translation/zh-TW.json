@@ -1190,6 +1190,18 @@
         "csqttRouteOutbound": "Outbound",
         "csqttRouteOutboundHint": "Optional. Force CSQTT traffic out through this outbound (or balancer). Leave empty to let your Xray routing rules decide.",
         "csqttRouteOutboundPlaceholder": "Use routing rules",
+        "mrttSingleNote": "MRTT (ttrroyy/MRTT) — TCP-over-WebRTC tunnel riding VK Teams/MAX call relays over a raw-IP TUN. Multi-client: every enabled panel client gets its own derived password and mrtt:// link. Needs root (TUN + panel-managed firewall).",
+        "mrttSubHost": "Share host",
+        "mrttSubHostHint": "Public IP or domain clients dial. Empty = the inbound address.",
+        "mrttDns": "Client DNS",
+        "mrttDnsHint": "DNS server handed to connected clients.",
+        "mrttTunAddr": "TUN subnet",
+        "mrttTunAddrHint": "/16../24 client subnet for the mrtt1 interface (10.66.68.0/24 default; must not overlap csqtt 10.66.67.0/24 or qWDTT 10.68.66.1/16).",
+        "mrttRouteThroughXray": "Route through Xray",
+        "mrttRouteThroughXrayHint": "On: mrtt1 is policy-routed into an Xray TUN so egress follows routing rules (the binary runs with -no-nat). Off: the panel installs MASQUERADE/FORWARD for direct egress.",
+        "mrttRouteOutbound": "Outbound",
+        "mrttRouteOutboundHint": "Optional. Force MRTT traffic out through this outbound (or balancer). Leave empty to let your Xray routing rules decide.",
+        "mrttRouteOutboundPlaceholder": "Use routing rules",
         "xdrive": {
           "service": "儲存服務",
           "serviceLocal": "本機資料夾",
@@ -3770,6 +3782,25 @@
           "uploaded": "CSQTT binary uploaded",
           "downloaded": "CSQTT binary downloaded",
           "deleted": "CSQTT binary deleted"
+        },
+        "binary": {
+          "title": "Core binary",
+          "exists": "installed",
+          "missing": "not installed",
+          "upload": "Upload",
+          "download": "Download",
+          "delete": "Delete",
+          "deleteConfirm": "Stop the core and delete its binary?",
+          "sha256Placeholder": "SHA-256 校驗和（選填）",
+          "sha256Hint": "留空則安裝該連結回傳的任何內容。填寫後，摘要不符的下載將被捨棄，保留目前的二進位檔。",
+          "sha256Invalid": "SHA-256 校驗和為 64 位十六進位字元。"
+        }
+      },
+"mrtt": {
+        "toasts": {
+          "uploaded": "MRTT binary uploaded",
+          "downloaded": "MRTT binary downloaded",
+          "deleted": "MRTT binary deleted"
         },
         "binary": {
           "title": "Core binary",
