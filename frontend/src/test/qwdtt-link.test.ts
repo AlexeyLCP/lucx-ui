@@ -141,6 +141,25 @@ describe('genOlcrtcLink', () => {
     expect(genOlcrtcLink({ inbound: ktalk })).toBe(
       `olcrtc://ktalk?datachannel@https://acme.ktalk.ru/room#${key}`,
     );
+
+    const vkteams = {
+      protocol: 'olcrtc',
+      port: 0,
+      listen: '',
+      settings: {
+        provider: 'vkteams',
+        roomId: 'https://calls.myteam.mail.ru/join/abc123',
+        cryptoKey: key,
+        transport: 'vp8channel',
+        vp8Fps: 30,
+        vp8Batch: 64,
+      },
+      streamSettings: {},
+      sniffing: {},
+    } as unknown as Inbound;
+    expect(genOlcrtcLink({ inbound: vkteams })).toBe(
+      `olcrtc://vkteams?vp8channel<vp8-fps=30&vp8-batch=64>@https://calls.myteam.mail.ru/join/abc123#${key}`,
+    );
   });
 
   it('builds seichannel and videochannel payloads', () => {

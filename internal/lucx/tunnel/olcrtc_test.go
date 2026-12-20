@@ -49,6 +49,8 @@ func TestOlcrtcValidate(t *testing.T) {
 		{"ktalk+vp8channel", func(c *OlcrtcConfig) { c.Provider = "ktalk"; c.Transport = "vp8channel" }},
 		{"ktalk+videochannel", func(c *OlcrtcConfig) { c.Provider = "ktalk"; c.Transport = "videochannel" }},
 		{"ktalk+seichannel", func(c *OlcrtcConfig) { c.Provider = "ktalk"; c.Transport = "seichannel" }},
+		{"vkteams+datachannel", func(c *OlcrtcConfig) { c.Provider = "vkteams"; c.Transport = "datachannel" }},
+		{"vkteams+seichannel", func(c *OlcrtcConfig) { c.Provider = "vkteams"; c.Transport = "seichannel" }},
 		{"dns bare ip", func(c *OlcrtcConfig) { c.DNS = "8.8.8.8" }},
 		{"bad key", func(c *OlcrtcConfig) { c.CryptoKey = "short" }},
 	}
@@ -212,6 +214,12 @@ func TestOlcrtcTransportMatrix(t *testing.T) {
 	ok("salutejazz", "datachannel")
 	ok("dion", "vp8channel")
 	ok("ktalk", "datachannel")
+	ok("vkteams", "vp8channel")
+	ok("vkteams", "videochannel")
+
+	if got := CoerceOlcrtcTransport(OlcrtcConfig{Provider: "vkteams", Transport: "datachannel"}).Transport; got != "vp8channel" {
+		t.Fatalf("coerce vkteams = %q, want vp8channel", got)
+	}
 
 	if got := CoerceOlcrtcTransport(OlcrtcConfig{Provider: "dion", Transport: "datachannel"}).Transport; got != "vp8channel" {
 		t.Fatalf("coerce dion = %q, want vp8channel", got)
@@ -250,6 +258,13 @@ func TestOlcrtcClientURI(t *testing.T) {
 	dn.VP8Fps, dn.VP8Batch = 60, 64
 	if dng := dn.ClientURI(); dng != "olcrtc://dion?vp8channel<vp8-fps=60&vp8-batch=64>@https://dion.vc/event/abc-def-ghi#"+cfg.CryptoKey {
 		t.Fatalf("dion URI = %q", dng)
+	}
+	vt := cfg
+	vt.Provider, vt.Transport = "vkteams", "vp8channel"
+	vt.RoomID = "https://calls.myteam.mail.ru/join/abc123"
+	vt.VP8Fps, vt.VP8Batch = 30, 64
+	if vtg := vt.ClientURI(); vtg != "olcrtc://vkteams?vp8channel<vp8-fps=30&vp8-batch=64>@https://calls.myteam.mail.ru/join/abc123#"+cfg.CryptoKey {
+		t.Fatalf("vkteams URI = %q", vtg)
 	}
 
 	cfg.Transport = "vp8channel"

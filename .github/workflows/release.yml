@@ -334,7 +334,7 @@ jobs:
           P="${{ matrix.platform }}"
           BIN="x-ui/bin/olcrtc-linux-${P}"
           test -x "$BIN"
-          for provider in jitsi telemost wbstream salutejazz vkcalls mtslink dion ktalk; do
+          for provider in jitsi telemost wbstream salutejazz vkcalls mtslink dion ktalk vkteams; do
             transport=vp8channel
             if [ "$provider" = salutejazz ] || [ "$provider" = ktalk ]; then
               transport=datachannel

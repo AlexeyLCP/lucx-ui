@@ -28,7 +28,10 @@ export default function OlcrtcFields() {
       ? [{ value: 'datachannel', label: 'datachannel' }]
       : provider === 'dion'
         ? [{ value: 'vp8channel', label: 'vp8channel' }]
-        : provider === 'telemost' || provider === 'vkcalls' || provider === 'mtslink'
+        : provider === 'telemost' ||
+            provider === 'vkcalls' ||
+            provider === 'mtslink' ||
+            provider === 'vkteams'
           ? [
               { value: 'vp8channel', label: 'vp8channel' },
               { value: 'videochannel', label: 'videochannel' },
@@ -52,7 +55,10 @@ export default function OlcrtcFields() {
         ? ['datachannel']
         : provider === 'dion'
           ? ['vp8channel']
-          : provider === 'telemost' || provider === 'vkcalls' || provider === 'mtslink'
+          : provider === 'telemost' ||
+              provider === 'vkcalls' ||
+              provider === 'mtslink' ||
+              provider === 'vkteams'
             ? ['vp8channel', 'videochannel']
             : provider === 'wbstream'
               ? ['vp8channel', 'seichannel', 'videochannel']
@@ -121,6 +127,7 @@ export default function OlcrtcFields() {
             { value: 'mtslink', label: 'MTS Link' },
             { value: 'dion', label: 'DION' },
             { value: 'ktalk', label: 'Kontur Talk' },
+            { value: 'vkteams', label: 'VK Teams' },
           ]}
         />
       </FormField>
