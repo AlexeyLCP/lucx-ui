@@ -1,5 +1,31 @@
 # LucX-UI — Progress
 
+## lucx.422 — fix(xray): a Telemt inbound no longer kills the whole Xray config (#300)
+
+Tester report (VozdyxSky, #300, with the root cause already pinpointed):
+enabling a local Telemt inbound put `"protocol": "telemt"` into the generated
+`bin/config.json` — xray-core rejects the unknown protocol (exit 23) and the
+watchdog crash-loops on the same invalid config, taking every other inbound
+down with it.
+
+- `lucxRuntimeSidecar` (the gate `GetXrayConfig` uses to skip sidecars)
+  listed AWG/Naive/tunnels/… but omitted `model.Telemt`, while
+  `inboundHasSidecar` already had it — Telemt was added to the former's
+  siblings but missed this gate. Telemt is a fully standalone process
+  (`runtime/local.go` → `TelemtInstancesFromInbound`, own config render, own
+  port, users from the settings JSON) with no Xray loopback variant, so
+  skipping it in the render is correct everywhere the gate is used (config
+  render, hot-apply guards, live inbounds).
+- Test: `TestGetXrayConfig_ExcludesTelemtInbound` — enabled Telemt + regular
+  VLESS inbound; the generated config must contain the VLESS inbound and no
+  trace of the Telemt one.
+- Healing for affected hosts: disable the Telemt inbound (or update to
+  lucx.422+), then restart Xray.
+
+**lucxVersion:** lucx.422
+
+---
+
 ## lucx.421 — chore(deps): dependabot wave merged (9 PRs), storybook a11y closed
 
 The dependabot security-update queue (the "3 vulnerabilities on default
