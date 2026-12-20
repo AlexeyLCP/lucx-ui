@@ -330,13 +330,39 @@ func TestSubscriptionHwidGateAcrossBodyRoutes(t *testing.T) {
 func TestSubscriptionHwidGateSkipsHtmlInfoPage(t *testing.T) {
 	router, subID := initHwidSubRouter(t, 1)
 
-	rec := requestSub(t, router, http.MethodGet, "/sub/"+subID, "", "text/html")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("HTML sub page status = %d, want 200, body=%q", rec.Code, rec.Body.String())
+	for _, path := range []string{
+		"/sub/" + subID,
+		"/sub/" + subID + "?html=1",
+		"/json/" + subID + "?html=1",
+		"/clash/" + subID + "?html=1",
+	} {
+		rec := requestSub(t, router, http.MethodGet, path, "", "text/html")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s HTML sub page status = %d, want 200, body=%q", path, rec.Code, rec.Body.String())
+		}
+		if rec.Header().Get("X-Hwid-Not-Supported") != "" {
+			t.Fatalf("%s HTML sub page should not be HWID-gated: %#v", path, rec.Header())
+		}
+		if strings.Contains(rec.Body.String(), "11111111-2222-4333-8444-555555555555") {
+			t.Fatalf("%s HTML sub page leaked raw client credentials despite active HWID limit", path)
+		}
+	}
+	// Viewing the HTML page must not consume an HWID slot.
+	assertHwidStatus(t, requestSub(t, router, http.MethodGet, "/sub/"+subID+"/hwid-status", "", ""), true, 1, 0, 1, false)
+}
+
+func TestSubscriptionAwgRouteSetsNoCacheWithoutHwidGate(t *testing.T) {
+	router, subID := initHwidSubRouter(t, 1, WithSUBAwgPath("/awg/"), WithSUBAwgEnabled(true))
+
+	rec := requestSub(t, router, http.MethodGet, "/awg/"+subID, "", "")
+	if cc := rec.Header().Get("Cache-Control"); !strings.Contains(cc, "no-store") {
+		t.Fatalf("/awg missing Cache-Control no-store header: %q", cc)
 	}
 	if rec.Header().Get("X-Hwid-Not-Supported") != "" {
-		t.Fatalf("HTML sub page should not be HWID-gated: %#v", rec.Header())
+		t.Fatalf("/awg must not reject clients without X-HWID: %#v", rec.Header())
 	}
+	// Requesting /awg without X-HWID must not consume an HWID slot.
+	assertHwidStatus(t, requestSub(t, router, http.MethodGet, "/sub/"+subID+"/hwid-status", "", ""), true, 1, 0, 1, false)
 }
 
 // Decoding into a map rather than the service struct keeps the exact field set

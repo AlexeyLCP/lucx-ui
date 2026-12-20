@@ -1650,7 +1650,7 @@ ssl_cert_issue_main() {
                 echo "Existing domains:"
                 echo "$domains"
                 read -rp "Please enter a domain from the list to revoke and remove the certificate: " domain
-                if echo "$domains" | grep -qw "$domain"; then
+                if [[ -n "$domain" ]] && printf '%s\n' "$domains" | grep -Fxq -- "$domain"; then
                     # The IP-cert flow (option 6) stores files under /root/cert/ip, but acme.sh
                     # tracks the cert under the actual IP address(es). Resolve those so renewal
                     # state is torn down too; otherwise the acme.sh cron re-creates the deleted cert.
@@ -1691,11 +1691,11 @@ ssl_cert_issue_main() {
                 echo "Existing domains:"
                 echo "$domains"
                 read -rp "Please enter a domain from the list to renew the SSL certificate: " domain
-                if echo "$domains" | grep -qw "$domain"; then
+                if [[ -n "$domain" ]] && printf '%s\n' "$domains" | grep -Fxq -- "$domain"; then
                     # LUCX-HOOK: adopt a plain :80 cert into the forwarded scheme before renewing
                     lucx_acme_available && lucx_acme_migrate
                     # END LUCX-HOOK
-                    ~/.acme.sh/acme.sh --renew -d ${domain} --force
+                    ~/.acme.sh/acme.sh --renew -d "${domain}" --force
                     LOGI "Certificate forcefully renewed for domain: $domain"
                 else
                     echo "Invalid domain entered."
@@ -1761,7 +1761,7 @@ ssl_cert_issue_main() {
                 echo "$domains"
                 read -rp "Please choose a domain to set the panel paths: " domain
 
-                if echo "$domains" | grep -qw "$domain"; then
+                if [[ -n "$domain" ]] && printf '%s\n' "$domains" | grep -Fxq -- "$domain"; then
                     local webCertFile="/root/cert/${domain}/fullchain.pem"
                     local webKeyFile="/root/cert/${domain}/privkey.pem"
 

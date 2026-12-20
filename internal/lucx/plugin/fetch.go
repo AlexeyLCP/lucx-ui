@@ -63,8 +63,16 @@ func parseRepoLink(link string) (string, string, string, error) {
 	if len(parts) != 2 || !linkSegment.MatchString(parts[0]) || !linkSegment.MatchString(parts[1]) {
 		return "", "", "", errors.New("plugin link owner/repo is malformed")
 	}
-	if ref != "HEAD" && (!linkSegment.MatchString(strings.SplitN(ref, "/", 2)[0]) || strings.Contains(ref, "..")) {
-		return "", "", "", errors.New("plugin link ref is malformed")
+	if ref != "HEAD" {
+		segs := strings.Split(ref, "/")
+		if len(segs) == 0 {
+			return "", "", "", errors.New("plugin link ref is malformed")
+		}
+		for _, seg := range segs {
+			if seg == "" || seg == "." || seg == ".." || !linkSegment.MatchString(seg) {
+				return "", "", "", errors.New("plugin link ref is malformed")
+			}
+		}
 	}
 	return parts[0], parts[1], ref, nil
 }
@@ -87,7 +95,14 @@ func fetchURL(limit int64, timeout time.Duration, url string) ([]byte, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("GitHub returned status %d", resp.StatusCode)
 	}
-	return io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > limit {
+		return nil, fmt.Errorf("download exceeds maximum size (%d bytes)", limit)
+	}
+	return b, nil
 }
 
 func manifestAt(owner, repo, ref string) (Manifest, error) {
@@ -130,19 +145,79 @@ func InstallFromLink(link string) (Manifest, error) {
 	if err != nil {
 		return Manifest{}, err
 	}
-	if err := extractTar(b, previewed); err != nil {
+	if err := os.MkdirAll(root(), 0o700); err != nil {
 		return Manifest{}, err
 	}
-	installed, err := Load(previewed.ID)
+	stageDir, err := os.MkdirTemp(root(), ".stage-"+previewed.ID+"-*")
 	if err != nil {
-		_ = os.RemoveAll(dir(previewed.ID))
 		return Manifest{}, err
 	}
-	if !sameManifest(installed, previewed) {
-		_ = os.RemoveAll(dir(previewed.ID))
+	defer os.RemoveAll(stageDir)
+
+	if err := extractTarTo(stageDir, b, previewed); err != nil {
+		return Manifest{}, err
+	}
+	stagedRaw, err := os.ReadFile(filepath.Join(stageDir, "manifest.json"))
+	if err != nil {
+		return Manifest{}, err
+	}
+	var staged Manifest
+	if err := json.Unmarshal(stagedRaw, &staged); err != nil {
+		return Manifest{}, err
+	}
+	if err := validateManifest(staged); err != nil {
+		return Manifest{}, err
+	}
+	if !sameManifest(staged, previewed) {
 		return Manifest{}, errors.New("repository manifest changed between preview and install; retry from a pinned ref")
 	}
-	return installed, nil
+	if err := syncStagedPluginDir(stageDir, dir(previewed.ID)); err != nil {
+		return Manifest{}, err
+	}
+	return Load(previewed.ID)
+}
+
+func syncStagedPluginDir(stageDir, destDir string) error {
+	if err := os.MkdirAll(destDir, 0o700); err != nil {
+		return err
+	}
+	return filepath.Walk(stageDir, func(path string, info os.FileInfo, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		rel, err := filepath.Rel(stageDir, path)
+		if err != nil || rel == "." {
+			return err
+		}
+		if rel == "data" || strings.HasPrefix(rel, "data"+string(os.PathSeparator)) || rel == panelTokenFile {
+			if info.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		target := filepath.Join(destDir, rel)
+		if info.IsDir() {
+			return os.MkdirAll(target, 0o700)
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+			return err
+		}
+		src, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		defer src.Close()
+		dst, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o700)
+		if err != nil {
+			return err
+		}
+		_, copyErr := io.Copy(dst, src)
+		closeErr := dst.Close()
+		if copyErr != nil {
+			return copyErr
+		}
+		return closeErr
+	})
 }
 
 // sameManifest guards the preview→install window: the repository content must
@@ -183,13 +258,19 @@ func equalPermissions(a, b Manifest) bool {
 // regular files only, data/ never touched, and the executable entrypoint
 // present afterwards.
 func extractTar(body []byte, m Manifest) error {
+	return extractTarTo(dir(m.ID), body, m)
+}
+
+func extractTarTo(destDir string, body []byte, m Manifest) error {
 	gz, err := gzip.NewReader(bytes.NewReader(body))
 	if err != nil {
 		return errors.New("repository archive is not tar.gz")
 	}
+	defer gz.Close()
 	tr := tar.NewReader(gz)
 	var top string
 	wroteManifest := false
+	remaining := maxExtractedSize
 	for {
 		h, err := tr.Next()
 		if err == io.EOF {
@@ -214,10 +295,10 @@ func extractTar(body []byte, m Manifest) error {
 		if rest == "data" || strings.HasPrefix(rest, "data/") {
 			continue
 		}
-		target := filepath.Join(dir(m.ID), filepath.FromSlash(rest))
+		target := filepath.Join(destDir, filepath.FromSlash(rest))
 		// Same InstallPackage guarantee as the zip path in plugin.go: a "../"
 		// or absolute entry name must not leave the plugin directory.
-		if rel, relErr := filepath.Rel(dir(m.ID), target); relErr != nil || rel == ".." ||
+		if rel, relErr := filepath.Rel(destDir, target); relErr != nil || rel == ".." ||
 			strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
 			return errors.New("repository archive contains an unsafe path")
 		}
@@ -232,8 +313,10 @@ func extractTar(body []byte, m Manifest) error {
 		case tar.TypeReg:
 			f, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o700)
 			if err == nil {
-				_, err = io.Copy(f, tr)
-				f.Close()
+				err = copyBounded(f, tr, &remaining)
+				if cerr := f.Close(); err == nil {
+					err = cerr
+				}
 			}
 			if err != nil {
 				return err
@@ -248,7 +331,7 @@ func extractTar(body []byte, m Manifest) error {
 	if !wroteManifest {
 		return errors.New("repository archive misses manifest.json")
 	}
-	info, err := os.Stat(filepath.Join(dir(m.ID), m.Entrypoint))
+	info, err := os.Stat(filepath.Join(destDir, m.Entrypoint))
 	if err != nil {
 		return errors.New("plugin entrypoint is missing after install")
 	}

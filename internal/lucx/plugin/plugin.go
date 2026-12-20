@@ -32,6 +32,25 @@ import (
 
 const maxPackageSize = 200 << 20
 
+// maxExtractedSize caps the cumulative decompressed byte count written by
+// InstallPackage / InstallFromLink to defend against ZIP/gzip bombs.
+var maxExtractedSize int64 = 512 << 20
+
+func copyBounded(dst io.Writer, src io.Reader, remaining *int64) error {
+	if *remaining < 0 {
+		return errors.New("plugin archive exceeds maximum extracted size")
+	}
+	n, err := io.Copy(dst, io.LimitReader(src, *remaining+1))
+	if err != nil {
+		return err
+	}
+	if n > *remaining {
+		return errors.New("plugin archive exceeds maximum extracted size")
+	}
+	*remaining -= n
+	return nil
+}
+
 var pluginID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
 // networkNone requests network isolation for the plugin process (Stage 2).
@@ -343,7 +362,7 @@ func InstallPackage(r io.Reader, size int64) (Manifest, error) {
 			if e != nil {
 				return m, e
 			}
-			e = json.NewDecoder(rc).Decode(&m)
+			e = json.NewDecoder(io.LimitReader(rc, 1<<20)).Decode(&m)
 			rc.Close()
 			if e != nil {
 				return m, e
@@ -357,6 +376,7 @@ func InstallPackage(r io.Reader, size int64) (Manifest, error) {
 	if err := os.MkdirAll(dir(m.ID), 0o700); err != nil {
 		return m, err
 	}
+	remaining := maxExtractedSize
 	for _, f := range z.File {
 		target := filepath.Join(dir(m.ID), filepath.FromSlash(f.Name))
 		rel, _ := filepath.Rel(dir(m.ID), target)
@@ -381,8 +401,10 @@ func InstallPackage(r io.Reader, size int64) (Manifest, error) {
 		}
 		dst, e := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o700)
 		if e == nil {
-			_, e = io.Copy(dst, src)
-			dst.Close()
+			e = copyBounded(dst, src, &remaining)
+			if cerr := dst.Close(); e == nil {
+				e = cerr
+			}
 		}
 		src.Close()
 		if e != nil {
