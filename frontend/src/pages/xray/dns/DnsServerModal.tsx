@@ -10,7 +10,7 @@ import {
   DnsQueryStrategySchema,
   DnsServerObjectInnerSchema,
   DnsServerObjectSchema,
-  isEncryptedDnsAddress,
+  isPortlessDnsAddress,
   type DnsServerObject,
 } from '@/schemas/dns';
 
@@ -125,7 +125,7 @@ function valuesToWire(values: DnsServerForm): DnsServerValue {
     serveExpiredTTL: values.serveExpiredTTL,
     timeoutMs: values.timeoutMs,
   };
-  if (!isEncryptedDnsAddress(values.address)) out.port = values.port;
+  if (!isPortlessDnsAddress(values.address)) out.port = values.port;
   if (values.id) out.id = values.id;
   if (values.tag) out.tag = values.tag;
   if (values.clientIP) out.clientIP = values.clientIP;
@@ -146,9 +146,9 @@ export default function DnsServerModal({
     defaultValues: defaultFormValues(),
   });
   const address = useWatch({ control: methods.control, name: 'address' }) ?? '';
-  // Xray ignores port for DoH/DoHL/DoQL, so valuesToWire never stores one:
-  // offering the field there discards whatever is typed into it.
-  const portApplies = !isEncryptedDnsAddress(address);
+  // Xray ignores port for encrypted/localhost/fakedns servers, so valuesToWire
+  // omits it; hiding the field prevents discarding user input.
+  const portApplies = !isPortlessDnsAddress(address);
   const domains = useWatch({ control: methods.control, name: 'domains' }) ?? [];
   const expectedIPs = useWatch({ control: methods.control, name: 'expectedIPs' }) ?? [];
   const unexpectedIPs = useWatch({ control: methods.control, name: 'unexpectedIPs' }) ?? [];

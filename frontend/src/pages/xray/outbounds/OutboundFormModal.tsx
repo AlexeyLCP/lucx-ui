@@ -198,17 +198,7 @@ export default function OutboundFormModal({
 
   useEffect(() => {
     if (protocol !== 'wireguard') return;
-    const sk = (wgSecretKey ?? '').trim();
-    if (!sk) {
-      methods.setValue('settings.pubKey', '');
-      return;
-    }
-    try {
-      const { publicKey } = Wireguard.generateKeypair(sk);
-      methods.setValue('settings.pubKey', publicKey);
-    } catch {
-      methods.setValue('settings.pubKey', '');
-    }
+    methods.setValue('settings.pubKey', Wireguard.derivePublicKey(wgSecretKey));
   }, [protocol, wgSecretKey, methods]);
 
   useEffect(() => {

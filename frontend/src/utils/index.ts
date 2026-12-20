@@ -658,6 +658,19 @@ export class Wireguard {
       privateKey: secretKey.length > 0 ? secretKey : this.keyToBase64(privateKey),
     };
   }
+
+  static derivePublicKey(secretKey: unknown): string {
+    if (typeof secretKey !== 'string') return '';
+    const trimmed = secretKey.trim();
+    if (trimmed.length === 0) return '';
+    try {
+      const bytes = this.keyFromBase64(trimmed);
+      if (bytes.length !== 32) return '';
+      return this.keyToBase64(this.generatePublicKey(bytes));
+    } catch {
+      return '';
+    }
+  }
 }
 
 export class ClipboardManager {

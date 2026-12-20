@@ -42,4 +42,31 @@ describe('DnsServerModal', () => {
 
     expect(onConfirm.mock.calls[0][0]).toMatchObject({ address: '1.1.1.1', id: 'cf' });
   });
+
+  it('hides and omits port when saving localhost or fakedns server objects', async () => {
+    for (const address of ['localhost', 'fakedns']) {
+      const onConfirm = vi.fn();
+      const { unmount } = renderWithProviders(
+        <DnsServerModal
+          open
+          server={{ address, domains: ['geosite:cn'], timeoutMs: 4000 }}
+          isEdit
+          onClose={() => {}}
+          onConfirm={onConfirm}
+        />,
+      );
+
+      expect(screen.queryByLabelText('Port')).toBeNull();
+      const ok = document.querySelector('.ant-modal-footer .ant-btn-primary') as HTMLElement;
+      await act(async () => {
+        fireEvent.click(ok);
+      });
+
+      expect(onConfirm).toHaveBeenCalledTimes(1);
+      const saved = onConfirm.mock.calls[0][0] as Record<string, unknown>;
+      expect(saved.address).toBe(address);
+      expect(saved.port).toBeUndefined();
+      unmount();
+    }
+  });
 });
