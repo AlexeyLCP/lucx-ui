@@ -302,7 +302,7 @@ export default function InboundInfoModal({
   const isWireguard = !!dbInbound?.isWireguard;
   const wgSecretKey = inbound?.settings?.secretKey as string | undefined;
   const wgPubKey = useMemo(
-    () => (isWireguard && wgSecretKey ? Wireguard.generateKeypair(wgSecretKey).publicKey : ''),
+    () => (isWireguard ? Wireguard.derivePublicKey(wgSecretKey) : ''),
     [isWireguard, wgSecretKey],
   );
 

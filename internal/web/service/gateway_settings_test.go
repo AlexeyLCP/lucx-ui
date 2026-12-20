@@ -51,6 +51,9 @@ func TestNormalizeGatewaySettings_PreservesAppliedStateOnDrawerEdit(t *testing.T
 	if !cfg.HidePanel {
 		t.Fatal("hidePanel lost in the drawer round-trip")
 	}
+	if !cfg.Enabled {
+		t.Fatal("enabled flipped to false in the drawer round-trip")
+	}
 
 	// A payload that already carries the applied state (GatewayApply) wins.
 	reapply := model.Inbound{Id: ib.Id, UserId: 1, Tag: "gateway-1", Enable: true, Port: 443, Protocol: model.Gateway, Settings: `{"publicHost":"mask3.example.com","snapshot":[{"inboundId":12}]}`}
@@ -61,5 +64,71 @@ func TestNormalizeGatewaySettings_PreservesAppliedStateOnDrawerEdit(t *testing.T
 	}
 	if len(cfg2.Snapshot) != 1 || cfg2.Snapshot[0].InboundID != 12 {
 		t.Fatalf("gateway apply state must not be second-guessed, snapshot = %+v", cfg2.Snapshot)
+	}
+}
+
+func TestNormalizeCsqttAndMasterdnsPreservesBackendFieldsOnDrawerEdit(t *testing.T) {
+	_ = initTrafficTestDB(t)
+	svc := &InboundService{}
+
+	csqttInit := model.Inbound{
+		UserId:   1,
+		Tag:      "csqtt-1",
+		Enable:   true,
+		Port:     46000,
+		Protocol: model.Csqtt,
+		Settings: `{"listenAddr":"0.0.0.0:46000","password":"pw1","webPass":"fixed-web-pass","configDir":"/opt/csqtt"}`,
+	}
+	if err := database.GetDB().Create(&csqttInit).Error; err != nil {
+		t.Fatalf("create csqtt inbound: %v", err)
+	}
+	csqttEdit := model.Inbound{
+		Id:       csqttInit.Id,
+		UserId:   1,
+		Tag:      "csqtt-1",
+		Enable:   true,
+		Port:     46000,
+		Protocol: model.Csqtt,
+		Settings: `{"listenAddr":"0.0.0.0:46000","password":"pw1"}`,
+	}
+	svc.normalizeCsqttSettings(&csqttEdit)
+	var csqttCfg tunnel.CsqttConfig
+	if err := json.Unmarshal([]byte(csqttEdit.Settings), &csqttCfg); err != nil {
+		t.Fatalf("unmarshal csqtt: %v", err)
+	}
+	if csqttCfg.WebPass != "fixed-web-pass" {
+		t.Fatalf("csqtt webPass rotated/lost = %q, want fixed-web-pass", csqttCfg.WebPass)
+	}
+	if csqttCfg.ConfigDir != "/opt/csqtt" {
+		t.Fatalf("csqtt configDir lost = %q, want /opt/csqtt", csqttCfg.ConfigDir)
+	}
+
+	mdnsInit := model.Inbound{
+		UserId:   1,
+		Tag:      "masterdns-1",
+		Enable:   true,
+		Port:     53,
+		Protocol: model.Masterdns,
+		Settings: `{"domains":"t.example.com","secret":"sec","configDir":"/opt/mdns"}`,
+	}
+	if err := database.GetDB().Create(&mdnsInit).Error; err != nil {
+		t.Fatalf("create masterdns inbound: %v", err)
+	}
+	mdnsEdit := model.Inbound{
+		Id:       mdnsInit.Id,
+		UserId:   1,
+		Tag:      "masterdns-1",
+		Enable:   true,
+		Port:     53,
+		Protocol: model.Masterdns,
+		Settings: `{"domains":"t.example.com","secret":"sec"}`,
+	}
+	svc.normalizeMasterdnsSettings(&mdnsEdit)
+	var mdnsCfg tunnel.MasterdnsConfig
+	if err := json.Unmarshal([]byte(mdnsEdit.Settings), &mdnsCfg); err != nil {
+		t.Fatalf("unmarshal masterdns: %v", err)
+	}
+	if mdnsCfg.ConfigDir != "/opt/mdns" {
+		t.Fatalf("masterdns configDir lost = %q, want /opt/mdns", mdnsCfg.ConfigDir)
 	}
 }

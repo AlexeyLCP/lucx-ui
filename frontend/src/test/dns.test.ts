@@ -94,4 +94,11 @@ describe('DnsServerObjectSchema port defaulting', () => {
     });
     expect(parsed.port).toBe(8443);
   });
+
+  it('omits port for localhost and fakedns', () => {
+    for (const address of ['localhost', 'fakedns', 'LOCALHOST', 'FakeDNS']) {
+      const parsed = DnsServerObjectSchema.parse({ address });
+      expect(parsed.port, `unexpected default port for ${address}`).toBeUndefined();
+    }
+  });
 });

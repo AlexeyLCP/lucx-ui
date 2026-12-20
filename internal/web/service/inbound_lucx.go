@@ -499,6 +499,18 @@ func (s *InboundService) normalizeCsqttSettings(inbound *model.Inbound) {
 	if !ok {
 		return
 	}
+	if inbound.Id != 0 {
+		if old, err := s.GetInbound(inbound.Id); err == nil && old.Id != 0 {
+			if oldCfg, oldOK := tunnel.CsqttConfigFromInbound(old); oldOK {
+				if strings.TrimSpace(cfg.WebPass) == "" {
+					cfg.WebPass = oldCfg.WebPass
+				}
+				if strings.TrimSpace(cfg.ConfigDir) == "" {
+					cfg.ConfigDir = oldCfg.ConfigDir
+				}
+			}
+		}
+	}
 	cfg = cfg.Merge()
 	if c2, err := cfg.EnsurePassword(); err == nil {
 		cfg = c2
@@ -526,6 +538,15 @@ func (s *InboundService) normalizeMasterdnsSettings(inbound *model.Inbound) {
 	cfg, ok := tunnel.MasterdnsConfigFromInbound(inbound)
 	if !ok {
 		return
+	}
+	if inbound.Id != 0 {
+		if old, err := s.GetInbound(inbound.Id); err == nil && old.Id != 0 {
+			if oldCfg, oldOK := tunnel.MasterdnsConfigFromInbound(old); oldOK {
+				if strings.TrimSpace(cfg.ConfigDir) == "" {
+					cfg.ConfigDir = oldCfg.ConfigDir
+				}
+			}
+		}
 	}
 	cfg = cfg.Merge()
 	if c2, err := cfg.EnsureSecret(); err == nil {
@@ -1083,8 +1104,12 @@ func (s *InboundService) normalizeGatewaySettings(inbound *model.Inbound) {
 	// died and the panel fronted by the gateway dropped its session.
 	if old, err := s.GetInbound(inbound.Id); err == nil && old.Id != 0 {
 		if oldCfg, oldOK := tunnel.GatewayConfigFromInbound(old); oldOK && oldCfg.Applied() && !cfg.Applied() {
+			var rawFields map[string]json.RawMessage
+			_ = json.Unmarshal([]byte(inbound.Settings), &rawFields)
 			oldCfg.PublicHost = cfg.PublicHost
-			oldCfg.Enabled = cfg.Enabled
+			if _, hasEnabled := rawFields["enabled"]; hasEnabled {
+				oldCfg.Enabled = cfg.Enabled
+			}
 			cfg = oldCfg
 		}
 	}
