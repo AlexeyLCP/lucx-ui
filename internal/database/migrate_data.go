@@ -67,6 +67,10 @@ func migrationModels() []any {
 		&model.XrayTrafficReceipt{},
 		&model.ClientTrafficWindow{},
 		&model.ClientChangeLog{},
+		// LUCX-HOOK: AWG and sidecar outbound tables.
+		&model.AwgOutbound{},
+		&model.SidecarOutbound{},
+		// END LUCX-HOOK
 	}
 }
 

@@ -7,8 +7,11 @@
 package tunnel
 
 import (
+	"context"
 	"net"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 )
@@ -90,5 +93,82 @@ func TestInstanceFingerprintIncludesRoute(t *testing.T) {
 	b := Instance{Core: Qwdtt, Key: QwdttKey, Args: []string{"-listen", "x"}, RouteThroughXray: true, TunName: "tun1", RouteTable: 1901}
 	if a.Fingerprint() == b.Fingerprint() {
 		t.Fatal("fingerprint must change when routeThroughXray toggles")
+	}
+}
+
+func TestParseLookupTables(t *testing.T) {
+	out := "0:\tfrom all lookup local\n32764:\tfrom all iif wdtt0 lookup 1935\n32765:\tfrom all iif wdtt0 lookup 1935\n32766:\tfrom all iif wdtt0 lookup 1901\n"
+	got := parseLookupTables(out)
+	if len(got) != 2 || got[0] != 1935 || got[1] != 1901 {
+		t.Fatalf("parseLookupTables = %v, want [1935 1901]", got)
+	}
+}
+
+func TestCancelManagedRouteWaitsForGoroutine(t *testing.T) {
+	rctx, rcancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	var finished atomic.Bool
+	go func() {
+		defer close(done)
+		<-rctx.Done()
+		time.Sleep(25 * time.Millisecond)
+		finished.Store(true)
+	}()
+	mc := &managed{routeCancel: rcancel, routeDone: done}
+	cancelManagedRoute(mc)
+	if !finished.Load() {
+		t.Fatal("cancelManagedRoute returned before the background routing goroutine exited")
+	}
+	if mc.routeCancel != nil || mc.routeDone != nil {
+		t.Fatal("cancelManagedRoute must clear routeCancel and routeDone")
+	}
+}
+
+func TestTableReferencedByOtherCorePreservesSharedTable(t *testing.T) {
+	cases := []struct {
+		name    string
+		table   int
+		cleared []string
+		rules   map[string]string
+		want    bool
+	}{
+		{
+			name:    "qwdtt clearing 1910 keeps table while csqtt1 uses it",
+			table:   1910,
+			cleared: []string{qwdttIfaceWG, qwdttIfaceRaw},
+			rules:   map[string]string{csqttIface: "32765:\tfrom all iif csqtt1 lookup 1910\n"},
+			want:    true,
+		},
+		{
+			name:    "csqtt clearing 1910 keeps table while wdtt0 uses it",
+			table:   1910,
+			cleared: []string{csqttIface},
+			rules:   map[string]string{qwdttIfaceWG: "32765:\tfrom all iif wdtt0 lookup 1910\n"},
+			want:    true,
+		},
+		{
+			name:    "csqtt clearing 1910 flushes when qwdtt uses another table",
+			table:   1910,
+			cleared: []string{csqttIface},
+			rules:   map[string]string{qwdttIfaceWG: "32765:\tfrom all iif wdtt0 lookup 1935\n"},
+			want:    false,
+		},
+		{
+			name:    "qwdtt clearing 1935 flushes when csqtt uses 1910",
+			table:   1935,
+			cleared: []string{qwdttIfaceWG, qwdttIfaceRaw},
+			rules:   map[string]string{csqttIface: "32765:\tfrom all iif csqtt1 lookup 1910\n"},
+			want:    false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := tableReferencedByOtherCore(tc.table, tc.cleared, func(iface string) (string, error) {
+				return tc.rules[iface], nil
+			})
+			if got != tc.want {
+				t.Fatalf("tableReferencedByOtherCore(%d, %v) = %v, want %v", tc.table, tc.cleared, got, tc.want)
+			}
+		})
 	}
 }
