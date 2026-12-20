@@ -13,6 +13,9 @@ package scanguard
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -74,6 +77,12 @@ type Config struct {
 	// blocklist before install; Whitelist is the static (hand-typed) part.
 	WhitelistSources []string `json:"whitelistSources"`
 	Whitelist        []string `json:"whitelist"`
+	// MaxPrefixes is the anomalous-growth guard (#272): when > 0 and a
+	// refresh collects more than this many prefixes, the whole refresh
+	// aborts and the previous sets stay installed. The service sets it
+	// from the last successful install count (2×) on the AUTO-refresh path
+	// only; operator-initiated applies skip the guard. Not persisted.
+	MaxPrefixes int `json:"-"`
 }
 
 // DefaultConfig returns a config with the community blocklist bundle and the
@@ -291,6 +300,14 @@ func Collect(cfg Config) (v4, v6 []netip.Prefix, skipped int, err error) {
 	// stable order (the ipset restore sorts again on its own).
 	slices.SortFunc(v4, netip.Prefix.Compare)
 	slices.SortFunc(v6, netip.Prefix.Compare)
+	// Anomalous-growth guard (#272): a poisoned or hijacked source that
+	// suddenly lists orders of magnitude more subnets must not install —
+	// the refresh aborts and the previous sets stay in place.
+	if cfg.MaxPrefixes > 0 && len(v4)+len(v6) > cfg.MaxPrefixes {
+		return nil, nil, 0, fmt.Errorf(
+			"anomalous list growth: %d prefixes collected, over the %d guard — refresh aborted, previous sets kept",
+			len(v4)+len(v6), cfg.MaxPrefixes)
+	}
 	return v4, v6, skipped, nil
 }
 
@@ -298,15 +315,47 @@ func fetchPrefixList(src string) (map[netip.Prefix]struct{}, int, error) {
 	if src == "" {
 		return nil, 0, errors.New("empty list source")
 	}
-	body, fetchErr := httpFetch(src)
+	url, wantSHA := splitSourceChecksum(src)
+	body, fetchErr := httpFetch(url)
 	if fetchErr != nil {
 		return nil, 0, fmt.Errorf("source %s: %w", src, fetchErr)
+	}
+	if wantSHA != "" {
+		sum := sha256.Sum256(body)
+		got := hex.EncodeToString(sum[:])
+		if subtle.ConstantTimeCompare([]byte(got), []byte(wantSHA)) != 1 {
+			return nil, 0, fmt.Errorf(
+				"source %s: content checksum mismatch (got %s, pinned %s) — refresh aborted",
+				src, got, wantSHA)
+		}
 	}
 	pfx, listSkipped, parseErr := parsePrefixList(string(body))
 	if parseErr != nil {
 		return nil, listSkipped, fmt.Errorf("source %s is not a CIDR list: %w", src, parseErr)
 	}
 	return pfx, listSkipped, nil
+}
+
+// splitSourceChecksum splits the optional `url@<64-hex-sha256>` pin (#272).
+// Only a trailing @ followed by exactly 64 hex characters pins the source —
+// anything else (including URLs with userinfo) is a plain URL, so a typo'd
+// checksum cannot silently disable verification elsewhere. Empty pin when
+// unpinned.
+func splitSourceChecksum(src string) (url, wantSHA string) {
+	at := strings.LastIndexByte(src, '@')
+	if at < 0 {
+		return src, ""
+	}
+	suffix := src[at+1:]
+	if len(suffix) != 64 {
+		return src, ""
+	}
+	for _, r := range suffix {
+		if !strings.ContainsRune("0123456789abcdefABCDEF", r) {
+			return src, ""
+		}
+	}
+	return src[:at], strings.ToLower(suffix)
 }
 
 // Apply runs Collect, atomically swaps the ipset sets and ensures the INPUT

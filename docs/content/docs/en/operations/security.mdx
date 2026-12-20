@@ -57,6 +57,19 @@ port, and your inbound ports. The `x-ui` menu (**23 — Firewall Management**) w
 
 ## Network tuning (BBR)
 
+## Build provenance
+
+LucX-UI release tarballs are built by GitHub Actions (CGO, Bootlin musl
+toolchain). The [SourceCraft mirror](https://sourcecraft.dev/alexeylcp/lucx-ui)
+builds and tags **independently** — the two pipelines do not share a signed
+manifest, so treat them as separate build provenances. To verify that a
+Yandex-mirror tarball matches its GitHub counterpart, compare the
+`sha256` published next to each artifact (`*.tar.gz.sha256`) and the
+sidecar hashes in `bin/lucx-pins.txt` shipped inside both. A mismatch is
+worth reporting before use. Install/update scripts verify every tarball
+and sidecar against the published checksums and skip (never fail
+protection) on a mismatch.
+
 The `x-ui` menu (**26 — Enable BBR**) toggles Google's BBR congestion control
 (`net.ipv4.tcp_congestion_control = bbr`, `net.core.default_qdisc = fq`), which
 often improves throughput on congested links.

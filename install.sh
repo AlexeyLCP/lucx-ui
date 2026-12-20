@@ -326,15 +326,26 @@ lucx_parse_args() {
                 LUCX_BIND_IP="${1#--ip=}"
                 shift
                 ;;
+            --no-reboot)
+                XUI_AWG_AUTO_REBOOT=0
+                shift
+                ;;
+            --no-sysctl)
+                LUCX_HOST_TUNE=0
+                shift
+                ;;
             -h | --help)
-                echo "Usage: install.sh [--yandex|--github] [--token PAT] [--ip ADDR] [version]"
+                echo "Usage: install.sh [--yandex|--github] [--token PAT] [--ip ADDR] [--no-reboot] [--no-sysctl] [version]"
                 echo "  --yandex   install from SourceCraft (Yandex)"
                 echo "  --github   install from GitHub (default)"
                 echo "  --token    SourceCraft PAT (private repo / API)"
                 echo "  --ip       public IPv4 the panel should use (multi-IP VPS: pick"
                 echo "             the IP your domain/cert points at, not the default one)"
+                echo "  --no-reboot  never auto-reboot after an AWG kernel upgrade; the"
+                echo "               marker stays and a manual reboot finishes it"
+                echo "  --no-sysctl  skip the host tuning script (sysctl buffers, limits)"
                 echo "  version    tag, e.g. v3.7.0-lucx.172 or dev-latest"
-                echo "Env: LUCX_SOURCE LUCX_SC_TOKEN LUCX_SC_ORG LUCX_SC_REPO LUCX_BIND_IP"
+                echo "Env: LUCX_SOURCE LUCX_SC_TOKEN LUCX_SC_ORG LUCX_SC_REPO LUCX_BIND_IP XUI_AWG_AUTO_REBOOT=0 LUCX_HOST_TUNE=0"
                 exit 0
                 ;;
             -*)
@@ -2586,18 +2597,28 @@ install_x-ui() {
 │  ${blue}x-ui uninstall${plain}    - Uninstall                        │
 └───────────────────────────────────────────────────────┘"
     # LUCX-HOOK: deferred reboot after AWG kernel upgrade (never mid-script).
+    # Opt-out (#272): --no-reboot / XUI_AWG_AUTO_REBOOT=0 keeps the marker file
+    # and finishes with instructions — a production host must not bounce
+    # unannounced; the next install/update run picks the marker up again.
     if [[ -f /etc/x-ui/.awg-reboot-needed ]]; then
-        rm -f /etc/x-ui/.awg-reboot-needed
-        if [[ -d /run/systemd/system ]]; then
+        if [[ "${XUI_AWG_AUTO_REBOOT:-1}" == "0" ]]; then
             echo ""
-            echo -e "${yellow}AWG: new kernel installed — rebooting in 10s so amneziawg loads.${plain}"
-            echo -e "${yellow}Panel install is complete; AWG module is already built for the new kernel.${plain}"
-            sleep 10
-            reboot || echo -e "${red}Reboot failed — please reboot the server manually so the AWG module loads.${plain}"
+            echo -e "${yellow}AWG: new kernel installed. AUTO-REBOOT DISABLED (--no-reboot / XUI_AWG_AUTO_REBOOT=0).${plain}"
+            echo -e "${yellow}Reboot manually when convenient so the amneziawg module loads; the marker file is kept.${plain}"
         else
-            echo ""
-            echo -e "${yellow}AWG: new kernel installed, but no systemd init detected (container?).${plain}"
-            echo -e "${yellow}Reboot the host manually so the amneziawg module loads.${plain}"
+            rm -f /etc/x-ui/.awg-reboot-needed
+            if [[ -d /run/systemd/system ]]; then
+                echo ""
+                echo -e "${yellow}AWG: new kernel installed — rebooting in 10s so amneziawg loads.${plain}"
+                echo -e "${yellow}Panel install is complete; AWG module is already built for the new kernel.${plain}"
+                echo -e "${yellow}Cancel with: XUI_AWG_AUTO_REBOOT=0 or --no-reboot (Ctrl+C now).${plain}"
+                sleep 10
+                reboot || echo -e "${red}Reboot failed — please reboot the server manually so the AWG module loads.${plain}"
+            else
+                echo ""
+                echo -e "${yellow}AWG: new kernel installed, but no systemd init detected (container?).${plain}"
+                echo -e "${yellow}Reboot the host manually so the amneziawg module loads.${plain}"
+            fi
         fi
     fi
     # Fork bookkeeping (SourceCraft install-source marker). Guarded with

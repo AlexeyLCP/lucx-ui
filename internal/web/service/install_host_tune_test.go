@@ -33,6 +33,24 @@ func TestInstallScriptWiresHostTune(t *testing.T) {
 		t.Fatal("opt-out gate missing")
 	}
 
+	// Issue #272: the AWG auto-reboot must be opt-out-able (--no-reboot /
+	// XUI_AWG_AUTO_REBOOT=0) and keep the marker file so a manual reboot
+	// finishes it; the flag must gate BEFORE the marker is removed.
+	idxReboot := strings.Index(got, "XUI_AWG_AUTO_REBOOT:-1")
+	if idxReboot < 0 {
+		t.Fatal("install.sh lost the auto-reboot opt-out gate")
+	}
+	idxRm := strings.Index(got, "rm -f /etc/x-ui/.awg-reboot-needed")
+	if idxRm < 0 || idxRm < idxReboot {
+		t.Fatal("the marker removal must sit behind the opt-out gate")
+	}
+	if !strings.Contains(got, "AUTO-REBOOT DISABLED") || !strings.Contains(got, "--no-sysctl") {
+		t.Fatal("install.sh lost the opt-out messaging/flags")
+	}
+	if !strings.Contains(got, "--no-reboot") || !strings.Contains(got, "--no-sysctl") {
+		t.Fatal("install.sh lost the opt-out flags")
+	}
+
 	script, err := os.ReadFile("../../../bin/lucx-host-tune.sh")
 	if err != nil {
 		t.Fatal(err)

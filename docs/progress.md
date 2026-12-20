@@ -1,5 +1,47 @@
 # LucX-UI — Progress
 
+## lucx.425 — feat(scanguard): list auth pins + growth guard; installer opt-outs (#272)
+
+Four more #272 items closed; the tracker is down to one open item
+(naive per-client rotation).
+
+- **List auth (#272-1):** a source may pin its content — `https://host/list@<64-hex-sha256>`
+  — and a fetched body whose digest differs aborts the refresh (fail-safe
+  keeps the previous sets; constant-time compare). Only a trailing `@` +
+  exactly 64 hex chars pins, so a typo'd checksum cannot silently disable
+  verification elsewhere and userinfo URLs stay plain. Plus the
+  **anomalous-growth guard**: the auto-refresh path sets `MaxPrefixes = 2×`
+  the last successful install count — a poisoned mirror that suddenly lists
+  an order of magnitude more subnets aborts and keeps the old sets.
+  Operator-initiated applies (Save/ForceRefresh) skip the guard by design.
+  Guard error lands in `lastError` → the UI alert. Tooltips (EN/RU)
+  document the pin syntax. Tests: `list_trust_test.go` — pin split rules
+  (hex/userinfo/plain), verify + poisoned-mirror abort, guard over/at/off.
+- **Installer opt-outs (#272-4):** `install.sh --no-reboot` /
+  `XUI_AWG_AUTO_REBOOT=0` no longer bounces the host after an AWG kernel
+  upgrade — the marker file is kept and a manual-reboot instruction prints
+  (the next install/update picks it up again); `--no-sysctl` skips the host
+  tune script (same as the existing `LUCX_HOST_TUNE=0`). Both documented in
+  `--help`. `update.sh` already never auto-rebooted. Pin test extended:
+  the gate must sit before the marker removal, flags must exist.
+- **Build cross-verify (#272-5, docs route):** "Build provenance" sections
+  (EN/RU) in the security docs explicitly document that GitHub and
+  SourceCraft builds are independent provenances and how to compare them
+  (per-artifact `*.tar.gz.sha256` + `bin/lucx-pins.txt` sidecar hashes).
+- **Staleness (#272-2):** re-verified as already present —
+  `lastUpdated`/`lastError` persist and surface in the status UI
+  (alert + "Last list update" row); the tracker comment was over-eager
+  calling it open.
+
+**Still open (#272):** naive per-client credential rotation (salt/epoch).
+**Gates:** scanguard + service targeted suites, race-test on the heartbeat
+suite green (CI red pair fixed in lucx.424's follow-up: docs spec sync +
+background-DB drain), go build/vet, gofumpt.
+
+**lucxVersion:** lucx.425
+
+---
+
 ## lucx.424 — feat(mrtt): MRTT sidecar inbound — stage 1 (issue #278)
 
 Stage 1 of the accepted MRTT integration (#278, Aitamij's homework + live

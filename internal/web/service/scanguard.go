@@ -28,6 +28,7 @@ const (
 	scanguardWhitelistKey        = "scanguardWhitelist"
 	scanguardLastUpdatedKey      = "scanguardLastUpdated"
 	scanguardLastErrorKey        = "scanguardLastError"
+	scanguardLastPrefixesKey     = "scanguardLastPrefixes"
 )
 
 // how often the reconcile job is allowed to re-fetch the lists; rules are
@@ -221,7 +222,21 @@ func (s *ScanguardService) Reconcile() {
 	if st.RulesV4 && (st.V4Entries > 0 || st.V6Entries > 0) && st.KeepOk && !s.refreshDue() {
 		return
 	}
+	// The auto-refresh is the only path an attacker can influence without an
+	// operator action, so it alone carries the anomalous-growth guard (#272):
+	// more than 2× the last successful install aborts and keeps the old sets.
+	if last, ok, err := scanguardSetting(scanguardLastPrefixesKey); err == nil && ok {
+		if n, parseErr := strconv.Atoi(strings.TrimSpace(last)); parseErr == nil && n > 0 {
+			cfg.MaxPrefixes = n * 2
+		}
+	}
 	res, err := scanguard.Apply(cfg, ports)
+	if err == nil {
+		if err := saveScanguardSetting(scanguardLastPrefixesKey,
+			strconv.Itoa(res.V4+res.V6)); err != nil {
+			logger.Warning("scanguard: persist lastPrefixes:", err)
+		}
+	}
 	logApplied(res, err)
 	s.recordResult(true, err)
 }

@@ -3438,7 +3438,7 @@
         "title": "Configuration",
         "enabled": "Enable scanner guard",
         "sources": "List sources (one URL per line)",
-        "sourcesTip": "HTTPS text files with one CIDR or IP per line; # comments allowed. A single broken line or an unreachable source aborts the refresh and keeps the previous blocklist.",
+        "sourcesTip": "HTTPS text files with one CIDR or IP per line; # comments allowed. A single broken line or an unreachable source aborts the refresh and keeps the previous blocklist. Pin a source with @<sha256 of the file> (e.g. https://host/list.txt@9f86d0…) — a fetched body whose digest differs aborts the refresh.",
         "whitelist": "Whitelist (one CIDR or IP per line)",
         "whitelistTip": "Subnets that must never be blocked — your home IP, the hoster's admin ranges. Exact or contained CIDRs are excluded before install.",
         "whitelistSources": "Whitelist sources (HTTPS URLs)",
