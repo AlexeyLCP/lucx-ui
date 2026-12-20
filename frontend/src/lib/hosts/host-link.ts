@@ -65,22 +65,31 @@ export function hostToExternalProxyEntry(host: HostLinkInput): ExternalProxyEntr
   };
 }
 
-function splitAdvertisedHost(value: string, inboundPort: number): [string, number] {
+function splitAdvertisedHost(value: string): [string, number | null] {
   const host = value.trim();
   if (host.split(':').length > 2 && !host.includes('[')) {
-    return [host, inboundPort];
+    return [host, null];
   }
   const lastColon = host.lastIndexOf(':');
   if (lastColon !== -1 && lastColon < host.length - 1) {
     const portStr = host.slice(lastColon + 1);
     if (/^\d+$/.test(portStr)) {
       const port = Number(portStr);
-      if (port >= 0 && port <= 65535) {
+      if (port >= 1 && port <= 65535) {
         let addr = host.slice(0, lastColon);
         if (addr.startsWith('[') && addr.endsWith(']')) {
           addr = addr.slice(1, -1);
         }
         return [addr, port];
+      }
+      // Strip an invalid `:0` suffix so it does not leak into the hostname;
+      // the caller falls back to record.port or inboundPort.
+      if (port === 0) {
+        let addr = host.slice(0, lastColon);
+        if (addr.startsWith('[') && addr.endsWith(']')) {
+          addr = addr.slice(1, -1);
+        }
+        return [addr, null];
       }
     }
   }
@@ -88,7 +97,7 @@ function splitAdvertisedHost(value: string, inboundPort: number): [string, numbe
   if (addr.startsWith('[') && addr.endsWith(']')) {
     addr = addr.slice(1, -1);
   }
-  return [addr, inboundPort];
+  return [addr, null];
 }
 
 function randomSni(snis: string[]): string {
@@ -165,11 +174,11 @@ export function hostEndpointsFor(
     };
 
     for (const value of record.hosts) {
-      const [address, fromAddr] = splitAdvertisedHost(value, inboundPort);
-      // Port precedence: the address suffix first, then the host record's port
-      // (same fallback the backend uses), then the inbound's own port.
-      const port =
-        fromAddr !== inboundPort || !record.port || record.port <= 0 ? fromAddr : record.port;
+      const [address, explicitPort] = splitAdvertisedHost(value);
+      // Port precedence: explicit address suffix first (even when it equals
+      // inboundPort), then the host record's port, then the inbound's own port.
+      const fallbackPort = record.port && record.port > 0 ? record.port : inboundPort;
+      const port = explicitPort ?? fallbackPort;
       const dest = address || defaultDest;
       if (isCIDR(dest)) {
         const count = Math.min(Math.max(record.randomCount ?? 1, 1), MAX_RANDOM_CIDR_COUNT);
