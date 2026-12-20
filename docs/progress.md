@@ -1,5 +1,46 @@
 # LucX-UI — Progress
 
+## lucx.423 — merge: Aitamij audit wave #292–#298 + #301 (8 of 10 PRs)
+
+The cross-audit series (#291) by Aitamij — reviewed against upstream
+MHSanaei/3x-ui maintainer feedback (#7696–#7699) — merged to main with merge
+commits (history untouched). Skim review found no Rule-0 red flags; local
+gates on the merged tree: go build/vet, service + tunnel tests, frontend
+typecheck + adapter vitest green.
+
+- **#292** runtime hardening: plugin API deny-list, AWG PostUp under `set -e`,
+  qwdtt routing race + table reset, `/server/getCertHash` in the panel-api
+  blocklist, orphan test isolation.
+- **#293** security: HTML sub pages, plugin archive extraction paths,
+  install/update/cert script hardening (compatibility-breaking bits rolled
+  back per upstream review — e.g. no unconditional enforceHwid on
+  `/awg/:subid`).
+- **#294** backend/tunnel/DB runtime fixes (SQLite dump, amneziawgnet).
+- **#295** frontend HIGH: `vpn://` decoder, WG/AWG form guards, keypair
+  validation, sidecar link-key leak on re-parse.
+- **#296** medium backend: session epoch, locks, upload limits, SQLite pool
+  PRAGMAs (busy_timeout/cache/mmap via ConnectHook), `sqlDB` leak on ping
+  failure.
+- **#297** medium frontend: link parser/generators, rule-form coercion,
+  WS/CSRF races, async cancellation.
+- **#298** LOW cleanup: supportUrl aligned with backend `EnsureURLScheme`,
+  roscomvpn 1 MiB body limit restored.
+- **#301** olcRTC core v0.18.0 + VK Teams (vkteams) provider.
+
+**Held back (comments posted on the PRs):**
+- **#312** — SSRF hardening breaks `TestNodeSync/enrolled_with_admin_token`
+  (31s deadline, enroll never lands while the node-sync-token path passes on
+  the same stand): the new private/loopback dial filter catches the internal
+  panel→node admin-enroll call. Needs an internal-caller exemption before
+  merge.
+- **#299** — mieru 3.41.0 deps PR conflicts with the dependabot wave
+  (go.mod/go.sum/package-lock); asked for a rebase keeping only
+  non-overlapping bumps.
+
+**lucxVersion:** lucx.423
+
+---
+
 ## lucx.422 — fix(xray): a Telemt inbound no longer kills the whole Xray config (#300)
 
 Tester report (VozdyxSky, #300, with the root cause already pinpointed):
