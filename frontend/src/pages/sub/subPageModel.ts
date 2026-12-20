@@ -1,3 +1,5 @@
+import { Base64 } from '@/utils';
+
 const DAY_MS = 86_400_000;
 
 export type SubStatus = 'active' | 'unlimited' | 'expired' | 'depleted' | 'disabled';
@@ -81,7 +83,7 @@ export function buildSubApps({
     ios: [
       {
         name: 'Shadowrocket',
-        url: `shadowrocket://add/sub://${btoa(rocketSource)}?remark=${rocketRemark}`,
+        url: `shadowrocket://add/sub://${Base64.encode(rocketSource)}?remark=${rocketRemark}`,
       },
       v2box,
       { name: 'Streisand', url: `streisand://import/${encSub}` },
