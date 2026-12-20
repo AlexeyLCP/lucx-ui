@@ -17,10 +17,14 @@ func TestGetXrayConfig_ExcludesTelemtInbound(t *testing.T) {
 	useTestRuntimeManager(t).SetLocalRuntimeOverride(&fakeNodeRuntime{})
 	db := database.GetDB()
 
-	vless := &model.Inbound{UserId: 1, Tag: "in-32111-vless", Enable: true, Port: 32111, Protocol: model.VLESS,
-		Settings: `{"clients":[],"decryption":"none"}`, StreamSettings: `{"network":"tcp","security":"none"}`}
-	telemt := &model.Inbound{UserId: 1, Tag: "in-32112-telemt", Enable: true, Port: 32112, Protocol: model.Telemt,
-		Settings: `{"clients":[{"email":"tg@x","secret":"ee16000000000000000000000000000000000000000000000000000000000000","enable":true}],"tlsDomain":"telegram.example"}`}
+	vless := &model.Inbound{
+		UserId: 1, Tag: "in-32111-vless", Enable: true, Port: 32111, Protocol: model.VLESS,
+		Settings: `{"clients":[],"decryption":"none"}`, StreamSettings: `{"network":"tcp","security":"none"}`,
+	}
+	telemt := &model.Inbound{
+		UserId: 1, Tag: "in-32112-telemt", Enable: true, Port: 32112, Protocol: model.Telemt,
+		Settings: `{"clients":[{"email":"tg@x","secret":"ee16000000000000000000000000000000000000000000000000000000000000","enable":true}],"tlsDomain":"telegram.example"}`,
+	}
 	for _, ib := range []*model.Inbound{vless, telemt} {
 		if err := db.Create(ib).Error; err != nil {
 			t.Fatalf("create %s inbound: %v", ib.Protocol, err)
