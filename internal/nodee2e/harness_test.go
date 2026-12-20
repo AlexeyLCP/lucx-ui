@@ -5,6 +5,7 @@ package nodee2e
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -16,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -39,24 +41,46 @@ func panelBinary(t *testing.T) string {
 }
 
 type panel struct {
-	t      *testing.T
-	name   string
-	bin    string
-	dir    string
-	port   int
-	token  string
-	cmd    *exec.Cmd
-	logOut *os.File
+	t            *testing.T
+	name         string
+	bin          string
+	dir          string
+	port         int
+	token        string
+	cmd          *exec.Cmd
+	logOut       *os.File
+	reservations []net.Listener
+	done         chan struct{}
+}
+
+// A port allocated for one test fixture must not be reallocated when its panel is stopped.
+var allocatedPorts sync.Map
+
+func reservePort(t *testing.T) (net.Listener, int) {
+	t.Helper()
+	for range 100 {
+		l, err := net.Listen("tcp", ":0")
+		if err != nil {
+			t.Fatalf("reserve port: %v", err)
+		}
+		port := l.Addr().(*net.TCPAddr).Port
+		if _, used := allocatedPorts.LoadOrStore(port, struct{}{}); !used {
+			t.Cleanup(func() { _ = l.Close() })
+			return l, port
+		}
+		_ = l.Close()
+	}
+	t.Fatal("could not reserve an unused TCP port")
+	return nil, 0
 }
 
 func freePort(t *testing.T) int {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("free port: %v", err)
+	l, port := reservePort(t)
+	if err := l.Close(); err != nil {
+		t.Fatal(err)
 	}
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port
+	return port
 }
 
 func (p *panel) env() []string {
@@ -107,7 +131,9 @@ var sharedDBMu sync.Mutex
 
 func preparePanel(t *testing.T, bin, name string) *panel {
 	t.Helper()
-	p := &panel{t: t, name: name, bin: bin, dir: t.TempDir(), port: freePort(t)}
+	web, port := reservePort(t)
+	sub, subPort := reservePort(t)
+	p := &panel{t: t, name: name, bin: bin, dir: t.TempDir(), port: port, reservations: []net.Listener{web, sub}}
 	for _, d := range []string{"db", "log", "bin"} {
 		if err := os.MkdirAll(filepath.Join(p.dir, d), 0o755); err != nil {
 			t.Fatal(err)
@@ -121,7 +147,7 @@ func preparePanel(t *testing.T, bin, name string) *panel {
 	}
 	db := database.GetDB()
 	db.Exec("DELETE FROM settings WHERE key = ?", "subPort")
-	if err := db.Exec("INSERT INTO settings(key, value) VALUES (?, ?)", "subPort", strconv.Itoa(freePort(t))).Error; err != nil {
+	if err := db.Exec("INSERT INTO settings(key, value) VALUES (?, ?)", "subPort", strconv.Itoa(subPort)).Error; err != nil {
 		t.Fatalf("%s: set subPort: %v", name, err)
 	}
 	if err := database.CloseDB(); err != nil {
@@ -142,10 +168,26 @@ func (p *panel) start() {
 	p.cmd.Env = p.env()
 	p.cmd.Stdout = logOut
 	p.cmd.Stderr = logOut
+	for _, reservation := range p.reservations {
+		if err := reservation.Close(); err != nil {
+			p.t.Fatal(err)
+		}
+	}
+	p.reservations = nil
 	if err := p.cmd.Start(); err != nil {
 		p.t.Fatalf("%s: start: %v", p.name, err)
 	}
+	p.done = make(chan struct{})
+	go func(cmd *exec.Cmd, done chan struct{}) {
+		_ = cmd.Wait()
+		close(done)
+	}(p.cmd, p.done)
 	eventually(p.t, settleTimeout, p.name+" answers /server/status", func() (bool, string) {
+		select {
+		case <-p.done:
+			p.t.Fatalf("%s exited during startup: %v", p.name, p.cmd.ProcessState)
+		default:
+		}
 		env, err := p.try(http.MethodGet, "/panel/api/server/status", nil)
 		if err != nil {
 			return false, err.Error()
@@ -159,8 +201,9 @@ func (p *panel) stop() {
 		return
 	}
 	_ = p.cmd.Process.Kill()
-	_, _ = p.cmd.Process.Wait()
+	<-p.done
 	p.cmd = nil
+	p.done = nil
 	if p.logOut != nil {
 		_ = p.logOut.Close()
 		p.logOut = nil
@@ -173,6 +216,27 @@ func (p *panel) stop() {
 			}
 			p.t.Logf("---- %s stdout tail ----\n%s", p.name, tail)
 		}
+	}
+}
+
+func TestPreparedPanelKeepsPortReservedUntilStart(t *testing.T) {
+	bin := panelBinary(t)
+	first := newPanel(t, bin, "reserved-first")
+	second := newPanel(t, bin, "reserved-second")
+	if first.port == second.port {
+		t.Fatalf("both fixtures selected port %d", first.port)
+	}
+	for _, p := range []*panel{first, second} {
+		l, err := net.Listen("tcp", net.JoinHostPort("", strconv.Itoa(p.port)))
+		if err == nil {
+			_ = l.Close()
+			t.Fatalf("%s released port %d before startup", p.name, p.port)
+		}
+		if !errors.Is(err, syscall.EADDRINUSE) {
+			t.Fatalf("%s: expected reserved port, got %v", p.name, err)
+		}
+		p.start()
+		p.call(http.MethodGet, "/panel/api/server/status", nil)
 	}
 }
 
