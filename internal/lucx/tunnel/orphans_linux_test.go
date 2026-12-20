@@ -32,7 +32,7 @@ func TestKillStrayTunnelProcessesIgnoresEmptyInput(t *testing.T) {
 func TestKillStrayTunnelProcessesSparesUnrelatedNames(t *testing.T) {
 	proc := startNamedHelper(t, "not-a-tunnel-core")
 
-	if n := killStrayTunnelProcesses([]string{"/opt/x-ui/bin/caddy-naive-linux-amd64"}); n != 0 {
+	if n := killStrayTunnelProcesses([]string{proc.Path + "-other"}); n != 0 {
 		t.Fatalf("killStrayTunnelProcesses reported %d kill(s), want 0", n)
 	}
 	if !processAlive(proc.Process.Pid) {
@@ -70,10 +70,10 @@ func TestKillStrayTunnelProcessesMatchesAnyCore(t *testing.T) {
 	}()
 
 	paths := []string{
-		"/opt/x-ui/bin/caddy-naive-linux-amd64",
-		"/opt/x-ui/bin/olcrtc-linux-amd64",
+		proc.Path + "-first",
+		proc.Path + "-second",
 		proc.Path,
-		"/opt/x-ui/bin/trusttunnel-linux-amd64",
+		proc.Path + "-third",
 	}
 	sweepUntilKilled(t, paths, proc.Process.Pid)
 	select {
@@ -94,7 +94,8 @@ func TestKillStrayTunnelProcessesMatchesAcrossBinFolders(t *testing.T) {
 		close(done)
 	}()
 
-	sweepUntilKilled(t, []string{"/usr/local/x-ui/bin/tunnel/olcrtc-linux-amd64"}, proc.Process.Pid)
+	movedPath := filepath.Join("/usr/local/x-ui/bin/tunnel", filepath.Base(proc.Path))
+	sweepUntilKilled(t, []string{movedPath}, proc.Process.Pid)
 	select {
 	case <-done:
 	case <-time.After(10 * time.Second):
@@ -147,6 +148,8 @@ func TestProcExeBaseOnDeadPid(t *testing.T) {
 // /bin/sh and the sweep would never see the name under test.
 func startNamedHelper(t *testing.T, name string) *exec.Cmd {
 	t.Helper()
+	// Parallel test packages may run production orphan sweeps against real core names.
+	name = fmt.Sprintf("lucx-orphan-test-%d-%s", os.Getpid(), name)
 	sleep, err := exec.LookPath("sleep")
 	if err != nil {
 		t.Skipf("sleep binary not available: %v", err)
