@@ -333,8 +333,45 @@ func ufwSweepClose(closed map[int]bool) {
 		if !ufwLineOpensPort(line, closed) {
 			continue
 		}
-		_ = ufwRun("--force", "delete", strings.TrimSpace(strings.TrimPrefix(line, "ufw ")))
+		ruleArgs := splitUFWRuleArgs(strings.TrimPrefix(strings.TrimSpace(line), "ufw "))
+		if len(ruleArgs) == 0 {
+			continue
+		}
+		args := append([]string{"--force", "delete"}, ruleArgs...)
+		_ = ufwRun(args...)
 	}
+}
+
+// splitUFWRuleArgs splits a `ufw show added` rule body (after "ufw ") into
+// argv tokens while preserving single-quoted comment/app values.
+func splitUFWRuleArgs(s string) []string {
+	var args []string
+	var cur strings.Builder
+	inSingle := false
+	inToken := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == '\'' && !inSingle:
+			inSingle = true
+			inToken = true
+		case c == '\'' && inSingle:
+			inSingle = false
+		case !inSingle && (c == ' ' || c == '\t' || c == '\r' || c == '\n'):
+			if inToken {
+				args = append(args, cur.String())
+				cur.Reset()
+				inToken = false
+			}
+		default:
+			cur.WriteByte(c)
+			inToken = true
+		}
+	}
+	if inToken {
+		args = append(args, cur.String())
+	}
+	return args
 }
 
 // ufwAllowSpec keeps SSH as one 22/tcp rule. 22/udp is dropped: on some ufw

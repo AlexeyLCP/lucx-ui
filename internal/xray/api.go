@@ -864,6 +864,46 @@ func isShadowsocks2022Cipher(cipher string) bool {
 	return ok
 }
 
+func toUint32(v any) (uint32, bool) {
+	switch n := v.(type) {
+	case uint32:
+		return n, true
+	case int:
+		if n < 0 || int64(n) > math.MaxUint32 {
+			return 0, false
+		}
+		return uint32(n), true
+	case int64:
+		if n < 0 || n > math.MaxUint32 {
+			return 0, false
+		}
+		return uint32(n), true
+	case uint64:
+		if n > math.MaxUint32 {
+			return 0, false
+		}
+		return uint32(n), true
+	case float64:
+		if math.IsNaN(n) || math.IsInf(n, 0) || n < 0 || n > math.MaxUint32 {
+			return 0, false
+		}
+		return uint32(n), true
+	case json.Number:
+		if iv, err := n.Int64(); err == nil {
+			if iv < 0 || iv > math.MaxUint32 {
+				return 0, false
+			}
+			return uint32(iv), true
+		}
+		if fv, err := n.Float64(); err == nil && !math.IsNaN(fv) && !math.IsInf(fv, 0) && fv >= 0 && fv <= math.MaxUint32 {
+			return uint32(fv), true
+		}
+		return 0, false
+	default:
+		return 0, false
+	}
+}
+
 // buildUserAccount constructs the typed xray account for a user of the given
 // protocol. It returns (nil, nil) for protocols that cannot be altered live so
 // callers skip the AlterInbound call. WireGuard keys must be converted to the
@@ -908,8 +948,8 @@ func buildUserAccount(protocolName string, user map[string]any) (*serial.TypedMe
 			if testseedArr, ok := testseedVal.([]any); ok && len(testseedArr) >= 4 {
 				testseed := make([]uint32, len(testseedArr))
 				for i, v := range testseedArr {
-					if num, ok := v.(float64); ok {
-						testseed[i] = uint32(num)
+					if num, ok := toUint32(v); ok {
+						testseed[i] = num
 					}
 				}
 				vlessAccount.Testseed = testseed
@@ -918,9 +958,7 @@ func buildUserAccount(protocolName string, user map[string]any) (*serial.TypedMe
 			}
 		}
 		if testpreVal, ok := user["testpre"]; ok {
-			if testpre, ok := testpreVal.(float64); ok && testpre > 0 {
-				vlessAccount.Testpre = uint32(testpre)
-			} else if testpre, ok := testpreVal.(uint32); ok && testpre > 0 {
+			if testpre, ok := toUint32(testpreVal); ok && testpre > 0 {
 				vlessAccount.Testpre = testpre
 			}
 		}

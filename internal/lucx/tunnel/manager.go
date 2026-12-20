@@ -199,7 +199,9 @@ func clearManagedRouting(key string, mc *managed) {
 // work runs under managed.opMu, taken after mu has been released.
 type Manager struct {
 	mu       sync.Mutex
+	sweepMu  sync.Mutex
 	swept    bool
+	sweepFn  func([]string) int
 	keyLocks sync.Map
 	// sweepEnabled is set only on the shared instance built by GetManager.
 	// The orphan sweep SIGKILLs every process named like one of our cores,
@@ -280,17 +282,36 @@ func (m *Manager) sweepOrphans() {
 		m.mu.Unlock()
 		return
 	}
-	m.swept = true
 	m.mu.Unlock()
 
+	// Serialize the startup sweep so concurrent Ensure() waits without
+	// holding m.mu across /proc scanning.
+	m.sweepMu.Lock()
+	defer m.sweepMu.Unlock()
+
+	m.mu.Lock()
+	if m.swept || !m.sweepEnabled {
+		m.mu.Unlock()
+		return
+	}
+	sweepFn := m.sweepFn
+	m.mu.Unlock()
+
+	if sweepFn == nil {
+		sweepFn = killStrayTunnelProcesses
+	}
 	cores := append(All(), ClientCores()...)
 	paths := make([]string, 0, len(cores))
 	for _, core := range cores {
 		paths = append(paths, core.BinaryPath())
 	}
-	if n := killStrayTunnelProcesses(paths); n > 0 {
+	if n := sweepFn(paths); n > 0 {
 		logger.Warningf("tunnel: terminated %d orphaned sidecar process(es) from a previous run", n)
 	}
+
+	m.mu.Lock()
+	m.swept = true
+	m.mu.Unlock()
 }
 
 // Ensure converges one core toward the desired instance: disabled -> stopped
@@ -490,11 +511,18 @@ func removeManagedFiles(key string) {
 		core = Olcrtc
 	case strings.HasPrefix(key, "openflux-"):
 		core = Openflux
+	case strings.HasPrefix(key, "gateway-"):
+		core = Gateway
+	case strings.HasPrefix(key, "wgo-"):
+		core = Wgo
+	case strings.HasPrefix(key, "wgosocks-"):
+		core = Wgosocks
 	default:
 		return
 	}
 	paths := []string{configPathFor(key, core)}
 	if core == Anytls {
+		removeAnytlsAcct(key)
 		paths = append(paths,
 			filepath.Join(workDir(), key+"-cert.pem"),
 			filepath.Join(workDir(), key+"-key.pem"),
@@ -528,16 +556,24 @@ func removeManagedFiles(key string) {
 // single-credential sidecars that live in the shared work dir.
 func workDirFilesForSingleInstanceKey(key string) []string {
 	if strings.HasPrefix(key, "masterdns") {
-		return []string{key + ".toml", key + "-secret.txt"}
+		return []string{
+			filepath.Join(workDir(), key+".toml"),
+			filepath.Join(workDir(), key+"-secret.txt"),
+		}
 	}
 	if strings.HasPrefix(key, "aivpn") {
-		return []string{key + ".json"}
+		return []string{filepath.Join(workDir(), key+".json")}
 	}
 	return nil
 }
 
 func isMultiInstanceKey(key string) bool {
-	for _, p := range []string{"trusttunnel-", "mieru-", "naive-", "olcrtc-", "openflux-", "anytls-", "tproxycaddy-", "cover-", "tproxy-", "mtproxy-", "naiveout-", "mieruout-", "ttout-"} {
+	for _, p := range []string{
+		"trusttunnel-", "mieru-", "naive-", "olcrtc-", "openflux-",
+		"anytls-", "tproxycaddy-", "cover-", "tproxy-", "mtproxy-",
+		"telemt-", "mtproto-zig-", "gateway-", "wgo-", "wgosocks-",
+		"naiveout-", "mieruout-", "ttout-",
+	} {
 		if strings.HasPrefix(key, p) && len(key) > len(p) {
 			return true
 		}

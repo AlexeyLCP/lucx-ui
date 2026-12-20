@@ -416,6 +416,7 @@ func (j *TunnelJob) collectAnytlsTraffic() {
 		})
 	}
 	if len(targets) == 0 {
+		tunnel.GetManager().PruneAnytlsAccounting()
 		return
 	}
 	snaps := tunnel.GetManager().CollectAnytlsTraffic(targets)
