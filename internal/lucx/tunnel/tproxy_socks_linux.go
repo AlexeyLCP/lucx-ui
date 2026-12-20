@@ -75,18 +75,23 @@ var (
 	origDestLogGate = 10 * time.Second
 )
 
+func shouldLogOriginalDestFailure(now int64) bool {
+	for {
+		last := lastOrigDestLog.Load()
+		if last != 0 && now-last < int64(origDestLogGate) {
+			return false
+		}
+		if lastOrigDestLog.CompareAndSwap(last, now) {
+			return true
+		}
+	}
+}
+
 // logOriginalDestFailure warns at most once per 10 s per process: plain
 // (non-redirected) conns or a broken REDIRECT must not spam the panel log.
 func logOriginalDestFailure(c net.Conn, err error) {
-	now := time.Now().UnixNano()
-	for {
-		last := lastOrigDestLog.Load()
-		if now-last < int64(origDestLogGate) && !lastOrigDestLog.CompareAndSwap(last, now) {
-			return
-		}
-		if lastOrigDestLog.CompareAndSwap(last, now) {
-			break
-		}
+	if !shouldLogOriginalDestFailure(time.Now().UnixNano()) {
+		return
 	}
 	fam := "ipv4"
 	if ta, ok := c.LocalAddr().(*net.TCPAddr); ok && ta.IP.To4() == nil {

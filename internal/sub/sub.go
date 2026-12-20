@@ -590,7 +590,7 @@ func subDomainOrSite(domain string, site *httputil.ReverseProxy) gin.HandlerFunc
 			c.Abort()
 			return
 		}
-		if host != domain {
+		if !strings.EqualFold(strings.TrimSuffix(host, "."), strings.TrimSuffix(strings.TrimSpace(domain), ".")) {
 			site.ServeHTTP(c.Writer, c.Request)
 			c.Abort()
 			return
