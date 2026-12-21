@@ -344,6 +344,154 @@ update_x-ui
 	}
 }
 
+// LUCX-HOOK: external services can keep a packaged Caddy binary running during an update.
+func TestUpdateXuiReplacesRunningCaddyBinary(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("requires Linux executable inode locking")
+	}
+	bash := requireBash(t)
+	root := t.TempDir()
+	xuiDir := filepath.Join(root, "x-ui")
+	svcDir := filepath.Join(root, "systemd")
+	binDir := filepath.Join(root, "usrbin")
+	for _, dir := range []string{filepath.Join(xuiDir, "bin"), svcDir, binDir} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	caddyName := "caddy-naive-linux-amd64"
+	caddyPath := filepath.Join(xuiDir, "bin", caddyName)
+	// Use a real ELF to reproduce ETXTBSY without downloading or binding ports with Caddy.
+	liveCaddy, err := os.ReadFile(bash)
+	if err != nil || !bytes.HasPrefix(liveCaddy, []byte("\x7fELF")) {
+		t.Fatalf("expected a native Bash executable: %v", err)
+	}
+	customGeo := filepath.Join(xuiDir, "bin", "custom-geosite.dat")
+	for path, content := range map[string][]byte{
+		caddyPath:                             liveCaddy,
+		filepath.Join(xuiDir, "x-ui"):         []byte("#!/bin/bash\necho v-live-1.0\n"),
+		filepath.Join(svcDir, "x-ui.service"): []byte("[Unit]\nDescription=old x-ui\n"),
+		customGeo:                             []byte("custom geodata"),
+	} {
+		if err := os.WriteFile(path, content, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	newCaddy := "#!/bin/bash\necho new-caddy\n"
+	tarBytes := makeReleaseTarGz(t, map[string]string{
+		"x-ui/x-ui":                      "#!/bin/bash\necho v-new-2.0\n",
+		"x-ui/x-ui.sh":                   "#!/bin/bash\n",
+		"x-ui/x-ui.service":              "[Unit]\nDescription=new x-ui\n",
+		"x-ui/bin/xray-linux-amd64":      "#!/bin/bash\n",
+		"x-ui/bin/install-awg-module.sh": "#!/bin/bash\nexit 0\n",
+		"x-ui/bin/" + caddyName:          newCaddy,
+	})
+	sum := sha256.Sum256(tarBytes)
+	payloadPath := filepath.Join(root, "release.tar.gz")
+	if err := os.WriteFile(payloadPath, tarBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	fn := scriptFunction(t, "update.sh", "update_x-ui")
+	fn = strings.NewReplacer(
+		"/usr/bin/x-ui", toBashPath(filepath.Join(binDir, "x-ui")),
+		"/var/log/x-ui", toBashPath(filepath.Join(root, "log")),
+		"/etc/x-ui/.awg-reboot-needed", toBashPath(filepath.Join(root, "awg-reboot-needed")),
+	).Replace(fn)
+	failFn := scriptFunction(t, "update.sh", "_fail")
+	systemctlLog := filepath.Join(root, "systemctl.log")
+	driver := fmt.Sprintf(`set -u
+red= green= yellow= blue= plain=
+release=ubuntu
+xui_folder=%q
+xui_service=%q
+XUI_MAIN_FOLDER=%q
+XUI_UPDATE_TAG=v3.8.0
+curl_cmd=(mock_curl)
+arch() { echo amd64; }
+load_xui_env() { :; }
+require_repo_files() { :; }
+systemctl() { printf '%%s\n' "$*" >> %q; }
+pkill() { :; }
+chown() { :; }
+setup_fail2ban() { :; }
+config_after_update() { :; }
+_install_xui_service_unit() { cp -f "$1" "${xui_service}/x-ui.service"; }
+mock_curl() {
+    local out="" url=""
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            -o|-fLRo) out="$2"; shift 2 ;;
+            http*://*) url="$1"; shift ;;
+            *) shift ;;
+        esac
+    done
+    if [[ "$url" == *.sha256 ]]; then
+        printf '%%s  x-ui-linux-amd64.tar.gz\n' %q > "$out"
+        printf '200'
+    elif [[ "$url" == *.tar.gz ]]; then
+        cp %q "$out"
+    else
+        return 1
+    fi
+}
+%s
+%s
+
+caddy_path=%q
+ready=%q
+alive=%q
+fifo=%q
+mkfifo "$fifo" || exit 1
+exec 8<>"$fifo"
+"$caddy_path" --noprofile --norc -c '
+    printf "ready\n" > "$1"
+    read -r -t 30 message <&8 && [[ "$message" == "still running" ]] || exit 1
+    printf "alive\n" > "$2"
+' caddy "$ready" "$alive" &
+caddy_pid=$!
+trap 'kill "$caddy_pid" 2>/dev/null || true; wait "$caddy_pid" 2>/dev/null || true' EXIT
+for ((i=0; i<100; i++)); do
+    [[ -s "$ready" ]] && break
+    kill -0 "$caddy_pid" || exit 1
+    sleep 0.05
+done
+[[ -s "$ready" && "$(readlink "/proc/$caddy_pid/exe")" == "$caddy_path" ]] || exit 1
+
+update_x-ui
+kill -0 "$caddy_pid" || exit 1
+printf 'still running\n' >&8
+wait "$caddy_pid" || exit 1
+trap - EXIT
+[[ "$(cat "$alive")" == "alive" ]] || exit 1
+`, toBashPath(xuiDir), toBashPath(svcDir), toBashPath(xuiDir), toBashPath(systemctlLog),
+		hex.EncodeToString(sum[:]), toBashPath(payloadPath), failFn, fn,
+		toBashPath(caddyPath), toBashPath(filepath.Join(root, "ready")),
+		toBashPath(filepath.Join(root, "alive")), toBashPath(filepath.Join(root, "caddy.fifo")))
+
+	out, err := runBashScript(t, bash, root, driver, "")
+	if err != nil {
+		t.Fatalf("update_x-ui failed while Caddy was executing: %v\n%s", err, out)
+	}
+	gotCaddy, err := os.ReadFile(caddyPath)
+	if err != nil || string(gotCaddy) != newCaddy {
+		t.Fatalf("running Caddy binary was not replaced: %v", err)
+	}
+	if got, err := exec.CommandContext(t.Context(), caddyPath).CombinedOutput(); err != nil || string(got) != "new-caddy\n" {
+		t.Fatalf("new Caddy executable cannot start: %v, output=%q", err, got)
+	}
+	if got, err := os.ReadFile(customGeo); err != nil || string(got) != "custom geodata" {
+		t.Fatalf("custom geodata was lost: %v, content=%q", err, got)
+	}
+	if log, err := os.ReadFile(systemctlLog); err != nil || !strings.Contains(string(log), "start x-ui\n") {
+		t.Fatalf("panel was not started after update: %v, log=%q", err, log)
+	}
+}
+
+// END LUCX-HOOK
+
 func TestInstallXuiCustomFolderAndCorruptArchive(t *testing.T) {
 	bash := requireBash(t)
 	fn := scriptFunction(t, "install.sh", "install_x-ui")
