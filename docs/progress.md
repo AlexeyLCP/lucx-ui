@@ -1,5 +1,11 @@
 # LucX-UI — Progress
 
+## lucx.426 — release: panel update fix (ETXTBSY on busy sidecar binary)
+
+Release bump only. Carries #313 (`cp -af` in `update.sh` staged release copy so
+a still-executing external sidecar binary, e.g. Caddy, no longer aborts the
+panel update with `Text file busy`) and the generated MRTT API docs sync.
+
 ## lucx.425 — docs: synchronize generated MRTT tunnel API reference
 
 Docs CI identified a stale `tunnel-tools.mdx` after the MRTT endpoints landed
