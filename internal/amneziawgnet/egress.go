@@ -463,8 +463,23 @@ func (s *socks5EgressServer) relayTCP(dev *Device, tag string, upstream net.Conn
 		writeSocksReply(upstream, 0x01, netip.AddrPort{})
 		return
 	}
-	defer tunnelConn.Close()
+	s.relayConnectedTCP(upstream, tunnelConn)
+}
 
+func (s *socks5EgressServer) relayConnectedTCP(upstream, tunnelConn net.Conn) {
+	defer tunnelConn.Close()
+	s.mu.Lock()
+	if _, tracked := s.tracked[upstream]; s.listener == nil || !tracked {
+		s.mu.Unlock()
+		return
+	}
+	s.tracked[tunnelConn] = struct{}{}
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.tracked, tunnelConn)
+		s.mu.Unlock()
+	}()
 	if _, err := upstream.Write([]byte{0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0}); err != nil {
 		return
 	}

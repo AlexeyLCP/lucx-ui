@@ -286,6 +286,10 @@ legacy_version() {
         echo "Panel version cannot be empty. Exiting."
         exit 1
     fi
+    if [[ ! "$tag_version" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z]+)*$ ]]; then
+        echo -e "${red}Invalid panel version format: ${tag_version}${plain}"
+        exit 1
+    fi
     # LUCX-HOOK: Install a LucX release rather than an upstream 3x-ui release.
     tag_version="${tag_version#v}"
     echo "Downloading and installing panel version $tag_version..."

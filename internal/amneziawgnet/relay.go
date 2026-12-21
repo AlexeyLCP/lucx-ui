@@ -126,10 +126,11 @@ type (
 )
 
 // copyPooled copies src into dst with a pooled buffer.
-func copyPooled(dst io.Writer, src io.Reader) {
+func copyPooled(dst io.Writer, src io.Reader) error {
 	buf := relayBuffers.Get().(*[]byte)
 	defer relayBuffers.Put(buf)
-	_, _ = io.CopyBuffer(relayWriter{dst}, relayReader{src}, *buf)
+	_, err := io.CopyBuffer(relayWriter{dst}, relayReader{src}, *buf)
+	return err
 }
 
 // halfCloseIdle bounds how long the surviving direction of a half-closed pair
@@ -169,9 +170,17 @@ func pipeBothWays(a, b net.Conn) {
 	// copy just signalled EOF to.
 	pipe := func(dst, src *guardedReader) {
 		defer wg.Done()
-		copyPooled(dst.conn, src)
+		if err := copyPooled(dst.conn, src); err != nil {
+			_ = a.Close()
+			_ = b.Close()
+			return
+		}
 		if cw, ok := dst.conn.(closeWriter); ok {
-			_ = cw.CloseWrite()
+			if err := cw.CloseWrite(); err != nil {
+				_ = a.Close()
+				_ = b.Close()
+				return
+			}
 		} else {
 			_ = dst.conn.Close()
 		}

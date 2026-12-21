@@ -1,5 +1,35 @@
 # LucX-UI — Progress
 
+## audit follow-up — final 3x-ui review fixes on the merged LucX audit
+
+Ports the review fixes that landed in MHSanaei/3x-ui #7696–#7698 onto the
+LucX tree that received the earlier audit PRs, and closes the same class of
+gaps in LucX-only update/install paths.
+
+- Update publication uses a tar stream, so a running sidecar can be replaced
+  and a packaged symlink cannot overwrite its target. Staged `x-ui` and
+  `x-ui.sh` must be nonempty regular files. Checksums fail closed except for
+  a completed 404 on a pinned pre-v3.8.0 tag, or `XUI_ALLOW_UNVERIFIED_UPDATE=true`.
+- Install aborts when the custom `bin/` backup fails and keeps that backup if
+  publication fails.
+- SQLite dumps store every BLOB as hex and reject a raw NUL before replay.
+- Credential updates commit against the authenticated login epoch, reset 2FA
+  in the same transaction, and refresh the session with the epoch that write
+  produced.
+- AmneziaWG egress tracks the dialed tunnel socket and closes both ends on a
+  hard relay error.
+- Geofile downloads use a metadata timeout, a resettable idle timeout, a
+  128 MiB cap, and a release-branch fallback unless the parent context is
+  canceled. Direct Geo-Aggregator URLs stay on their existing path.
+- Proxied HTTP clients with no total timeout get a response-header deadline;
+  clients with an explicit timeout keep it.
+- Legacy IPv4 parsing accepts only decimal, octal and hex forms.
+- Uploaded database files are staged mode 0600. Plugin ZIP installs reject
+  symlink and other non-file entries.
+
+**Gates:** targeted Go tests for dump, session, geofile, SSRF, netproxy,
+plugin install and the shell update/install regressions.
+
 ## lucx.427 — release: protocol name labels + SSRF/IPv6 hardening (#312)
 
 Release bump. Carries the "(LucX)" protocol label fix and PR #312: SSRF
