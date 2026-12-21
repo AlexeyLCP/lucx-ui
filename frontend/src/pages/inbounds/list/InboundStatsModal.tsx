@@ -65,7 +65,7 @@ export default function InboundStatsModal({
         <div className="card-stats">
           <div className="stat-row">
             <span className="stat-label">{t('pages.inbounds.protocol')}</span>
-            <Tag color="purple">{protocolLabel(record.protocol, t)}</Tag>
+            <Tag color="purple">{protocolLabel(record.protocol)}</Tag>
             {(record.isWireguard || record.isAmneziawg || record.isAwg || record.isHysteria) && (
               <Tag color="green">UDP</Tag>
             )}

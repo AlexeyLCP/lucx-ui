@@ -219,7 +219,7 @@ export function useInboundColumns({
         render: (_, record) => {
           const tags: ReactElement[] = [
             <Tag key="p" color="purple">
-              {protocolLabel(record.protocol, t)}
+              {protocolLabel(record.protocol)}
             </Tag>,
           ];
           if (

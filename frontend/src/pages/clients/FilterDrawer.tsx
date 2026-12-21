@@ -64,8 +64,8 @@ export default function FilterDrawer({
   );
 
   const protocolOptions = useMemo(
-    () => protocols.map((p) => ({ value: p, label: protocolLabel(p, t) })),
-    [protocols, t],
+    () => protocols.map((p) => ({ value: p, label: protocolLabel(p) })),
+    [protocols],
   );
 
   const groupOptions = useMemo(() => groups.map((g) => ({ value: g, label: g })), [groups]);

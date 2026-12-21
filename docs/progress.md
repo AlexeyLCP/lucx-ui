@@ -1,5 +1,17 @@
 # LucX-UI — Progress
 
+## lucx.427 — frontend: human-readable protocol names with a "(LucX)" mark
+
+The inbound form's protocol dropdown showed raw protocol keys (upstream
+behavior). All protocol surfaces (form dropdown, inbounds list, info/stats
+modals, clients filter) now go through `protocolLabel()`: fork-only protocols
+carry a "(LucX)" suffix, upstream ones stay raw. `amneziawg`/`tuic`/`masque`
+are upstream v3.12.0 additions and are deliberately not marked; the fork's
+AWG sidecar keeps its own `awg` = "AmneziaWG (LucX)" entry.
+
+The now-unused `pages.inbounds.protocolNames.*` keys were removed from all 14
+locales (i18n-dead-keys guard). Regression: `frontend/src/test/protocol-label.test.ts`.
+
 ## lucx.426 — release: panel update fix (ETXTBSY on busy sidecar binary)
 
 Release bump only. Carries #313 (`cp -af` in `update.sh` staged release copy so

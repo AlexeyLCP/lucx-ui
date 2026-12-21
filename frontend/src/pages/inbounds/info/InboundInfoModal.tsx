@@ -713,7 +713,7 @@ export default function InboundInfoModal({
         <div className="info-row">
           <dt>{t('pages.inbounds.protocol')}</dt>
           <dd>
-            <Tag color="purple">{protocolLabel(dbInbound.protocol, t)}</Tag>
+            <Tag color="purple">{protocolLabel(dbInbound.protocol)}</Tag>
           </dd>
         </div>
         <div className="info-row">

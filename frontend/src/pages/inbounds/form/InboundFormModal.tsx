@@ -127,6 +127,7 @@ import type { DBInbound } from '@/models/dbinbound';
 import { coerceInboundJsonField } from '@/models/dbinbound';
 import { maskSubnet, suggestFreeAwgAddress } from '@/lib/awg/subnet';
 import { filterNodesForProtocol, isProtocolNodeEligible } from '@/lib/xray/node-protocol';
+import { protocolLabel } from '@/lib/xray/protocol-label';
 import type { NodeRecord } from '@/api/queries/useNodesQuery';
 
 const PROTOCOL_OPTIONS = Object.values(Protocols).map((p) => ({ value: p, label: p }));
@@ -915,7 +916,7 @@ export default function InboundFormModal({
                         { value: 'tproxy', label: 'Telegram WEB proxy Legacy' },
                         { value: 'tproxy-zig', label: 'Telegram WEB proxy MTProto Zig' },
                       ]
-                    : [p], // LUCX-HOOK: raw labels keep the screen-reader contract (name === value)
+                    : [{ value: p.value, label: protocolLabel(p.value) }], // LUCX-HOOK: LucX-only protocols carry the "(LucX)" mark
               )}
             />
           </Form.Item>

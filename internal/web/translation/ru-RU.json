@@ -1318,15 +1318,6 @@
         "deleteConfirm": "Остановить и удалить выбранные установки с этого хоста? Инбаунды панели не создаются и не удаляются.",
         "deleted": "Удалено: {count}."
       },
-      "protocolNames": {
-        "awg": "AmneziaWG (LucX)",
-        "amneziawg": "amneziawg",
-        "anytls": "AnyTLS",
-        "wgosocks": "wgobfs SOCKS5",
-        "tproxy": "Telegram WEB proxy",
-        "cover": "Cover site",
-        "gateway": "SNI gateway"
-      },
       "realityWatch": {
         "title": "Поддерживать REALITY в работе",
         "savedWithInbound": "Они сохраняются вместе с инбаундом.",
