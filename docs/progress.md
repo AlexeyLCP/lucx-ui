@@ -1,5 +1,11 @@
 # LucX-UI — Progress
 
+## lucx.425 — docs: synchronize generated MRTT tunnel API reference
+
+Docs CI identified a stale `tunnel-tools.mdx` after the MRTT endpoints landed
+on main. Updated that generated page to the exact output of `pnpm gen:api`
+in the fork's Docs CI run, keeping the checked-in OpenAPI specification intact.
+
 ## lucx.425 — fix(update): replace sidecars that are still executing
 
 PR #293 moved archive verification before the service stop, then copied the
