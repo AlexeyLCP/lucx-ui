@@ -382,6 +382,29 @@ func TestGenAwgLink_UnportableIFieldIsDroppedAlone(t *testing.T) {
 	}
 }
 
+// Throne reads '+' in the query literally (<b+0x01>), so a space in an I-field
+// goes out as %20 (#315).
+func TestGenAwgLink_IFieldSpaceIsPercentEncoded(t *testing.T) {
+	const base = `{"privateKey":"serverPrivKeyBase64==","publicKey":"serverPubKeyBase64==",` +
+		`"address":"10.8.0.1/24","mtu":1320,"awgVersion":"2","jc":8,"jmin":50,"jmax":200,"s1":30,"s2":40,`
+	const clients = `"clients":[{"publicKey":"peerPub","privateKey":"peerPriv","preSharedKey":"peerPsk","email":"user","enable":true}]}`
+	s := &SubService{}
+	lines := splitLinkLines(s.genAwgLink(awgLinkInbound(base+`"i1":"<b 0x01>",`+clients), "user"))
+	if len(lines) == 0 {
+		t.Fatal("expected a non-empty amneziawg:// link")
+	}
+	u, err := url.Parse(lines[0])
+	if err != nil {
+		t.Fatalf("share link must parse: %v, got:\n%s", err, lines[0])
+	}
+	if !strings.Contains(u.RawQuery, "i1=%3Cb%200x01%3E") || strings.Contains(u.RawQuery, "+") {
+		t.Errorf("i1 space must be %%20, not '+', in:\n%s", lines[0])
+	}
+	if got := u.Query().Get("i1"); got != "<b 0x01>" {
+		t.Errorf("i1 = %q, want %q", got, "<b 0x01>")
+	}
+}
+
 // incyAwgLink splits one INCY-mode line into its base64url conf payload and
 // the percent-encoded name after '#', decoding the payload into a .conf.
 func incyAwgLine(t *testing.T, line string) (conf, name string) {

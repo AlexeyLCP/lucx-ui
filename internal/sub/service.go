@@ -3919,9 +3919,19 @@ func (s *SubService) genAwgLink(inbound *model.Inbound, email string) string {
 			params["disablecookies"] = "true"
 		}
 	}
+	q := url.Values{}
+	for k, v := range params {
+		q.Set(k, v)
+	}
+	// Encode writes a space as '+', which Throne reads literally in the I1-I5
+	// tags (<b+0x...>); %20 decodes to a space everywhere (#315).
+	query := strings.ReplaceAll(q.Encode(), "+", "%20")
 	render := func(dest string, port int, remark string) string {
 		link := fmt.Sprintf("amneziawg://%s@%s", encodeUserinfo(client.PrivateKey), joinHostPort(dest, port))
-		out := buildLinkWithParams(link, params, remark)
+		if query != "" {
+			link += "?" + query
+		}
+		out := buildLinkWithParams(link, nil, remark)
 		if conf, err := service.BuildAwgClientConf(inbound, client, dest, port); err == nil {
 			conf = stampAwgShare(conf, dest, port, remark)
 			if s.incyAwgExport {

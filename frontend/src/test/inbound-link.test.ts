@@ -123,6 +123,9 @@ describe('genAwgLink + genAwgConfig version gating', () => {
     expect(u.searchParams.get('s3')).toBe('20');
     expect(u.searchParams.get('s4')).toBe('25');
     expect(u.searchParams.get('i5')).toBe('<b 0xee>');
+    // Throne reads '+' literally, so the space goes out as %20 (#315).
+    expect(link).toContain('i5=%3Cb%200xee%3E');
+    expect(u.search).not.toContain('+');
     expect(u.searchParams.get('headerprotectionkey')).toBe('aBcD...base64hpk==');
     expect(config).toContain('S3 = 20');
     expect(config).toContain('HeaderProtectionKey = aBcD...base64hpk==');

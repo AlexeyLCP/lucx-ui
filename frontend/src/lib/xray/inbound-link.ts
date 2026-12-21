@@ -2274,6 +2274,9 @@ export function genAwgLink(input: GenAwgLinkInput): string {
     if (ka) url.searchParams.set('keepalive', ka);
   }
 
+  // URLSearchParams writes a space as '+', which Throne reads literally in
+  // the I1-I5 tags (<b+0x...>); %20 decodes to a space everywhere (#315).
+  url.search = url.searchParams.toString().replace(/\+/g, '%20');
   url.hash = encodeURIComponent(remark);
   return url.toString();
 }
