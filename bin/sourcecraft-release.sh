@@ -209,7 +209,7 @@ mv "/tmp/qwdtt-linux-${ARCH}" "qwdtt-linux-${ARCH}"
 chmod +x "qwdtt-linux-${ARCH}"
 rm -rf /tmp/qwdtt
 
-MIERU_REF="v3.36.0"
+MIERU_REF="v3.41.0"
 git clone --depth 1 --branch "${MIERU_REF}" https://github.com/enfein/mieru.git /tmp/mieru
 (
     cd /tmp/mieru
