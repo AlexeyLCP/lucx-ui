@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
 )
@@ -482,5 +484,87 @@ func TestStandardGeodataSources(t *testing.T) {
 		if got[i] != want[i] {
 			t.Errorf("source %d = %+v, want %+v", i, got[i], want[i])
 		}
+	}
+}
+
+func TestStageGeofileIdleTimeoutAbortsStalledBody(t *testing.T) {
+	previous := geofileReadIdleTimeout
+	geofileReadIdleTimeout = 150 * time.Millisecond
+	t.Cleanup(func() { geofileReadIdleTimeout = previous })
+
+	started := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+		close(started)
+		<-r.Context().Done()
+	}))
+	t.Cleanup(srv.Close)
+
+	dir := t.TempDir()
+	start := time.Now()
+	_, err := (&ServerService{}).stageGeofile(t.Context(), srv.Client(), geofileEntry{Asset: "geoip.dat", FileName: "geoip.dat", URL: srv.URL}, srv.URL, filepath.Join(dir, "geoip.dat"), filepath.Join(dir, "stage.dat"))
+	if err == nil {
+		t.Fatal("stalled geofile body was accepted")
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("stalled geofile body took %v, want the idle timeout to abort it", elapsed)
+	}
+	select {
+	case <-started:
+	default:
+		t.Fatal("server never started the stalled response")
+	}
+}
+
+func TestStageGeofileReleaseFallsBackToBranchOnAttemptTimeout(t *testing.T) {
+	previous := geofileMetadataTimeout
+	geofileMetadataTimeout = 80 * time.Millisecond
+	t.Cleanup(func() { geofileMetadataTimeout = previous })
+
+	body := "branch geoip"
+	sum := sha256.Sum256([]byte(body))
+	mux := http.NewServeMux()
+	mux.HandleFunc("/a/releases/latest/download/geoip.dat", func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(300 * time.Millisecond)
+		http.Redirect(w, r, "/a/releases/download/v1/geoip.dat", http.StatusFound)
+	})
+	mux.HandleFunc("/a/release/geoip.dat", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(body))
+	})
+	mux.HandleFunc("/a/release/geoip.dat.sha256sum", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(hex.EncodeToString(sum[:]) + "  geoip.dat\n"))
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	dir := t.TempDir()
+	staged, err := (&ServerService{}).stageGeofileRelease(t.Context(), srv.Client(), []geofileEntry{{
+		Repo: srv.URL + "/a", Asset: "geoip.dat", FileName: "geoip.dat",
+	}}, dir, dir)
+	if err != nil {
+		t.Fatalf("branch fallback: %v", err)
+	}
+	if len(staged) != 1 {
+		t.Fatalf("staged = %d, want 1", len(staged))
+	}
+}
+
+func TestStageGeofileReleaseSkipsBranchFallbackWhenParentCanceled(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(200 * time.Millisecond)
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(srv.Close)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := (&ServerService{}).stageGeofileRelease(ctx, srv.Client(), []geofileEntry{{
+		Repo: srv.URL + "/a", Asset: "geoip.dat", FileName: "geoip.dat",
+	}}, t.TempDir(), t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), "canceled") && !strings.Contains(err.Error(), "cancelled") {
+		t.Fatalf("canceled parent error = %v", err)
 	}
 }

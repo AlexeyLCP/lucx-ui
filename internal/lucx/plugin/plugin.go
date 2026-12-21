@@ -392,6 +392,9 @@ func InstallPackage(r io.Reader, size int64) (Manifest, error) {
 			}
 			continue
 		}
+		if f.Mode()&os.ModeSymlink != 0 || !f.Mode().IsRegular() {
+			return m, errors.New("plugin archive holds a non-file entry")
+		}
 		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 			return m, err
 		}

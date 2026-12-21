@@ -2148,32 +2148,54 @@ resolve_latest_tag() {
     curl -Ls --retry 5 --retry-delay 3 --connect-timeout 15 --max-time 60 "https://api.github.com/repos/AlexeyLCP/lucx-ui/releases/latest" | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/'
 }
 
-# Releases publish <asset>.sha256 next to each archive. A mismatch or a failed
-# sidecar download aborts the install; only a 404 (releases predating the
-# sidecar) is tolerated with a warning.
+is_legacy_checksum_tag() {
+    [[ "$1" =~ ^v?([0-9]{1,6})\.([0-9]{1,6})(\.[0-9]{1,6})?([.-][0-9A-Za-z.-]+)?$ ]] &&
+        (( 10#${BASH_REMATCH[1]} < 3 || (10#${BASH_REMATCH[1]} == 3 && 10#${BASH_REMATCH[2]} < 8) ))
+}
+
+is_nonempty_regular_file() {
+    [[ ! -L "$1" && -f "$1" && -s "$1" ]]
+}
+
 verify_release_checksum() {
-    local url="$1" file="$2" sums="$2.sha256" code expected actual
+    local url="$1" file="$2" tag="${3:-}" sums="$2.sha256" code expected actual curl_rc=0
     rm -f "${sums}"
-    code=$(curl -sL --retry 3 --retry-delay 3 --connect-timeout 15 --max-time 60 -o "${sums}" -w '%{http_code}' "${url}.sha256")
-    if [[ "${code}" == "404" ]]; then
-        rm -f "${sums}"
-        echo -e "${yellow}No checksum published for this release, skipping verification${plain}"
+    code=$(curl -sL --retry 3 --retry-delay 3 --connect-timeout 15 --max-time 60 -o "${sums}" -w '%{http_code}' "${url}.sha256") || curl_rc=$?
+    if [[ "${code}" == "200" ]] && { [[ "$curl_rc" -eq 0 ]] || [[ -s "${sums}" ]]; }; then
+        expected=$(awk 'NR == 1 {print $1}' "${sums}")
+        actual=$(sha256sum "${file}" | awk '{print $1}')
+        if [[ ! "${expected}" =~ ^[0-9a-f]{64}$ || "${expected}" != "${actual}" ]]; then
+            rm -f "${sums}" "${file}"
+            echo -e "${red}Checksum mismatch for $(basename "${file}"): expected ${expected:-<none>}, got ${actual}${plain}"
+            return 1
+        fi
+        if [[ "$curl_rc" -eq 0 ]]; then
+            rm -f "${sums}"
+            echo -e "${green}Checksum verified: ${actual}${plain}"
+            return 0
+        fi
+    fi
+    rm -f "${sums}"
+    if [[ "$curl_rc" -eq 0 && "${code}" == "404" ]] && is_legacy_checksum_tag "${tag}"; then
+        echo -e "${yellow}No checksum published for legacy release ${tag} (pre-v3.8.0), skipping verification${plain}"
         return 0
     fi
-    if [[ "${code}" != "200" ]]; then
-        rm -f "${sums}" "${file}"
-        echo -e "${red}Failed to download the checksum for $(basename "${file}") (HTTP ${code})${plain}"
-        exit 1
+    if [[ "${XUI_ALLOW_UNVERIFIED_UPDATE:-}" == "true" ]]; then
+        echo -e "${yellow}Could not verify checksum for $(basename "${file}") (HTTP ${code}, curl exit ${curl_rc}); proceeding because XUI_ALLOW_UNVERIFIED_UPDATE=true${plain}"
+        return 0
     fi
-    expected=$(awk 'NR == 1 {print $1}' "${sums}")
-    actual=$(sha256sum "${file}" | awk '{print $1}')
-    rm -f "${sums}"
-    if [[ ! "${expected}" =~ ^[0-9a-f]{64}$ || "${expected}" != "${actual}" ]]; then
-        rm -f "${file}"
-        echo -e "${red}Checksum mismatch for $(basename "${file}"): expected ${expected:-<none>}, got ${actual}${plain}"
-        exit 1
+    rm -f "${file}"
+    echo -e "${red}Failed to verify checksum for $(basename "${file}") (HTTP ${code}, curl exit ${curl_rc}). Set XUI_ALLOW_UNVERIFIED_UPDATE=true to override.${plain}"
+    return 1
+}
+
+_cleanup_install_exit() {
+    local code=$?
+    [[ -z "${install_stage:-}" ]] || rm -rf -- "${install_stage}"
+    [[ -z "${xui_script_temp:-}" ]] || rm -f -- "${xui_script_temp}"
+    if [[ "$code" -ne 0 && -n "${custom_bin_backup:-}" && -d "${custom_bin_backup}" ]]; then
+        echo -e "${yellow}Custom bin backup retained at ${custom_bin_backup}${plain}" >&2
     fi
-    echo -e "${green}Checksum verified: ${actual}${plain}"
 }
 
 # Older tags predate some of these files (x-ui.rc arrived in v2.8.4). Serving
@@ -2228,7 +2250,7 @@ install_x-ui() {
             echo -e "${red}Downloaded x-ui release archive is empty${plain}"
             exit 1
         fi
-        verify_release_checksum "https://github.com/AlexeyLCP/lucx-ui/releases/download/${tag_version}/x-ui-linux-$(arch).tar.gz" "${archive}"
+        verify_release_checksum "https://github.com/AlexeyLCP/lucx-ui/releases/download/${tag_version}/x-ui-linux-$(arch).tar.gz" "${archive}" "${tag_version}" || exit 1
     else
         tag_version=$1
         # The rolling dev channel ships under a fixed, non-semver tag that is
@@ -2259,7 +2281,7 @@ install_x-ui() {
             echo -e "${red}Downloaded x-ui release archive is empty${plain}"
             exit 1
         fi
-        verify_release_checksum "${url}" "${archive}"
+        verify_release_checksum "${url}" "${archive}" "${tag_version}" || exit 1
     fi
     # x-ui.sh, x-ui.rc and the unit files must come from the same release as
     # the binary; only the rolling dev build tracks main.
@@ -2301,9 +2323,10 @@ install_x-ui() {
         exit 1
     fi
     rm -f "${archive}"
-    if [[ ! -s "${install_stage}/x-ui/x-ui" ]]; then
+    if [[ -L "${install_stage}/x-ui" || ! -d "${install_stage}/x-ui" ]] ||
+        ! is_nonempty_regular_file "${install_stage}/x-ui/x-ui"; then
         rm -rf "${install_stage}" "${xui_script_temp}"
-        echo -e "${red}Extracted x-ui archive is missing the x-ui binary -- the previous installation was left untouched${plain}"
+        echo -e "${red}Extracted release must contain a real x-ui directory and a nonempty regular x-ui binary -- the previous installation was left untouched${plain}"
         exit 1
     fi
 
@@ -2326,17 +2349,21 @@ install_x-ui() {
         # any admin-placed files (e.g. custom geoip/geosite files) via an atomic
         # rename on the same filesystem.
         if [[ -d "${xui_folder}/bin" ]]; then
-            custom_bin_backup="${install_parent}/x-ui-bin-backup.$$"
-            rm -rf "${custom_bin_backup}"
-            if ! mv "${xui_folder}/bin" "${custom_bin_backup}"; then
-                custom_bin_backup=""
-                echo -e "${yellow}Could not back up bin/ -- custom files there will not be preserved across this update${plain}"
+            custom_bin_backup="$(mktemp -d "${install_parent}/x-ui-bin-backup.XXXXXX")" || exit 1
+            if [[ -L "${xui_folder}/bin" ]]; then
+                if ! cp -a "${xui_folder}/bin/." "${custom_bin_backup}/bin"; then
+                    echo -e "${red}Could not back up linked bin/; installation aborted${plain}"
+                    exit 1
+                fi
+            elif ! mv "${xui_folder}/bin" "${custom_bin_backup}/bin"; then
+                echo -e "${red}Could not back up bin/; installation aborted${plain}"
+                exit 1
             fi
         fi
-        trap '[[ -n "${custom_bin_backup}" ]] && rm -rf "${custom_bin_backup}"; [[ -n "${install_stage}" ]] && rm -rf "${install_stage}"' EXIT INT TERM
+        trap _cleanup_install_exit EXIT
         rm -rf "${xui_folder}"
     else
-        trap '[[ -n "${install_stage}" ]] && rm -rf "${install_stage}"' EXIT INT TERM
+        trap _cleanup_install_exit EXIT
     fi
 
     if ! mv "${install_stage}/x-ui" "${xui_folder}"; then
@@ -2352,8 +2379,14 @@ install_x-ui() {
         echo -e "${red}Failed to enter ${xui_folder}${plain}"
         exit 1
     }
+    if ! is_nonempty_regular_file x-ui; then
+        echo -e "${red}Installed x-ui binary is invalid${plain}"
+        exit 1
+    fi
     chmod +x x-ui
-    chmod +x x-ui.sh
+    if [[ -f x-ui.sh ]]; then
+        chmod +x x-ui.sh
+    fi
     # LUCX-HOOK: geo before panel start. Slim tarball left first start without .dat.
     lucx_fetch_geofiles bin || echo -e "${yellow}geodata incomplete — update later via x-ui menu${plain}"
     lucx_fetch_ipdb
@@ -2391,24 +2424,34 @@ install_x-ui() {
     # directory permissions.
     if [[ -n "${custom_bin_backup}" ]]; then
         local restored_custom_bin=()
+        local restore_list="${custom_bin_backup}/.restore-files"
+        if ! find "${custom_bin_backup}/bin" \( -type f -o -type l \) -print0 > "${restore_list}"; then
+            echo -e "${red}Could not enumerate custom bin files${plain}"
+            exit 1
+        fi
         while IFS= read -r -d '' f; do
-            local rel="${f#"${custom_bin_backup}"/}"
+            local rel="${f#"${custom_bin_backup}/bin"/}"
             case "${rel}" in
                 config.json | mtproto | mtproto/* | tuic | tuic/* | tuic-server | tuic-server-*) continue ;;
             esac
-            if [[ ! -e "bin/${rel}" ]]; then
-                mkdir -p "bin/$(dirname "${rel}")"
-                cp -a "${f}" "bin/${rel}"
+            if [[ ! -e "bin/${rel}" && ! -L "bin/${rel}" ]]; then
+                if ! mkdir -p "bin/$(dirname "${rel}")" || ! cp -a "${f}" "bin/${rel}"; then
+                    echo -e "${red}Could not restore custom bin file: ${rel}${plain}"
+                    exit 1
+                fi
                 restored_custom_bin+=("${rel}")
             fi
-        done < <(find "${custom_bin_backup}" \( -type f -o -type l \) -print0)
-        rm -rf "${custom_bin_backup}"
-        custom_bin_backup=""
+        done < "${restore_list}"
+        if rm -rf -- "${custom_bin_backup}"; then
+            custom_bin_backup=""
+        else
+            echo -e "${yellow}Custom files restored; backup remains at ${custom_bin_backup}${plain}"
+        fi
         if [[ ${#restored_custom_bin[@]} -gt 0 ]]; then
             echo -e "${green}Restored custom file(s) in bin/ not shipped by this release: ${restored_custom_bin[*]}${plain}"
         fi
     fi
-    trap - EXIT INT TERM
+    trap - EXIT
 
     # LUCX-HOOK: normalize ownership of the fresh tree. The release tarball
     # stores the CI runner's uid (GitHub packs it as user "runner", and tar

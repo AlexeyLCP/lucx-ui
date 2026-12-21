@@ -15,6 +15,15 @@ import (
 	"testing"
 )
 
+func mustRead(t *testing.T, path string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
 func requireBash(t *testing.T) string {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -214,6 +223,10 @@ func TestUpdateXuiStagesBeforeStopAndPreservesLiveBinaryOnCorruption(t *testing.
 	failFn := scriptFunction(t, "update.sh", "_fail")
 	reportFn := scriptFunction(t, "update.sh", "_report_update_exit")
 	statusFn := scriptFunction(t, "update.sh", "_write_update_status")
+	normalizeFn := scriptFunction(t, "update.sh", "normalize_xui_folder")
+	regularFn := scriptFunction(t, "update.sh", "is_nonempty_regular_file")
+	legacyFn := scriptFunction(t, "update.sh", "is_legacy_checksum_tag")
+	checksumFn := scriptFunction(t, "update.sh", "verify_release_checksum")
 
 	for _, tc := range []struct {
 		name        string
@@ -221,9 +234,10 @@ func TestUpdateXuiStagesBeforeStopAndPreservesLiveBinaryOnCorruption(t *testing.
 		sidecarCode string
 		wantErr     string
 	}{
-		{"corrupt archive keeps live binary untouched", true, "404", "Failed to extract the x-ui release archive"},
+		{"corrupt archive keeps live binary untouched", true, "200", "Failed to extract the x-ui release archive"},
 		{"checksum mismatch keeps live binary untouched", false, "bad200", "Checksum mismatch"},
-		{"sidecar 500 fails closed", false, "500", "Failed to download the checksum"},
+		{"sidecar 500 fails closed", false, "500", "Failed to verify checksum"},
+		{"current release missing checksum fails closed", false, "404", "Failed to verify checksum"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -257,6 +271,7 @@ func TestUpdateXuiStagesBeforeStopAndPreservesLiveBinaryOnCorruption(t *testing.
 				}
 			}
 
+			payloadSum := sha256.Sum256(mustRead(t, payloadPath))
 			curlMock := filepath.Join(root, "mock-curl")
 			curlBody := fmt.Sprintf(`#!/bin/bash
 out=""
@@ -279,6 +294,10 @@ if [[ "$url" == *.sha256 ]]; then
             printf '0000000000000000000000000000000000000000000000000000000000000000  x-ui.tar.gz\n' > "$out"
             printf '200'
             exit 0 ;;
+        200)
+            printf '%%s  x-ui-linux-amd64.tar.gz\n' %q > "$out"
+            printf '200'
+            exit 0 ;;
     esac
 fi
 if [[ "$url" == *.tar.gz ]]; then
@@ -286,7 +305,7 @@ if [[ "$url" == *.tar.gz ]]; then
     exit 0
 fi
 exit 0
-`, tc.sidecarCode, toBashPath(payloadPath))
+`, tc.sidecarCode, hex.EncodeToString(payloadSum[:]), toBashPath(payloadPath))
 			if err := os.WriteFile(curlMock, []byte(curlBody), 0o700); err != nil {
 				t.Fatal(err)
 			}
@@ -313,12 +332,16 @@ pkill() { :; }
 %s
 %s
 %s
+%s
+%s
+%s
+%s
 trap _report_update_exit EXIT
 update_x-ui
 `, toBashPath(xuiDir), toBashPath(svcDir), toBashPath(xuiDir),
 				toBashPath(filepath.Join(root, "status.json")),
 				toBashPath(curlMock), toBashPath(curlMock), toBashPath(systemctlLog),
-				failFn, statusFn, reportFn, patched)
+				failFn, statusFn, reportFn, normalizeFn, regularFn, legacyFn, checksumFn, patched)
 
 			out, err := runBashScript(t, bash, root, driver, "")
 			if err == nil {
@@ -401,6 +424,10 @@ func TestUpdateXuiReplacesRunningCaddyBinary(t *testing.T) {
 		"/etc/x-ui/.awg-reboot-needed", toBashPath(filepath.Join(root, "awg-reboot-needed")),
 	).Replace(fn)
 	failFn := scriptFunction(t, "update.sh", "_fail")
+	normalizeFn := scriptFunction(t, "update.sh", "normalize_xui_folder")
+	regularFn := scriptFunction(t, "update.sh", "is_nonempty_regular_file")
+	legacyFn := scriptFunction(t, "update.sh", "is_legacy_checksum_tag")
+	checksumFn := scriptFunction(t, "update.sh", "verify_release_checksum")
 	systemctlLog := filepath.Join(root, "systemctl.log")
 	driver := fmt.Sprintf(`set -u
 red= green= yellow= blue= plain=
@@ -439,6 +466,10 @@ mock_curl() {
 }
 %s
 %s
+%s
+%s
+%s
+%s
 
 caddy_path=%q
 ready=%q
@@ -467,7 +498,7 @@ wait "$caddy_pid" || exit 1
 trap - EXIT
 [[ "$(cat "$alive")" == "alive" ]] || exit 1
 `, toBashPath(xuiDir), toBashPath(svcDir), toBashPath(xuiDir), toBashPath(systemctlLog),
-		hex.EncodeToString(sum[:]), toBashPath(payloadPath), failFn, fn,
+		hex.EncodeToString(sum[:]), toBashPath(payloadPath), failFn, normalizeFn, regularFn, legacyFn, checksumFn, fn,
 		toBashPath(caddyPath), toBashPath(filepath.Join(root, "ready")),
 		toBashPath(filepath.Join(root, "alive")), toBashPath(filepath.Join(root, "caddy.fifo")))
 
@@ -496,6 +527,9 @@ func TestInstallXuiCustomFolderAndCorruptArchive(t *testing.T) {
 	bash := requireBash(t)
 	fn := scriptFunction(t, "install.sh", "install_x-ui")
 	checksumFn := scriptFunction(t, "install.sh", "verify_release_checksum")
+	legacyFn := scriptFunction(t, "install.sh", "is_legacy_checksum_tag")
+	regularFn := scriptFunction(t, "install.sh", "is_nonempty_regular_file")
+	cleanupFn := scriptFunction(t, "install.sh", "_cleanup_install_exit")
 
 	t.Run("custom XUI_MAIN_FOLDER extracts matching archive cleanly", func(t *testing.T) {
 		root := t.TempDir()
@@ -571,9 +605,12 @@ curl() {
 }
 %s
 %s
+%s
+%s
+%s
 install_x-ui
 `, toBashPath(customDir)+"/", toBashPath(svcDir), toBashPath(customDir)+"/",
-			sumHex, toBashPath(payloadPath), checksumFn, patched)
+			sumHex, toBashPath(payloadPath), checksumFn, legacyFn, regularFn, cleanupFn, patched)
 
 		out, err := runBashScript(t, bash, root, driver, "")
 		if err != nil {
@@ -606,9 +643,11 @@ install_x-ui
 			t.Fatal(err)
 		}
 		corruptPath := filepath.Join(root, "corrupt.tar.gz")
-		if err := os.WriteFile(corruptPath, []byte("corrupt-tarball-data"), 0o600); err != nil {
+		corruptBytes := []byte("corrupt-tarball-data")
+		if err := os.WriteFile(corruptPath, corruptBytes, 0o600); err != nil {
 			t.Fatal(err)
 		}
+		corruptSum := sha256.Sum256(corruptBytes)
 		systemctlLog := filepath.Join(root, "systemctl.log")
 
 		patched := strings.ReplaceAll(fn, "/usr/bin/x-ui", toBashPath(filepath.Join(binDir, "x-ui")))
@@ -633,7 +672,8 @@ curl() {
         esac
     done
     if [[ "$url" == *.sha256 ]]; then
-        printf '404'
+        printf '%%s  x-ui-linux-amd64.tar.gz\n' %q > "$out"
+        printf '200'
         return 0
     fi
     if [[ "$url" == *.tar.gz ]]; then
@@ -648,9 +688,12 @@ curl() {
 }
 %s
 %s
+%s
+%s
+%s
 install_x-ui
 `, toBashPath(customDir), toBashPath(customDir), toBashPath(systemctlLog),
-			toBashPath(corruptPath), checksumFn, patched)
+			hex.EncodeToString(corruptSum[:]), toBashPath(corruptPath), checksumFn, legacyFn, regularFn, cleanupFn, patched)
 
 		out, err := runBashScript(t, bash, root, driver, "")
 		if err == nil {

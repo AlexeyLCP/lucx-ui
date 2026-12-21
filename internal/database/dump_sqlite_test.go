@@ -207,6 +207,9 @@ func TestDumpAndRestoreSQLiteHandlesNulBytesAndPreservesFollowingRows(t *testing
 	if bytes.IndexByte(dumpBytes, 0) >= 0 {
 		t.Fatal("SQLite dump contains a raw NUL byte that would truncate sqlite3_exec on restore")
 	}
+	if !bytes.Contains(dumpBytes, []byte("X'")) {
+		t.Fatal("SQLite dump must encode BLOB and NUL-bearing TEXT as hex literals")
+	}
 	if err := os.WriteFile(dumpPath, dumpBytes, 0o600); err != nil {
 		t.Fatalf("write dump: %v", err)
 	}
@@ -230,6 +233,13 @@ func TestDumpAndRestoreSQLiteHandlesNulBytesAndPreservesFollowingRows(t *testing
 	}
 	if !bytes.Equal(gotBlob, wantBlob) {
 		t.Fatalf("restored blob = %q, want %q", gotBlob, wantBlob)
+	}
+	var blobType, textType string
+	if err := dstSQL.QueryRowContext(ctx, `SELECT typeof(raw), typeof(note) FROM blobs WHERE id = 1`).Scan(&blobType, &textType); err != nil {
+		t.Fatalf("typeof restored columns: %v", err)
+	}
+	if blobType != "blob" || textType != "text" {
+		t.Fatalf("restored storage classes = %s/%s, want blob/text", blobType, textType)
 	}
 	if gotText != wantText {
 		t.Fatalf("restored text = %q, want %q", gotText, wantText)

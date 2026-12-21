@@ -763,6 +763,38 @@ func (s *SettingService) GetTwoFactorToken() (string, error) {
 	return s.getString("twoFactorToken")
 }
 
+func (s *SettingService) ResetTwoFactorOnCredentialUpdate(tx *gorm.DB) error {
+	var setting model.Setting
+	err := tx.Where("key = ?", "twoFactorEnable").First(&setting).Error
+	if database.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	enabled, err := strconv.ParseBool(effectiveSettingValue("twoFactorEnable", setting.Value))
+	if err != nil || !enabled {
+		return err
+	}
+	if err := saveSettingTx(tx, "twoFactorEnable", "false"); err != nil {
+		return err
+	}
+	return saveSettingTx(tx, "twoFactorToken", "")
+}
+
+func saveSettingTx(tx *gorm.DB, key, value string) error {
+	var setting model.Setting
+	err := tx.Where("key = ?", key).First(&setting).Error
+	if database.IsNotFound(err) {
+		return tx.Create(&model.Setting{Key: key, Value: value}).Error
+	}
+	if err != nil {
+		return err
+	}
+	setting.Value = value
+	return tx.Save(&setting).Error
+}
+
 func (s *SettingService) SetTwoFactorToken(value string) error {
 	return s.setString("twoFactorToken", value)
 }

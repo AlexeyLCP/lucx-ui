@@ -1,14 +1,14 @@
 package database
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/mattn/go-sqlite3"
 	"gorm.io/driver/sqlite"
@@ -78,7 +78,11 @@ func DumpSQLiteToBytes(srcPath string) ([]byte, error) {
 	}
 
 	// AUTOINCREMENT bookkeeping, restored verbatim like the sqlite3 CLI does.
-	if sqliteTableExistsTx(ctx, tx, "sqlite_sequence") {
+	hasSequence, err := sqliteTableExistsTx(ctx, tx, "sqlite_sequence")
+	if err != nil {
+		return nil, fmt.Errorf("check sqlite_sequence: %w", err)
+	}
+	if hasSequence {
 		b.WriteString("DELETE FROM sqlite_sequence;\n")
 		if err := dumpTableData(ctx, tx, "sqlite_sequence", &b); err != nil {
 			return nil, err
@@ -140,6 +144,9 @@ func RestoreSQLite(dumpPath, dstPath string) error {
 // replayDump runs the script on one connection that cannot open a second database
 // file: ATTACH and VACUUM INTO both attach, and a dump only rebuilds its own tables.
 func replayDump(sqlDB *sql.DB, script string) error {
+	if strings.IndexByte(script, 0) >= 0 {
+		return errors.New("sqlite dump contains a raw NUL byte")
+	}
 	ctx := context.Background()
 	conn, err := sqlDB.Conn(ctx)
 	if err != nil {
@@ -215,16 +222,7 @@ func sqliteLiteral(v any) string {
 	case string:
 		return quoteSQLiteText(x)
 	case []byte:
-		if utf8.Valid(x) && bytes.IndexByte(x, 0) < 0 {
-			return quoteSQLiteText(string(x))
-		}
-		var sb strings.Builder
-		sb.WriteString("X'")
-		for _, c := range x {
-			fmt.Fprintf(&sb, "%02x", c)
-		}
-		sb.WriteByte('\'')
-		return sb.String()
+		return "X'" + hex.EncodeToString(x) + "'"
 	default:
 		return quoteSQLiteText(fmt.Sprintf("%v", x))
 	}
@@ -236,17 +234,7 @@ func quoteSQLiteText(s string) string {
 	if strings.IndexByte(s, 0) < 0 {
 		return "'" + strings.ReplaceAll(s, "'", "''") + "'"
 	}
-	parts := strings.Split(s, "\x00")
-	var sb strings.Builder
-	for i, part := range parts {
-		if i > 0 {
-			sb.WriteString("||char(0)||")
-		}
-		sb.WriteByte('\'')
-		sb.WriteString(strings.ReplaceAll(part, "'", "''"))
-		sb.WriteByte('\'')
-	}
-	return sb.String()
+	return "CAST(X'" + hex.EncodeToString([]byte(s)) + "' AS TEXT)"
 }
 
 type sqliteTableObject struct {
@@ -278,8 +266,14 @@ func sqliteTableExists(db *sql.DB, name string) bool {
 	return err == nil
 }
 
-func sqliteTableExistsTx(ctx context.Context, tx *sql.Tx, name string) bool {
+func sqliteTableExistsTx(ctx context.Context, tx *sql.Tx, name string) (bool, error) {
 	var found string
 	err := tx.QueryRowContext(ctx, `SELECT name FROM sqlite_master WHERE type='table' AND name=?`, name).Scan(&found)
-	return err == nil
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
 }

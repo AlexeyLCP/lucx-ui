@@ -225,6 +225,10 @@ func (a *SettingController) updateUser(c *gin.Context) {
 		return
 	}
 	user := session.GetLoginUser(c)
+	if user == nil {
+		pureJsonMsg(c, http.StatusUnauthorized, false, "Please sign in again")
+		return
+	}
 	if user.Username != form.OldUsername || !crypto.CheckPasswordHash(user.Password, form.OldPassword) {
 		jsonMsg(c, I18nWeb(c, "pages.settings.toasts.modifyUserError"), errors.New(I18nWeb(c, "pages.settings.toasts.originalUserPassIncorrect")))
 		return
@@ -237,17 +241,15 @@ func (a *SettingController) updateUser(c *gin.Context) {
 		jsonMsg(c, I18nWeb(c, "pages.settings.toasts.modifyUserError"), err)
 		return
 	}
-	err = a.userService.UpdateUser(user.Id, form.NewUsername, form.NewPassword)
+	committedEpoch, err := a.userService.UpdateUserWithEpoch(user.Id, user.LoginEpoch, form.NewUsername, form.NewPassword)
+	if errors.Is(err, panel.ErrUserEpochConflict) {
+		pureJsonMsg(c, http.StatusConflict, false, err.Error())
+		return
+	}
 	if err == nil {
-		// UpdateUser bumps login_epoch in DB; reload the user (or increment
-		// locally) so the refreshed cookie matches the new epoch.
-		if updated, getErr := a.userService.GetFirstUser(); getErr == nil && updated != nil && updated.Id == user.Id {
-			user = updated
-		} else {
-			user.Username = form.NewUsername
-			user.Password, _ = crypto.HashPasswordAsBcrypt(form.NewPassword)
-			user.LoginEpoch++
-		}
+		user.Username = form.NewUsername
+		user.Password, _ = crypto.HashPasswordAsBcrypt(form.NewPassword)
+		user.LoginEpoch = committedEpoch
 		if saveErr := session.SetLoginUser(c, user); saveErr != nil {
 			err = saveErr
 		}

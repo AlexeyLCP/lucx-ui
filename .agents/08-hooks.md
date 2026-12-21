@@ -40,7 +40,7 @@ i18n: extra keys in all 14 `internal/web/translation/*.json` have **no** HOOK. D
 | `frontend/.../qr/QrPanel.tsx` | Happ QR cutoff **2953**, not 2000 (no HOOK) |
 | `frontend/.../clients/ClientInfoModal.tsx` | kernel AWG ConfigBlock (download .conf), not only ClientQrModal |
 | `install.sh` / `update.sh` after fail2ban | `bash bin/install-awg-module.sh` (lost in v3.8 overlay, lucx.248) |
-| `update.sh` staged release copy | `cp -af` permits replacing an executing external sidecar (ETXTBSY); keep the running-Caddy regression in `scripts_install_update_test.go` |
+| `update.sh` staged release copy | tar-stream publication replaces a running sidecar and a colliding symlink without writing through the link; keep the running-Caddy regression in `scripts_install_update_test.go` |
 | `internal/database/model/model.go` | unmarked LucX fields (`NeverLogIPs`, `ClientHwid.LastIP`) + `serializer:jsonlenient` on six Host list columns (lucx.342) — re-apply tags on merge |
 | `frontend/src/pages/api-docs/endpoints.ts` | `neverLogIps` / `lastIp` doc strings edited in place (lucx.342) |
 | `frontend/src/styles/page-shell.css` `AppSidebar.css` | `100dvh` fallbacks added after `100vh` (lucx.342, unmarked) |

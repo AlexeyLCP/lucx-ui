@@ -56,6 +56,8 @@ _write_update_status() {
 _report_update_exit() {
     local code=$?
     [[ -n "${stage_dir:-}" ]] && rm -rf "${stage_dir}" > /dev/null 2>&1
+    [[ -n "${xui_rc_temp:-}" ]] && rm -f "${xui_rc_temp}" > /dev/null 2>&1
+    [[ -n "${xui_script_temp:-}" ]] && rm -f "${xui_script_temp}" > /dev/null 2>&1
     if [[ "${code}" -eq 0 ]]; then
         _write_update_status "success" "0"
     else
@@ -201,7 +203,6 @@ config_after_update() {
 
     echo -e "${yellow}x-ui settings:${plain}"
     ${xui_folder}/x-ui setting -show true
-    ${xui_folder}/x-ui migrate
 
     # Properly detect empty cert by checking if cert: line exists and has content after it
     local existing_cert=$(${xui_folder}/x-ui setting -getCert true 2> /dev/null | grep 'cert:' | awk -F': ' '{print $2}' | tr -d '[:space:]')
@@ -300,9 +301,67 @@ setup_fail2ban() {
 # script as a plain child instead, and that child inherits the sandbox and then
 # cannot write anything this update needs. Say so once, up front, instead of
 # dying partway through with "Failed to download x-ui".
+normalize_xui_folder() {
+    local folder="$1" parent name resolved
+    while [[ "$folder" == */ && "$folder" != "/" ]]; do folder="${folder%/}"; done
+    [[ "$folder" == /* && "$folder" != "/" ]] || return 1
+    name="${folder##*/}"
+    [[ "$name" != "." && "$name" != ".." ]] || return 1
+    parent="${folder%/*}"
+    parent="$(cd -- "${parent:-/}" && pwd -P)" || return 1
+    folder="${parent%/}/${name}"
+    if [[ -d "$folder" ]]; then
+        resolved="$(cd -- "$folder" && pwd -P)" || return 1
+        [[ "$resolved" != "/" ]] || return 1
+    fi
+    printf '%s\n' "$folder"
+}
+
+is_nonempty_regular_file() {
+    [[ ! -L "$1" && -f "$1" && -s "$1" ]]
+}
+
+is_legacy_checksum_tag() {
+    [[ "$1" =~ ^v?([0-9]{1,6})\.([0-9]{1,6})(\.[0-9]{1,6})?([.-][0-9A-Za-z.-]+)?$ ]] &&
+        (( 10#${BASH_REMATCH[1]} < 3 || (10#${BASH_REMATCH[1]} == 3 && 10#${BASH_REMATCH[2]} < 8) ))
+}
+
+verify_release_checksum() {
+    local url="$1" file="$2" tag="${3:-}" sums="$2.sha256" code expected actual curl_rc=0
+    rm -f "${sums}"
+    code=$("${curl_cmd[@]}" -sL --retry 3 --retry-delay 3 --connect-timeout 15 --max-time 60 -o "${sums}" -w '%{http_code}' "${url}.sha256") || curl_rc=$?
+    if [[ "${code}" == "200" ]] && { [[ "$curl_rc" -eq 0 ]] || [[ -s "${sums}" ]]; }; then
+        expected=$(awk 'NR == 1 {print $1}' "${sums}")
+        actual=$(sha256sum "${file}" | awk '{print $1}')
+        if [[ ! "${expected}" =~ ^[0-9a-f]{64}$ || "${expected}" != "${actual}" ]]; then
+            rm -f "${sums}" "${file}"
+            echo -e "${red}Checksum mismatch for $(basename "${file}"): expected ${expected:-<none>}, got ${actual}${plain}"
+            return 1
+        fi
+        if [[ "$curl_rc" -eq 0 ]]; then
+            rm -f "${sums}"
+            echo -e "${green}Checksum verified: ${actual}${plain}"
+            return 0
+        fi
+    fi
+    rm -f "${sums}"
+    if [[ "$curl_rc" -eq 0 && "${code}" == "404" ]] && is_legacy_checksum_tag "${tag}"; then
+        echo -e "${yellow}No checksum published for legacy release ${tag} (pre-v3.8.0), skipping verification${plain}"
+        return 0
+    fi
+    if [[ "${XUI_ALLOW_UNVERIFIED_UPDATE:-}" == "true" ]]; then
+        echo -e "${yellow}Could not verify checksum for $(basename "${file}") (HTTP ${code}, curl exit ${curl_rc}); proceeding because XUI_ALLOW_UNVERIFIED_UPDATE=true${plain}"
+        return 0
+    fi
+    rm -f "${file}"
+    echo -e "${red}Failed to verify checksum for $(basename "${file}") (HTTP ${code}, curl exit ${curl_rc}). Set XUI_ALLOW_UNVERIFIED_UPDATE=true to override.${plain}"
+    return 1
+}
+
 require_writable_update_paths() {
-    local dir probe
-    for dir in "${xui_folder%/*}" "/usr/bin"; do
+    local dir probe parent_dir
+    parent_dir="$(dirname "${xui_folder}")"
+    for dir in "$parent_dir" "/usr/bin"; do
         [[ -n "$dir" && -d "$dir" ]] || continue
         probe="${dir}/.x-ui-write-test.$$"
         # A real write test rather than [[ -w ]]: this runs as root, where a
@@ -540,7 +599,7 @@ require_repo_files() {
 
 update_x-ui() {
     load_xui_env
-    [[ -n "${XUI_MAIN_FOLDER:-}" ]] && xui_folder="${XUI_MAIN_FOLDER%/}"
+    xui_folder="$(normalize_xui_folder "${XUI_MAIN_FOLDER-$xui_folder}")" || _fail "ERROR: Invalid XUI_MAIN_FOLDER."
     if [[ -z "${xui_folder}" || "${xui_folder}" == "/" ]]; then
         _fail "ERROR: Refusing to update invalid xui_folder: '${xui_folder}'"
     fi
@@ -594,29 +653,7 @@ update_x-ui() {
         stage_dir=""
         _fail "ERROR: Downloaded x-ui release archive is empty, please be sure that your server can access GitHub"
     fi
-    # Releases publish <asset>.sha256 next to each archive. A mismatch or a
-    # failed sidecar download aborts the update; only a 404 (releases
-    # predating the sidecar) is tolerated with a warning.
-    rm -f "${archive}.sha256"
-    sidecar_code=$("${curl_cmd[@]}" -sL --retry 3 --retry-delay 3 --connect-timeout 15 --max-time 60 -o "${archive}.sha256" -w '%{http_code}' "https://github.com/AlexeyLCP/lucx-ui/releases/download/${tag_version}/x-ui-linux-$(arch).tar.gz.sha256" 2> /dev/null)
-    if [[ "${sidecar_code}" == "200" ]]; then
-        expected_sha256=$(awk 'NR == 1 {print $1}' "${archive}.sha256")
-        actual_sha256=$(sha256sum "${archive}" | awk '{print $1}')
-        rm -f "${archive}.sha256"
-        if [[ ! "${expected_sha256}" =~ ^[0-9a-f]{64}$ || "${expected_sha256}" != "${actual_sha256}" ]]; then
-            rm -rf "${stage_dir}"
-            stage_dir=""
-            _fail "ERROR: Checksum mismatch for $(basename "${archive}"): expected ${expected_sha256:-<none>}, got ${actual_sha256}"
-        fi
-        echo -e "${green}Checksum verified: ${actual_sha256}${plain}"
-    elif [[ "${sidecar_code}" == "404" ]]; then
-        rm -f "${archive}.sha256"
-        echo -e "${yellow}No checksum published for this release, skipping verification${plain}"
-    else
-        rm -rf "${stage_dir}"
-        stage_dir=""
-        _fail "ERROR: Failed to download the checksum for x-ui-linux-$(arch).tar.gz (HTTP ${sidecar_code})"
-    fi
+    verify_release_checksum "https://github.com/AlexeyLCP/lucx-ui/releases/download/${tag_version}/x-ui-linux-$(arch).tar.gz" "${archive}" "${tag_version}" || _fail "ERROR: Release checksum verification failed. The current installation is untouched."
 
     # Extract and verify the release archive in staging BEFORE stopping or
     # modifying the live installation, so corrupt downloads never brick the panel.
@@ -627,10 +664,12 @@ update_x-ui() {
         _fail "ERROR: Failed to extract the x-ui release archive. The current installation is untouched."
     fi
     rm -f "${archive}"
-    if [[ ! -s "${stage_dir}/x-ui/x-ui" ]]; then
+    if [[ -L "${stage_dir}/x-ui" || ! -d "${stage_dir}/x-ui" ]] ||
+        ! is_nonempty_regular_file "${stage_dir}/x-ui/x-ui" ||
+        ! is_nonempty_regular_file "${stage_dir}/x-ui/x-ui.sh"; then
         rm -rf "${stage_dir}"
         stage_dir=""
-        _fail "ERROR: Extracted x-ui archive is missing the x-ui binary. The current installation is untouched."
+        _fail "ERROR: Extracted release must contain a real x-ui directory and nonempty regular x-ui and x-ui.sh. The current installation is untouched."
     fi
 
     # Download everything before x-ui stops, because its Xray and any panel egress bridge
@@ -666,9 +705,6 @@ update_x-ui() {
             if [ -f "${xui_service}/x-ui.service" ]; then
                 systemctl stop x-ui > /dev/null 2>&1
                 systemctl disable x-ui > /dev/null 2>&1
-                echo -e "${green}Removing old systemd unit version...${plain}"
-                rm -f "${xui_service}/x-ui.service" > /dev/null 2>&1
-                systemctl daemon-reload > /dev/null 2>&1
             else
                 rm -rf "${stage_dir}" > /dev/null 2>&1
                 _fail "ERROR: x-ui systemd unit not installed."
@@ -702,19 +738,16 @@ update_x-ui() {
     fi
 
     echo -e "${green}Installing new x-ui version...${plain}"
-    # LUCX-HOOK: external services may still be executing an installed sidecar.
-    # -f unlinks and retries when the destination cannot be opened (ETXTBSY).
-    if ! cp -af "${stage_dir}/x-ui/." "${xui_folder}/"; then
-        rm -rf "${stage_dir}"
-        stage_dir=""
-        _fail "ERROR: Failed to copy staged x-ui files into ${xui_folder}"
+    # Tar replaces colliding entries, including a running sidecar and a symlink,
+    # without writing through the link target.
+    if ! (set -o pipefail; tar -cf - -C "${stage_dir}/x-ui" . | tar -xf - -C "${xui_folder}"); then
+        _fail "ERROR: Failed to apply staged x-ui files into ${xui_folder}"
     fi
-    # END LUCX-HOOK
     rm -rf "${stage_dir}"
     stage_dir=""
     cd "${xui_folder}" || _fail "ERROR: Failed to enter ${xui_folder}"
-    if [[ ! -s x-ui ]]; then
-        _fail "ERROR: Installed x-ui binary is missing in ${xui_folder}"
+    if ! is_nonempty_regular_file x-ui || ! is_nonempty_regular_file x-ui.sh; then
+        _fail "ERROR: Installed x-ui binary or x-ui.sh is invalid in ${xui_folder}"
     fi
     chmod +x x-ui > /dev/null 2>&1
 
@@ -760,7 +793,9 @@ update_x-ui() {
     # Finish the schema/data migrations before the service starts, so the service and
     # config_after_update's CLI calls never run them on the same database at once (#6728).
     echo -e "${green}Migrating database...${plain}"
-    "${xui_folder}/x-ui" migrate
+    if ! "${xui_folder}/x-ui" migrate; then
+        _fail "ERROR: Database migration failed; x-ui was not started. Fix the migration error and rerun the update."
+    fi
     setup_fail2ban
 
     if [[ $release == "alpine" ]]; then

@@ -1127,7 +1127,13 @@ func parseLegacyIPv4(s string) (net.IP, bool) {
 		if p == "" || strings.HasPrefix(p, "+") || strings.HasPrefix(p, "-") {
 			return nil, false
 		}
-		v, err := strconv.ParseUint(p, 0, 32)
+		base := 10
+		if strings.HasPrefix(p, "0x") || strings.HasPrefix(p, "0X") {
+			base, p = 16, p[2:]
+		} else if len(p) > 1 && p[0] == '0' {
+			base = 8
+		}
+		v, err := strconv.ParseUint(p, base, 32)
 		if err != nil {
 			return nil, false
 		}
