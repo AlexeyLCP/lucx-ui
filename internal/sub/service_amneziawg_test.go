@@ -632,3 +632,52 @@ func TestMatchingClients_TunnelMetadataStaysNormalized(t *testing.T) {
 		})
 	}
 }
+
+func TestAmneziaWGConfigTextAndLinkIPv6Endpoint(t *testing.T) {
+	server := &amneziawg.ServerSettings{PublicKey: "serverPub==", PrimaryDNS: "8.8.8.8", MTU: 1420}
+	client := &model.Client{PrivateKey: "clientPriv==", AllowedIPs: []string{"10.8.1.2/32"}}
+
+	t.Run("bare IPv6 is bracketed", func(t *testing.T) {
+		conf := amneziaWGConfigText(server, client, "2001:db8::1", 51820, "v6")
+		if !strings.Contains(conf, "Endpoint = [2001:db8::1]:51820") {
+			t.Fatalf("bare IPv6 endpoint not bracketed:\n%s", conf)
+		}
+	})
+
+	t.Run("bracketed IPv6 is not double-bracketed", func(t *testing.T) {
+		conf := amneziaWGConfigText(server, client, "[2001:db8::1]", 51820, "v6")
+		if !strings.Contains(conf, "Endpoint = [2001:db8::1]:51820") {
+			t.Fatalf("bracketed IPv6 endpoint malformed:\n%s", conf)
+		}
+	})
+
+	t.Run("newline in host is rejected", func(t *testing.T) {
+		if got := amneziaWGConfigText(server, client, "2001:db8::1\nPostUp = id", 51820, "v6"); got != "" {
+			t.Fatalf("host with newline must return empty config, got:\n%s", got)
+		}
+	})
+
+	t.Run("genAmneziaWGLink emits bracketed IPv6 vpn:// payload", func(t *testing.T) {
+		serverPriv, serverPub, err := wgutil.GenerateWireguardKeypair()
+		if err != nil {
+			t.Fatalf("server keypair: %v", err)
+		}
+		clientPriv, _, err := wgutil.GenerateWireguardKeypair()
+		if err != nil {
+			t.Fatalf("client keypair: %v", err)
+		}
+		inbound := &model.Inbound{
+			Listen:   "2001:db8::1",
+			Port:     51820,
+			Protocol: model.AmneziaWG,
+			Remark:   "awg-v6",
+			Settings: `{"server":{"privateKey":"` + serverPriv + `","publicKey":"` + serverPub + `","mtu":1420},` +
+				`"clients":[{"email":"v6-user","privateKey":"` + clientPriv + `","allowedIPs":["10.8.1.2/32"]}]}`,
+		}
+		link := (&SubService{}).genAmneziaWGLink(inbound, "v6-user")
+		conf := decodeAmneziaWGSubLink(t, link)
+		if !strings.Contains(conf, "Endpoint = [2001:db8::1]:51820") {
+			t.Fatalf("genAmneziaWGLink decoded config missing bracketed IPv6 endpoint:\n%s", conf)
+		}
+	})
+}

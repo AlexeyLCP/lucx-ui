@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net"
 	"sort"
 	"strconv"
 	"strings"
@@ -221,7 +222,7 @@ func InstanceSection(p WgoPreset, host string) string {
 	fmt.Fprintf(&b, "[instance]\n")
 	fmt.Fprintf(&b, "source-if = 127.0.0.1\n")
 	fmt.Fprintf(&b, "source-lport = %d\n", p.ClientWgLocalPort)
-	fmt.Fprintf(&b, "target = %s:%d\n", host, p.ExtPort)
+	fmt.Fprintf(&b, "target = %s\n", net.JoinHostPort(strings.Trim(host, "[]"), strconv.Itoa(p.ExtPort)))
 	fmt.Fprintf(&b, "key = %s\n", p.Key)
 	fmt.Fprintf(&b, "masking = %s\n", p.Masking)
 	fmt.Fprintf(&b, "verbose = INFO\n")

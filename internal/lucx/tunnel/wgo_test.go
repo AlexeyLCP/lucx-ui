@@ -175,6 +175,17 @@ max-dummy = 4
 	}
 }
 
+func TestInstanceSectionIPv6Target(t *testing.T) {
+	p := wgoFixture().Presets[0]
+	for _, host := range []string{"2001:db8::1", "[2001:db8::1]"} {
+		got := InstanceSection(p, host)
+		want := "target = [2001:db8::1]:51822\n"
+		if !strings.Contains(got, want) {
+			t.Fatalf("InstanceSection(%q) missing %q:\n%s", host, want, got)
+		}
+	}
+}
+
 func TestPhobosLink(t *testing.T) {
 	link := PhobosLink("x", "Клиент 1")
 	want := "phobos://eA#%D0%9A%D0%BB%D0%B8%D0%B5%D0%BD%D1%82%201"
