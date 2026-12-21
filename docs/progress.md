@@ -1,5 +1,13 @@
 # LucX-UI — Progress
 
+## lucx.427 — release: protocol name labels + SSRF/IPv6 hardening (#312)
+
+Release bump. Carries the "(LucX)" protocol label fix and PR #312: SSRF
+filter now blocks glibc legacy IPv4 shorthands (127.1, 0x7f.0.0.1, octal
+forms) and Unix/abstract socket targets; WG/AWG/wgo endpoints bracket bare
+IPv6 hosts; the client form derives the WG public key without crashing on
+malformed base64; nodee2e harness reserves fixture ports until panel start.
+
 ## lucx.427 — frontend: human-readable protocol names with a "(LucX)" mark
 
 The inbound form's protocol dropdown showed raw protocol keys (upstream
