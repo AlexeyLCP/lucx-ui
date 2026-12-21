@@ -1,5 +1,14 @@
 # LucX-UI — Progress
 
+## lucx.428 — release: final audit follow-up (#314)
+
+Release bump. Carries PR #314: tar-stream release publication (supersedes the
+#313 `cp -af` hotfix), fail-closed checksums with a legacy-tag carve-out,
+epoch-CAS credential updates with 2FA reset in the same transaction, hex BLOB
+SQLite dumps, AWG egress relay tracking, geofile idle timeouts + 128 MiB cap +
+release-branch fallback, Go-only IPv4 forms dropped from the SSRF parser,
+0600 DB uploads, symlink-free plugin ZIP installs.
+
 ## audit follow-up — final 3x-ui review fixes on the merged LucX audit
 
 Ports the review fixes that landed in MHSanaei/3x-ui #7696–#7698 onto the
