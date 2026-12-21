@@ -702,11 +702,14 @@ update_x-ui() {
     fi
 
     echo -e "${green}Installing new x-ui version...${plain}"
-    if ! cp -a "${stage_dir}/x-ui/." "${xui_folder}/"; then
+    # LUCX-HOOK: external services may still be executing an installed sidecar.
+    # -f unlinks and retries when the destination cannot be opened (ETXTBSY).
+    if ! cp -af "${stage_dir}/x-ui/." "${xui_folder}/"; then
         rm -rf "${stage_dir}"
         stage_dir=""
         _fail "ERROR: Failed to copy staged x-ui files into ${xui_folder}"
     fi
+    # END LUCX-HOOK
     rm -rf "${stage_dir}"
     stage_dir=""
     cd "${xui_folder}" || _fail "ERROR: Failed to enter ${xui_folder}"

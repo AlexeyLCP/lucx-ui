@@ -1,5 +1,25 @@
 # LucX-UI — Progress
 
+## lucx.425 — docs: synchronize generated MRTT tunnel API reference
+
+Docs CI identified a stale `tunnel-tools.mdx` after the MRTT endpoints landed
+on main. Updated that generated page to the exact output of `pnpm gen:api`
+in the fork's Docs CI run, keeping the checked-in OpenAPI specification intact.
+
+## lucx.425 — fix(update): replace sidecars that are still executing
+
+PR #293 moved archive verification before the service stop, then copied the
+staged files with `cp -a`. An external service running the packaged Caddy
+binary could keep its executable inode busy and abort that copy with ETXTBSY.
+`update.sh` now uses `cp -af` to unlink and retry when opening a destination
+file fails. Archive staging, checksum checks and custom `bin/` files are
+preserved. The LUCX-HOOK and the overlay catalog record the copy requirement
+for the next upstream sync.
+
+Tests: `TestUpdateXuiReplacesRunningCaddyBinary` failed on the original copy
+with ETXTBSY and passed with the fix using GNU and BusyBox `cp`. The installer,
+checksum, certificate and configuration shell regression suites also passed.
+
 ## lucx.425 — feat(scanguard): list auth pins + growth guard; installer opt-outs (#272)
 
 Four more #272 items closed; the tracker is down to one open item
