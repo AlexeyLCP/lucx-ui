@@ -10631,6 +10631,67 @@
         }
       }
     },
+    "/panel/api/tunnel/naive/rotateClient": {
+      "post": {
+        "tags": [
+          "Tunnel tools"
+        ],
+        "summary": "Rotate one client's NaiveProxy credentials: mint a fresh per-client salt so only this client's link changes; the client must re-import. LucX-UI only.",
+        "operationId": "post_panel_api_tunnel_naive_rotateClient",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "inboundId": {
+                    "type": "integer",
+                    "description": "Naive inbound id."
+                  },
+                  "email": {
+                    "type": "string",
+                    "description": "Client email to rotate."
+                  }
+                },
+                "required": [
+                  "inboundId",
+                  "email"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "obj": {}
+                  }
+                },
+                "example": {
+                  "success": true,
+                  "obj": {
+                    "user": "nx…",
+                    "pass": "…"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/panel/api/tunnel/naive/logs": {
       "get": {
         "tags": [

@@ -32,6 +32,8 @@ export const ScanguardStatusSchema = z.object({
   whitelist: z.array(z.string()),
   lastUpdated: z.string(),
   lastError: z.string(),
+  refreshFailures: z.number().default(0),
+  stale: z.boolean().default(false),
   firewall: ScanguardFirewallSchema,
 });
 export type ScanguardStatus = z.infer<typeof ScanguardStatusSchema>;

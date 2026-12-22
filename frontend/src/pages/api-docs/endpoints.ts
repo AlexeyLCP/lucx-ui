@@ -1095,6 +1095,17 @@ export const sections: readonly Section[] = [
         summary: 'Force a fresh start with the stored config (and enable the core). LucX-UI only.',
       },
       {
+        method: 'POST',
+        path: '/panel/api/tunnel/naive/rotateClient',
+        summary:
+          "Rotate one client's NaiveProxy credentials: mint a fresh per-client salt so only this client's link changes; the client must re-import. LucX-UI only.",
+        params: [
+          { name: 'inboundId', in: 'body', type: 'number', desc: 'Naive inbound id.' },
+          { name: 'email', in: 'body', type: 'string', desc: 'Client email to rotate.' },
+        ],
+        response: '{\n  "success": true,\n  "obj": { "user": "nx…", "pass": "…" }\n}',
+      },
+      {
         method: 'GET',
         path: '/panel/api/tunnel/naive/logs',
         summary:

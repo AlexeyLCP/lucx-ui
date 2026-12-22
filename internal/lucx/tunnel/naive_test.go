@@ -364,6 +364,29 @@ func TestClientAuth(t *testing.T) {
 	}
 }
 
+// Per-client rotation salt (#272): a non-empty salt rotates just this
+// client's pair, an empty salt stays byte-identical to the legacy derivation.
+func TestClientAuthSalted(t *testing.T) {
+	secret := []byte("panel-secret")
+	legacy := ClientAuth(secret, "alice@example.com")
+	if ClientAuthSalted(secret, "alice@example.com", "") != legacy {
+		t.Error("empty salt must keep the legacy derivation byte-identical")
+	}
+	salted := ClientAuthSalted(secret, "alice@example.com", "rot-1")
+	if salted == legacy {
+		t.Error("a fresh salt must rotate the credentials")
+	}
+	if ClientAuthSalted(secret, "alice@example.com", "rot-1") != salted {
+		t.Error("salted derivation must be deterministic")
+	}
+	if ClientAuthSalted(secret, "alice@example.com", "rot-2") == salted {
+		t.Error("a second rotation must produce different credentials")
+	}
+	if ClientAuthSalted(secret, "bob@example.com", "rot-1") == salted {
+		t.Error("the salt must not cross emails")
+	}
+}
+
 func TestRenderCaddyfileExtraAuth(t *testing.T) {
 	cfg := DefaultNaiveConfig()
 	cfg.AuthUser = "svc"

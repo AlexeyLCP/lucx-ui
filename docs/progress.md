@@ -1,5 +1,25 @@
 # LucX-UI — Progress
 
+## lucx.429 — #272 final two items: scanguard staleness + naive per-client rotation
+
+- scanguard: one failed refresh no longer wipes the last-success timestamp
+  (the old wipe hid the real list age and made refreshDue() hammer a dead
+  mirror every reconcile tick); a consecutive-failure counter is persisted;
+  Status carries `refreshFailures` + server-computed `stale` (enabled with
+  no successful refresh in 48h); the UI shows staleness and repeated-failure
+  alerts. New i18n keys (`status.stale`, `status.refreshFailing`) in all 14
+  locales.
+- naive: per-client rotation salt (#272). `clients[]` carries optional
+  `credSalt`; `ClientAuthSalted` folds it into the HMAC identity (empty salt
+  = byte-identical legacy derivation); `InboundAuthPair` reads it from the
+  inbound settings, so the sub links, cover/gateway attach and the naive
+  Caddyfile rotate together. `POST /panel/api/tunnel/naive/rotateClient`
+  mints a fresh salt for one client, persists it, marks nodes dirty and
+  reconciles Caddy; the client info modal has a rotate button on naive
+  clients. Rotation is an explicit operator action — the rotated client must
+  re-import the new link (Rule 0). The legacy tunnel-core mode keeps the
+  unsalted derivation.
+
 ## lucx.429 — fix(links): encode query spaces as %20, never + (#315)
 
 AmneziaWG share links form-encoded the query space as "+", so i1-i5 tags

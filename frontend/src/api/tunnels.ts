@@ -120,6 +120,17 @@ export const tunnelsApi = {
   },
   deleteBinary: (): Promise<Msg<null>> =>
     HttpUtil.post<null>(`${NAIVE}/deleteBinary`, {}, JSON_HEADERS),
+  // Rotates one NaiveProxy client's credentials (#272): mints a fresh
+  // per-client salt server-side; only this client's link changes.
+  rotateNaiveClient: (
+    inboundId: number,
+    email: string,
+  ): Promise<Msg<{ user: string; pass: string }>> =>
+    HttpUtil.post<{ user: string; pass: string }>(
+      `${NAIVE}/rotateClient`,
+      { inboundId, email },
+      JSON_HEADERS,
+    ),
 
   olcrtcStatus: async (): Promise<Msg<OlcrtcStatus>> => {
     const raw = await HttpUtil.get<OlcrtcStatus>(`${OLCRTC}/status`, undefined, { silent: true });

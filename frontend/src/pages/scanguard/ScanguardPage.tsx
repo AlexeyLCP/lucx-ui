@@ -114,6 +114,8 @@ export default function ScanguardPage() {
 
   const firewall = status?.firewall;
   const entries = (firewall?.v4Entries ?? 0) + (firewall?.v6Entries ?? 0);
+  const stale = status?.stale === true;
+  const failing = (status?.refreshFailures ?? 0) >= 2;
   const pageClass = `scanguard-page ${isDark ? 'is-dark' : ''} ${isUltra ? 'is-ultra' : ''}`.trim();
 
   return (
@@ -145,6 +147,24 @@ export default function ScanguardPage() {
                         showIcon
                         style={{ marginBottom: 12 }}
                         message={status.lastError}
+                      />
+                    )}
+                    {stale && (
+                      <Alert
+                        type="warning"
+                        showIcon
+                        style={{ marginBottom: 12 }}
+                        message={t('pages.scanguard.status.stale')}
+                      />
+                    )}
+                    {failing && (
+                      <Alert
+                        type="warning"
+                        showIcon
+                        style={{ marginBottom: 12 }}
+                        message={t('pages.scanguard.status.refreshFailing', {
+                          count: status?.refreshFailures ?? 0,
+                        })}
                       />
                     )}
                     {status?.enabled && !firewall?.rulesV4 && !firewall?.rulesV6 && (

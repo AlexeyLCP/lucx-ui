@@ -15,6 +15,9 @@ export const NaiveClientSchema = z.object({
   reset: z.number().int().min(0).default(0),
   created_at: z.number().int().optional(),
   updated_at: z.number().int().optional(),
+  // Per-client rotation salt (#272): minted server-side by the rotate
+  // endpoint; the form only carries it through untouched.
+  credSalt: z.string().optional(),
 });
 export type NaiveClient = z.infer<typeof NaiveClientSchema>;
 

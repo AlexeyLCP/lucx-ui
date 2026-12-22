@@ -8,9 +8,13 @@ package service
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -1452,6 +1456,73 @@ func (s *TunnelService) NaiveSubLinks(emails []string) []string {
 		out = append(out, "naive+"+u.String())
 	}
 	return out
+}
+
+// RotateNaiveInboundClient mint a fresh per-client credential salt (#272):
+// only this client's naive+https pair changes, every other client of the
+// inbound keeps its link. Rotation is an explicit operator action — the
+// rotated client must re-import the new link (Rule 0). Returns the new pair.
+func (s *TunnelService) RotateNaiveInboundClient(inboundId int, email string) (tunnel.AuthPair, error) {
+	email = strings.TrimSpace(email)
+	if email == "" {
+		return tunnel.AuthPair{}, errors.New("naive: client email is empty")
+	}
+	ib, err := s.inboundService.GetInbound(inboundId)
+	if err != nil {
+		return tunnel.AuthPair{}, err
+	}
+	if ib == nil || ib.Protocol != model.Naive {
+		return tunnel.AuthPair{}, errors.New("naive: inbound is not a NaiveProxy inbound")
+	}
+	var raw map[string]any
+	if err := json.Unmarshal([]byte(ib.Settings), &raw); err != nil {
+		return tunnel.AuthPair{}, fmt.Errorf("naive: inbound settings: %w", err)
+	}
+	clients, _ := raw["clients"].([]any)
+	found := false
+	for _, item := range clients {
+		c, ok := item.(map[string]any)
+		if !ok || strings.TrimSpace(fmt.Sprintf("%v", c["email"])) != email {
+			continue
+		}
+		salt := make([]byte, 9)
+		if _, err := rand.Read(salt); err != nil {
+			return tunnel.AuthPair{}, fmt.Errorf("naive: mint rotation salt: %w", err)
+		}
+		c["credSalt"] = base64.RawURLEncoding.EncodeToString(salt)
+		found = true
+		break
+	}
+	if !found {
+		return tunnel.AuthPair{}, fmt.Errorf("naive: client %q is not on this inbound", email)
+	}
+	newSettings, err := json.Marshal(raw)
+	if err != nil {
+		return tunnel.AuthPair{}, err
+	}
+	if err := database.GetDB().Model(&model.Inbound{}).
+		Where("id = ?", inboundId).
+		Update("settings", string(newSettings)).Error; err != nil {
+		return tunnel.AuthPair{}, err
+	}
+	if err := markInboundNodesDirty([]int{inboundId}); err != nil {
+		logger.Warning("tunnel: mark nodes dirty after naive rotation:", err)
+	}
+	ib.Settings = string(newSettings)
+	secret, err := s.settingService.GetSecret()
+	if err != nil {
+		return tunnel.AuthPair{}, err
+	}
+	pair := tunnel.InboundAuthPair(secret, ib, email)
+	if inst, ok := tunnel.InstanceFromInbound(ib, secret); ok {
+		// The config text changed, so Ensure restarts Caddy with the new
+		// basic_auth lines. A failed start (missing binary on a test host)
+		// does not roll the rotation back — the pair is already committed.
+		if err := tunnel.GetManager().Ensure(inst); err != nil {
+			logger.Warning("tunnel: naive reconcile after rotation:", err)
+		}
+	}
+	return pair, nil
 }
 
 // checkNaivePortConflict refuses a port already bound by a TCP Xray inbound

@@ -1577,6 +1577,11 @@
       "amneziaWgKeepAliveInvalid": "请输入 0 到 65535 之间的整数或范围。",
       "tunnelKeepAliveHint": "How often the client sends a keepalive packet. 25 is the usual value: it holds the NAT mapping open and brings an idle peer back on its own after any drop, including a panel restart. 0 disables it — an idle client then stays disconnected until it sends traffic.",
       "amneziaWgConfig": "AmneziaWG 配置",
+      "rotateNaive": "Rotate credentials",
+      "rotateNaiveConfirm": "The client's link will change and it must import the new one. Rotate?",
+      "rotateNaiveDone": "Credentials rotated — send the client the new link.",
+      "rotateNaiveFailed": "Failed to rotate credentials.",
+      "rotateNaiveHint": "Rotation affects this client only: other clients keep their links.",
       "tuicConfig": "TUIC 配置 (Clash)",
       "mtprotoSecret": "MTProto 密钥",
       "mtprotoSecretHint": "该客户端的 FakeTLS 密钥。重新生成即可更换。",
@@ -3423,7 +3428,9 @@
         "backend": "Firewall backend",
         "ipsetMissing": "ipset is not available on this host — install the \"ipset\" package to use the scanner guard.",
         "drops": "已拦截的连接",
-        "notEnforced": "已启用，但防火墙规则未安装 — 请查看上方的错误"
+        "notEnforced": "已启用，但防火墙规则未安装 — 请查看上方的错误",
+        "stale": "Lists look stale — no successful refresh in over 48 hours. Check the sources or press Refresh now.",
+        "refreshFailing": "Automatic refresh failed {count} times in a row — the installed lists are the last known good ones."
       },
       "form": {
         "title": "Configuration",

@@ -153,7 +153,8 @@ func InboundAuthPair(secret []byte, ib *model.Inbound, email string) AuthPair {
 	}
 	switch ib.Protocol {
 	case model.Naive:
-		return ClientAuthForInbound(key, id, email)
+		// Per-client rotation salt rides in the inbound settings (#272).
+		return ClientAuthForInboundSalted(key, id, email, clientCredSalt(ib.Settings, email))
 	case model.Mieru:
 		return MieruClientAuth(key, id, email)
 	case model.TrustTunnel:

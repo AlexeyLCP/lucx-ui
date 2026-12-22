@@ -26,7 +26,29 @@ func NaiveKey(inboundId int) string {
 // inbound so the same email on two Naive inbounds gets distinct basic_auth
 // pairs (and so a client detached from inbound A loses access to A only).
 func ClientAuthForInbound(secret []byte, inboundId int, email string) AuthPair {
-	return ClientAuth(secret, fmt.Sprintf("%d:%s", inboundId, strings.TrimSpace(email)))
+	return ClientAuthForInboundSalted(secret, inboundId, email, "")
+}
+
+// ClientAuthForInboundSalted is ClientAuthForInbound honoring the client's
+// rotation salt (#272): an empty salt keeps the legacy derivation, a fresh
+// salt rotates just this client's pair.
+func ClientAuthForInboundSalted(secret []byte, inboundId int, email string, salt string) AuthPair {
+	scoped := fmt.Sprintf("%d:%s", inboundId, strings.TrimSpace(email))
+	return ClientAuthSalted(secret, scoped, salt)
+}
+
+// clientCredSalt reads one client's rotation salt from naive inbound settings
+// JSON ("" = never rotated, legacy derivation).
+func clientCredSalt(settings string, email string) string {
+	var s naiveInboundSettings
+	_ = json.Unmarshal([]byte(settings), &s)
+	want := strings.TrimSpace(email)
+	for _, c := range s.Clients {
+		if strings.TrimSpace(c.Email) == want {
+			return strings.TrimSpace(c.CredSalt)
+		}
+	}
+	return ""
 }
 
 // naiveInboundSettings is the JSON shape of inbound.settings for protocol=naive.
@@ -53,8 +75,9 @@ type naiveInboundSettings struct {
 	BehindCover      bool   `json:"behindCover"`
 	HideOn443        bool   `json:"hideOn443"`
 	Clients          []struct {
-		Email  string `json:"email"`
-		Enable bool   `json:"enable"`
+		Email    string `json:"email"`
+		Enable   bool   `json:"enable"`
+		CredSalt string `json:"credSalt,omitempty"`
 	} `json:"clients"`
 }
 

@@ -7,6 +7,7 @@ import {
   Button,
   Divider,
   Modal,
+  Popconfirm,
   Popover,
   Select,
   Space,
@@ -21,7 +22,10 @@ import {
   EyeOutlined,
   QrcodeOutlined,
   ReloadOutlined,
+  SwapOutlined,
 } from '@ant-design/icons';
+
+import { tunnelsApi } from '@/api/tunnels';
 
 import { ClipboardManager, FileManager, HttpUtil, IntlUtil, SizeFormatter } from '@/utils';
 import { formatInboundLabel, formatTunnelConfigMeta } from '@/lib/inbounds/label';
@@ -164,6 +168,29 @@ export default function ClientInfoModal({
   const [downloadingFormat, setDownloadingFormat] = useState<
     keyof typeof SUBSCRIPTION_DOWNLOAD_NAMES | null
   >(null);
+  // NaiveProxy per-client credential rotation (#272): naive inbounds only.
+  const naiveInbounds = useMemo(
+    () =>
+      (client?.inboundIds ?? [])
+        .map((id) => inboundsById[id])
+        .filter((ib) => ib?.protocol === 'naive'),
+    [client, inboundsById],
+  );
+  const [rotatingNaiveInbound, setRotatingNaiveInbound] = useState<number | null>(null);
+  const rotateNaive = async (inboundId: number) => {
+    if (!client) return;
+    setRotatingNaiveInbound(inboundId);
+    try {
+      const res = await tunnelsApi.rotateNaiveClient(inboundId, client.email);
+      if (res.success) {
+        messageApi.success(t('pages.clients.rotateNaiveDone'));
+      } else {
+        messageApi.error(res.msg || t('pages.clients.rotateNaiveFailed'));
+      }
+    } finally {
+      setRotatingNaiveInbound(null);
+    }
+  };
 
   // Clearing on close happens during render; the effect owns only the fetch.
   const openSubId = open ? (client?.subId ?? '') : null;
@@ -1014,6 +1041,32 @@ export default function ClientInfoModal({
                 })}
               </>
             )}
+
+            {/* LUCX-HOOK: NaiveProxy per-client credential rotation (#272) */}
+            {naiveInbounds.length > 0 && client && (
+              <>
+                <Divider>{t('pages.clients.rotateNaive')}</Divider>
+                {naiveInbounds.map((ib) => (
+                  <div key={`naive-rotate-${ib.id}`} style={{ marginBottom: 8 }}>
+                    <Popconfirm
+                      title={t('pages.clients.rotateNaiveConfirm')}
+                      onConfirm={() => void rotateNaive(ib.id)}
+                    >
+                      <Button icon={<SwapOutlined />} loading={rotatingNaiveInbound === ib.id}>
+                        {t('pages.clients.rotateNaive')}
+                        {naiveInbounds.length > 1
+                          ? ` — ${formatInboundLabel(ib.tag, ib.remark)}`
+                          : ''}
+                      </Button>
+                    </Popconfirm>
+                  </div>
+                ))}
+                <Typography.Text type="secondary">
+                  {t('pages.clients.rotateNaiveHint')}
+                </Typography.Text>
+              </>
+            )}
+            {/* END LUCX-HOOK */}
           </>
         )}
       </Modal>

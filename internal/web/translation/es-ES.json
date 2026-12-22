@@ -1577,6 +1577,11 @@
       "amneziaWgKeepAliveInvalid": "Introduce un número entero o un intervalo entre 0 y 65535.",
       "tunnelKeepAliveHint": "How often the client sends a keepalive packet. 25 is the usual value: it holds the NAT mapping open and brings an idle peer back on its own after any drop, including a panel restart. 0 disables it — an idle client then stays disconnected until it sends traffic.",
       "amneziaWgConfig": "Configuración de AmneziaWG",
+      "rotateNaive": "Rotate credentials",
+      "rotateNaiveConfirm": "The client's link will change and it must import the new one. Rotate?",
+      "rotateNaiveDone": "Credentials rotated — send the client the new link.",
+      "rotateNaiveFailed": "Failed to rotate credentials.",
+      "rotateNaiveHint": "Rotation affects this client only: other clients keep their links.",
       "tuicConfig": "Configuración de TUIC (Clash)",
       "mtprotoSecret": "Secreto MTProto",
       "mtprotoSecretHint": "El secreto FakeTLS del cliente. Vuelve a generarlo para cambiarlo.",
@@ -3423,7 +3428,9 @@
         "backend": "Firewall backend",
         "ipsetMissing": "ipset is not available on this host — install the \"ipset\" package to use the scanner guard.",
         "drops": "Conexiones bloqueadas",
-        "notEnforced": "Activado, pero las reglas del cortafuegos no están instaladas — mira el error de arriba"
+        "notEnforced": "Activado, pero las reglas del cortafuegos no están instaladas — mira el error de arriba",
+        "stale": "Lists look stale — no successful refresh in over 48 hours. Check the sources or press Refresh now.",
+        "refreshFailing": "Automatic refresh failed {count} times in a row — the installed lists are the last known good ones."
       },
       "form": {
         "title": "Configuration",

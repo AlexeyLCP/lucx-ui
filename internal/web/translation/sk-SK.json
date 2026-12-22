@@ -1576,6 +1576,11 @@
       "amneziaWgKeepAliveInvalid": "Zadajte celé číslo alebo rozsah od 0 do 65535.",
       "tunnelKeepAliveHint": "Ako často klient posiela paket na udržanie spojenia. Bežná hodnota 25 udrží mapovanie NAT a po výpadku vrátane reštartu panelu znova pripojí nečinný peer. Hodnota 0 funkciu vypne; nečinný klient zostane odpojený, kým neodošle dáta.",
       "amneziaWgConfig": "Konfigurácia AmneziaWG",
+      "rotateNaive": "Rotate credentials",
+      "rotateNaiveConfirm": "The client's link will change and it must import the new one. Rotate?",
+      "rotateNaiveDone": "Credentials rotated — send the client the new link.",
+      "rotateNaiveFailed": "Failed to rotate credentials.",
+      "rotateNaiveHint": "Rotation affects this client only: other clients keep their links.",
       "tuicConfig": "Konfigurácia TUIC (Clash)",
       "mtprotoSecret": "Tajný kľúč MTProto",
       "mtprotoSecretHint": "Tajný kľúč FakeTLS tohto klienta. Novým vygenerovaním ho zmeníte.",
@@ -3423,7 +3428,9 @@
         "backend": "Firewall backend",
         "ipsetMissing": "ipset is not available on this host — install the \"ipset\" package to use the scanner guard.",
         "drops": "Zablokované pripojenia",
-        "notEnforced": "Zapnuté, ale pravidlá firewallu nie sú nainštalované — pozrite chybu vyššie"
+        "notEnforced": "Zapnuté, ale pravidlá firewallu nie sú nainštalované — pozrite chybu vyššie",
+        "stale": "Lists look stale — no successful refresh in over 48 hours. Check the sources or press Refresh now.",
+        "refreshFailing": "Automatic refresh failed {count} times in a row — the installed lists are the last known good ones."
       },
       "form": {
         "title": "Configuration",

@@ -41,6 +41,32 @@ func TestClientAuthForInbound_Scoped(t *testing.T) {
 	}
 }
 
+// Per-client rotation salt (#272): InboundAuthPair must honor credSalt from
+// the inbound settings — the sub link builder, cover/gateway attach and the
+// naive Caddyfile all derive through it, so one salt field rotates the pair
+// everywhere at once. Without a salt the legacy pair is byte-identical.
+func TestInboundAuthPair_CredSaltRotatesPair(t *testing.T) {
+	secret := []byte("panel-secret")
+	base := &model.Inbound{Id: 7, Protocol: model.Naive, Settings: `{"clients":[{"email":"a@x","enable":true}]}`}
+	legacy := InboundAuthPair(secret, base, "a@x")
+	if legacy != ClientAuthForInbound(secret, 7, "a@x") {
+		t.Fatal("settings without credSalt must keep the legacy pair")
+	}
+
+	rotated := &model.Inbound{Id: 7, Protocol: model.Naive, Settings: `{"clients":[{"email":"a@x","enable":true},{"email":"b@x","enable":true,"credSalt":"rot-1"}]}`}
+	if InboundAuthPair(secret, rotated, "a@x") != legacy {
+		t.Fatal("rotating b@x must not touch a@x")
+	}
+	bOld := ClientAuthForInbound(secret, 7, "b@x")
+	bNew := InboundAuthPair(secret, rotated, "b@x")
+	if bNew == bOld {
+		t.Fatal("credSalt must rotate b@x's pair")
+	}
+	if bNew.User == "" || bNew.Pass == "" {
+		t.Fatal("salted pair must be complete")
+	}
+}
+
 func TestInstanceFromInbound_RendersClients(t *testing.T) {
 	ib := &model.Inbound{
 		Id:       7,

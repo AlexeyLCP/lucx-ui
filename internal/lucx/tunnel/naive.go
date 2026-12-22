@@ -39,10 +39,22 @@ type AuthPair struct {
 // reconcile without a migration. The username is opaque (no email leakage in
 // logs/URLs); the password is 162 bits of HMAC output.
 func ClientAuth(secret []byte, email string) AuthPair {
+	return ClientAuthSalted(secret, email, "")
+}
+
+// ClientAuthSalted is ClientAuth with an optional per-client rotation salt
+// (#272): a non-empty salt folds into the HMAC identity, so an operator can
+// rotate one client's credentials without touching any other client. An empty
+// salt is byte-identical to the legacy derivation.
+func ClientAuthSalted(secret []byte, email string, salt string) AuthPair {
+	id := email
+	if salt = strings.TrimSpace(salt); salt != "" {
+		id = email + ":" + salt
+	}
 	userMac := hmac.New(sha256.New, secret)
-	userMac.Write([]byte("lucx-naive-user:" + email))
+	userMac.Write([]byte("lucx-naive-user:" + id))
 	passMac := hmac.New(sha256.New, secret)
-	passMac.Write([]byte("lucx-naive-pass:" + email))
+	passMac.Write([]byte("lucx-naive-pass:" + id))
 	return AuthPair{
 		User: "nx" + hex.EncodeToString(userMac.Sum(nil))[:10],
 		Pass: base64.RawURLEncoding.EncodeToString(passMac.Sum(nil))[:27],
