@@ -401,6 +401,14 @@ Extracted from AGENTS.md. This file is project law.
 - **Edge:** `log.Fatalf` startup lines carry no `[ERR]` tag, but the process exit is always logged at Error level; error-ish lines without the tag land in the ring only. If a future qwdtt/csqtt release renames the error tag, errors go quiet in journald — check the Logs viewer first.
 - **Lesson:** filter at the panel echo, not in the core — third-party cores log however they log and the panel is the only choke point.
 
+### Pattern 1bi: routed NaiveProxy CONNECT dies with `invalid username/password` on the loopback SOCKS bridge
+
+- **Symptom:** a Naive inbound with `routeThroughXray` (typical Cover/:443 cascade) accepts the client, then every request fails. Gateway log: `socks connect tcp 127.0.0.1:<routeXrayPort>-><dst>: invalid username/password`. Direct Naive outbounds on the same host can still work.
+- **Cause:** lucx.415 moved `SocksBridgeAuth` credentials into named returns assigned only inside `sync.Once.Do`. The first call still minted a password; every later call returned empty strings. Caddy rendered `upstream socks5://:@127.0.0.1:<port>` and Xray injected `auth: password` with no accounts.
+- **Check:** `grep 'upstream socks5' bin/tunnel/gateway-*.caddyfile` — a healthy routed inbound has `socks5://lucx:<pass>@127.0.0.1:<port>`. Empty userinfo (`socks5://:@`) is this bug. `curl -x socks5h://127.0.0.1:<routeXrayPort> https://api.ipify.org` then fails with `No authentication method was acceptable`.
+- **Fix:** cache the generated pair in package vars and return those vars on every `SocksBridgeAuth` call. After the panel update, re-save Masking / the Naive inbound so Caddy and Xray regenerate with the same pair. Client links stay the same (Rule 0).
+- **Lesson:** `sync.Once` must write process-lifetime state, not the named returns of the first caller. A unit test that only checks the first `SocksBridgeAuth` call will miss this.
+
 ### Pattern 1ah: routed sidecar "cannot bind 127.0.0.1:23990 (tcp): another process holds it" — FIXED (lucx.414)
 
 - **Symptom (tester, 17.12.2026):** an anytls inbound with routeThroughXray never comes up. Xray status carries `config refused: inbound "in-4443-tcp-udp" cannot bind 127.0.0.1:23990 (tcp): another process holds it`. `ss -tlnp` shows 127.0.0.1:23990 and [::1]:23990 held by **x-ui itself** (pid of the panel, not xray). Restarting Xray, disabling other inbounds — nothing helps; re-saving the inbound keeps the same port.

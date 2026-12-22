@@ -455,6 +455,7 @@ func (c NaiveConfig) ClientURL() string {
 var (
 	socksBridgeOnce     sync.Once
 	socksBridgeUser     = "lucx"
+	socksBridgePass     string
 	socksBridgeRandRead = rand.Read
 )
 
@@ -463,14 +464,22 @@ var (
 // closed, not ship the known "lucx-bridge" password (audit #272): both sides
 // then see an empty secret, no account is registered on the inbound and every
 // routed dial is rejected instead of authenticating with a public constant.
-func SocksBridgeAuth() (user, pass string) {
+// The generated pair is stored in package vars: named returns assigned only
+// inside Once.Do are empty on every later call, which rendered
+// socks5://:@127.0.0.1 and an Xray inbound with password auth and no accounts.
+func SocksBridgeAuth() (string, string) {
 	socksBridgeOnce.Do(func() {
-		user, pass = socksBridgeCreds(socksBridgeRandRead)
+		user, pass := socksBridgeCreds(socksBridgeRandRead)
 		if pass == "" {
 			logger.Warning("tunnel: naive socks bridge: crypto/rand failed — routed egress stays closed until the panel restarts")
+			socksBridgeUser = ""
+			socksBridgePass = ""
+			return
 		}
+		socksBridgeUser = user
+		socksBridgePass = pass
 	})
-	return user, pass
+	return socksBridgeUser, socksBridgePass
 }
 
 func socksBridgeCreds(read func([]byte) (int, error)) (string, string) {
