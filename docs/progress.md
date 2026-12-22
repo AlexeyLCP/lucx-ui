@@ -1,5 +1,13 @@
 # LucX-UI — Progress
 
+## lucx.429 — security: drop vulnerable go-jose/v3 from the caddylucx module
+
+Dependabot flagged GHSA-vvm8-gf78-28g4 (CVE-2026-116586, deep-nested JSON
+stack-overflow DoS) against go-jose/v3 — which is EOL at v3.0.5 with no
+patched release. `smallstep/certificates` bumped to v0.31.0 and
+`go.step.sm/crypto` to v0.95.0 (the jose/v4 line), so the module graph now
+carries only patched go-jose/v4 v4.1.9; the vulnerable v3 copy is gone.
+
 ## lucx.429 — #272 final two items: scanguard staleness + naive per-client rotation
 
 - scanguard: one failed refresh no longer wipes the last-success timestamp
