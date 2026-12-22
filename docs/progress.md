@@ -1,5 +1,25 @@
 # LucX-UI — Progress
 
+## fix(naive): keep SOCKS bridge credentials across SocksBridgeAuth calls
+
+Routed NaiveProxy (`routeThroughXray`) broke after lucx.415/416. lucx.412
+stored the generated pair in package vars and returned those vars on every
+call. The fail-closed refactor assigned named returns only inside
+`sync.Once.Do`, so the first call still produced a password and every later
+call returned empty strings. Xray then injected a loopback SOCKS inbound with
+`auth: password` and no accounts, while Caddy rendered
+`upstream socks5://:@127.0.0.1:<port>`. Cover/Caddy accepted the client and
+the dial failed with `invalid username/password`.
+
+- `SocksBridgeAuth` again caches the pair in `socksBridgeUser` /
+  `socksBridgePass` and returns those vars. Fail-closed on `crypto/rand`
+  failure is unchanged.
+- Regression: `TestSocksBridgeAuthStableAcrossCalls`; routed Caddyfile tests
+  now require the cached `lucx:<pass>` userinfo, not merely a
+  `socks5://` substring.
+
+**lucxVersion:** unchanged (lucx.428) until the next release bump.
+
 ## lucx.428 — release: final audit follow-up (#314)
 
 Release bump. Carries PR #314: tar-stream release publication (supersedes the

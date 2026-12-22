@@ -5,6 +5,7 @@
 package tunnel
 
 import (
+	"net/url"
 	"strings"
 	"testing"
 
@@ -134,8 +135,10 @@ func TestInstanceFromInbound_RouteThroughXrayUpstream(t *testing.T) {
 	if !ok || !inst.Enabled {
 		t.Fatal("expected enabled instance")
 	}
-	if !strings.Contains(inst.ConfigText, "upstream socks5://") || !strings.Contains(inst.ConfigText, "@127.0.0.1:39123") {
-		t.Fatalf("routed inbound must render SOCKS upstream:\n%s", inst.ConfigText)
+	user, pass := SocksBridgeAuth()
+	wantUpstream := "upstream socks5://" + url.UserPassword(user, pass).String() + "@127.0.0.1:39123"
+	if user == "" || pass == "" || !strings.Contains(inst.ConfigText, wantUpstream) {
+		t.Fatalf("routed inbound must render authenticated SOCKS upstream %q:\n%s", wantUpstream, inst.ConfigText)
 	}
 	if inst.ProbePort != 8443 {
 		t.Fatalf("ProbePort = %d", inst.ProbePort)

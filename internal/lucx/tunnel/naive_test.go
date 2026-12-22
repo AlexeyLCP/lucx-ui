@@ -8,6 +8,7 @@ package tunnel
 
 import (
 	"errors"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -163,8 +164,10 @@ func TestRenderCaddyfileUpstreamWhenRouted(t *testing.T) {
 	cfg.RouteXrayPort = 50123
 
 	got := cfg.RenderCaddyfile(nil, "")
-	if !strings.Contains(got, "upstream socks5://") || !strings.Contains(got, "@127.0.0.1:50123") {
-		t.Fatalf("routed Caddyfile missing authenticated socks upstream:\n%s", got)
+	user, pass := SocksBridgeAuth()
+	wantUpstream := "upstream socks5://" + url.UserPassword(user, pass).String() + "@127.0.0.1:50123"
+	if user == "" || pass == "" || !strings.Contains(got, wantUpstream) {
+		t.Fatalf("routed Caddyfile missing authenticated socks upstream %q:\n%s", wantUpstream, got)
 	}
 
 	cfg.RouteThroughXray = false
@@ -537,5 +540,29 @@ func TestSocksBridgeCredsFailClosed(t *testing.T) {
 	}
 	if len(pass) != 24 {
 		t.Fatalf("pass = %q, want 18 random bytes as raw-url base64 (24 chars)", pass)
+	}
+}
+
+func TestSocksBridgeAuthStableAcrossCalls(t *testing.T) {
+	user1, pass1 := SocksBridgeAuth()
+	user2, pass2 := SocksBridgeAuth()
+	if user1 == "" || pass1 == "" {
+		t.Fatalf("first SocksBridgeAuth call returned empty creds %q/%q", user1, pass1)
+	}
+	if user1 != user2 || pass1 != pass2 {
+		t.Fatalf("SocksBridgeAuth must stay stable across calls, first %q/%q then %q/%q", user1, pass1, user2, pass2)
+	}
+
+	cfg := DefaultNaiveConfig()
+	cfg.AuthUser = "alice"
+	cfg.AuthPass = "s3cret"
+	cfg.CertFile = "/c.pem"
+	cfg.KeyFile = "/k.pem"
+	cfg.RouteThroughXray = true
+	cfg.RouteXrayPort = 50123
+	got := cfg.RenderCaddyfile(nil, "")
+	wantUpstream := "upstream socks5://" + url.UserPassword(user2, pass2).String() + "@127.0.0.1:50123"
+	if !strings.Contains(got, wantUpstream) {
+		t.Fatalf("Caddyfile after a prior SocksBridgeAuth call missing %q:\n%s", wantUpstream, got)
 	}
 }
