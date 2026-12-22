@@ -1,5 +1,14 @@
 # LucX-UI — Progress
 
+## lucx.429 — release: link fixes, naive bridge fix, staleness + rotation, deps
+
+Release bump. Carries: the %20 share-link encoding fix (#315), the naive
+SOCKS bridge credential fix (#317 — routed NaiveProxy through Xray died with
+`invalid username/password` after lucx.415), the final two #272 items
+(scanguard staleness surfacing + naive per-client credential rotation), and
+dependency updates (#299 mieru v3.41.0 / Go modules / frontend, plus the
+go-jose/v3 removal from the caddylucx module, CVE-2026-116586).
+
 ## lucx.429 — security: drop vulnerable go-jose/v3 from the caddylucx module
 
 Dependabot flagged GHSA-vvm8-gf78-28g4 (CVE-2026-116586, deep-nested JSON
