@@ -100,6 +100,26 @@ func TestGenAwgLink_HeaderProtectionKeyEmittedWhenSet(t *testing.T) {
 	}
 }
 
+// Spaces in i1-i5 tags must ride as %20, never "+" (#315): Throne reads the
+// tag grammar raw and rejects "<b+0x…>" as an unknown tag.
+func TestGenAwgLink_SpaceInIFieldsIsPercent20(t *testing.T) {
+	withAwgSupport(t, true)
+	settings := `{"privateKey":"serverPrivKeyBase64==","publicKey":"serverPubKeyBase64==",` +
+		`"address":"10.8.0.1/24","mtu":1320,"awgVersion":"2",` +
+		`"jc":8,"jmin":50,"jmax":200,"s1":30,"s2":40,"s3":20,"s4":15,` +
+		`"h1":"100-500","h2":"600-900","h3":"1000-1500","h4":"1600-2000",` +
+		`"i1":"<b 0x1603010200010001fc0303>",` +
+		`"clients":[{"publicKey":"peerPub","privateKey":"peerPriv","preSharedKey":"peerPsk","email":"user","enable":true}]}`
+	s := &SubService{}
+	link := s.genAwgLink(awgLinkInbound(settings), "user")
+	if !strings.Contains(link, "i1=%3Cb%200x1603010200010001fc0303%3E") {
+		t.Errorf("i1 space must be percent-20-encoded, got:\n%s", link)
+	}
+	if strings.Contains(link, "i1=%3Cb+0x") {
+		t.Errorf("i1 must not carry a form-encoded + for its space, got:\n%s", link)
+	}
+}
+
 func TestGenAwgLink_HeaderProtectionKeyEmittedOnV31(t *testing.T) {
 	withAwgSupport(t, true)
 	settings := `{"privateKey":"serverPrivKeyBase64==","publicKey":"serverPubKeyBase64==",` +

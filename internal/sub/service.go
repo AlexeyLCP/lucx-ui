@@ -2773,6 +2773,10 @@ func appendQueryAndFragment(link string, params map[string]string, fragment, sec
 			q.Set("fp", fp)
 		}
 		encoded := q.Encode()
+		// url.Values renders a space as "+"; AWG i1-i5 tags carry literal
+		// spaces and raw-grammar clients (Throne) need %20 (same convention
+		// as encodeURIComponent below). A literal "+" is already %2B here.
+		encoded = strings.ReplaceAll(encoded, "+", "%20")
 		if encoded != "" {
 			if strings.Contains(link, "?") {
 				sb.WriteByte('&')
