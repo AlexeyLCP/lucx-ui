@@ -1,5 +1,16 @@
 # LucX-UI — Progress
 
+## lucx.429 — fix(links): encode query spaces as %20, never + (#315)
+
+AmneziaWG share links form-encoded the query space as "+", so i1-i5 tags
+reached clients as `<b+0x…>`; Throne parses the tag grammar raw and rejects
+the whole link. `finalizeLinkUrl` (frontend, all eight link generators) and
+`appendQueryAndFragment` (Go subscription builder) now emit `%20`: a literal
+"+" is already escaped as %2B, so every remaining "+" in the output is a
+space and the swap is unambiguous. Other protocols only change where a param
+actually carried a space (decoded identically by RFC parsers). Regression
+tests on both sides (`inbound-link.test.ts`, `TestGenAwgLink_SpaceInIFieldsIsPercent20`).
+
 ## fix(naive): keep SOCKS bridge credentials across SocksBridgeAuth calls
 
 Routed NaiveProxy (`routeThroughXray`) broke after lucx.415/416. lucx.412
@@ -18,7 +29,7 @@ the dial failed with `invalid username/password`.
   now require the cached `lucx:<pass>` userinfo, not merely a
   `socks5://` substring.
 
-**lucxVersion:** unchanged (lucx.428) until the next release bump.
+**lucxVersion:** unchanged (lucx.429) until the next release bump.
 
 ## lucx.428 — release: final audit follow-up (#314)
 

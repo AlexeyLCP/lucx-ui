@@ -106,6 +106,19 @@ function awgSettings(version: '1.5' | '2' | '3' | '3.1'): AwgInboundSettings {
 }
 
 describe('genAwgLink + genAwgConfig version gating', () => {
+  it('encodes spaces in i1-i5 as %20, never + (#315 — Throne tag grammar)', () => {
+    const link = genAwgLink({
+      settings: awgSettings('2'),
+      address: 'wg.example.test',
+      port: 51820,
+      peerIndex: 0,
+    });
+    expect(link).toContain('i1=%3Cb%200xaa%3E');
+    expect(link).toMatch(/i1=%3Cb%200xaa%3E/);
+    expect(link).not.toMatch(/i1=[^&]*\+/);
+    expect(new URL(link).searchParams.get('i1')).toBe('<b 0xaa>');
+  });
+
   it('v3 emits S3/S4, I1-I5, and headerprotectionkey', () => {
     const link = genAwgLink({
       settings: awgSettings('3'),

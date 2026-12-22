@@ -635,7 +635,7 @@ export function genVlessLink(input: GenVlessLinkInput): string {
   );
   for (const [key, value] of params) url.searchParams.set(key, value);
   url.hash = encodeURIComponent(remark);
-  return url.toString();
+  return finalizeLinkUrl(url);
 }
 
 // Shared network-branch writer used by trojan + shadowsocks links.
@@ -780,7 +780,7 @@ export function genTrojanLink(input: GenTrojanLinkInput): string {
   );
   for (const [key, value] of params) url.searchParams.set(key, value);
   url.hash = encodeURIComponent(remark);
-  return url.toString();
+  return finalizeLinkUrl(url);
 }
 
 export interface GenShadowsocksLinkInput {
@@ -864,7 +864,7 @@ export function genShadowsocksLink(input: GenShadowsocksLinkInput): string {
   const url = new URL(`ss://${userinfo}@${formatUrlHost(address)}:${port}`);
   for (const [key, value] of params) url.searchParams.set(key, value);
   url.hash = encodeURIComponent(remark);
-  return url.toString();
+  return finalizeLinkUrl(url);
 }
 
 export interface GenHysteriaLinkInput {
@@ -986,7 +986,7 @@ export function genHysteriaLink(input: GenHysteriaLinkInput): string {
   );
   for (const [key, value] of params) url.searchParams.set(key, value);
   url.hash = encodeURIComponent(remark);
-  return url.toString();
+  return finalizeLinkUrl(url);
 }
 
 export interface GenMtprotoLinkInput {
@@ -1009,7 +1009,7 @@ export function genMtprotoLink(input: GenMtprotoLinkInput): string {
   url.searchParams.set('server', address);
   url.searchParams.set('port', String(port));
   url.searchParams.set('secret', clientSecret);
-  return url.toString();
+  return finalizeLinkUrl(url);
 }
 
 export interface GenTuicLinkInput {
@@ -1074,7 +1074,7 @@ export function genTuicLink(input: GenTuicLinkInput): string {
     url.hash = encodeURIComponent(remark);
   }
 
-  return url.toString();
+  return finalizeLinkUrl(url);
 }
 
 export interface GenWireguardLinkInput {
@@ -1112,7 +1112,7 @@ export function genWireguardLink(input: GenWireguardLinkInput): string {
   applyFinalMaskToParams(input.finalmask, url.searchParams);
 
   url.hash = encodeURIComponent(remark);
-  return url.toString();
+  return finalizeLinkUrl(url);
 }
 
 // Plain-text WireGuard client config (.conf format). Mirrors the legacy
@@ -2183,6 +2183,14 @@ function awgTimerEmit(v: string | number | undefined): string {
   return s;
 }
 
+// finalizeLinkUrl renders a share-link URL. URLSearchParams writes a space as
+// "+", but raw-grammar clients (Throne's AWG i1-i5 tags) read the query
+// literally, and a literal "+" in a value is already %2B — so every remaining
+// "+" is a space and must ride as %20.
+function finalizeLinkUrl(url: URL): string {
+  return url.toString().replaceAll('+', '%20');
+}
+
 export function genAwgLink(input: GenAwgLinkInput): string {
   const { settings, address, port, remark = '', peerIndex } = input;
   const rawPeer = settings.clients?.[peerIndex];
@@ -2275,7 +2283,7 @@ export function genAwgLink(input: GenAwgLinkInput): string {
   }
 
   url.hash = encodeURIComponent(remark);
-  return url.toString();
+  return finalizeLinkUrl(url);
 }
 
 export function genAwgConfig(input: GenAwgLinkInput): string {
