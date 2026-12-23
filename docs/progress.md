@@ -1,5 +1,11 @@
 # LucX-UI — Progress
 
+## lucx.429 — regenerate Naive credential rotation API reference
+
+Regenerated `docs/content/docs/en/reference/api/tunnel-tools.mdx` with
+`pnpm gen:api` from the existing OpenAPI spec. This resolves the stale API
+reference check already failing on main after the `rotateClient` addition.
+
 ## lucx.429 — sidecar SOCKS compatibility with Xray 26.12.22
 
 - `service/xray.go` now injects Naive, mieru and TrustTunnel SOCKS outbounds
@@ -13,6 +19,8 @@
   core, and cover both success and failure update responses. An isolated
   configuration check with 15 converted live sidecar outbounds passed on
   Xray 26.11.9 and 26.12.22.
+- A minimal config with all three SOCKS outbounds also passes `run -test`
+  on the minimum supported Xray 26.6.27 and on 26.12.22.
 
 ## lucx.429 — release: link fixes, naive bridge fix, staleness + rotation, deps
 
