@@ -1690,16 +1690,14 @@ func injectSidecarOutbounds(cfg *xray.Config, outbounds []*model.SidecarOutbound
 		if !ok {
 			continue
 		}
+		// Flat SOCKS settings also work on older supported Xray versions.
+		// Xray 26.12.22 removed the legacy settings.servers array.
 		if err := appendAwgOutbound(cfg, map[string]any{
 			"protocol": "socks",
 			"tag":      o.Tag,
 			"settings": map[string]any{
-				"servers": []any{
-					map[string]any{
-						"address": "127.0.0.1",
-						"port":    s.SocksPort,
-					},
-				},
+				"address": "127.0.0.1",
+				"port":    s.SocksPort,
 			},
 		}); err != nil {
 			logger.Warning("sidecar outbound: failed to inject socks outbound for tag", o.Tag, ":", err)

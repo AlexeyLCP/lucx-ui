@@ -7,10 +7,14 @@
 package service
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/mhsanaei/3x-ui/v3/internal/lucx/tunnel"
+
+	"github.com/xtls/xray-core/infra/conf"
 )
 
 func TestProbeHTTP_SocksDown(t *testing.T) {
@@ -36,6 +40,55 @@ func TestInjectSidecarOutbounds_DisabledBecomesBlackhole(t *testing.T) {
 	out := serializeAwgOutbounds(t, cfg)
 	if !strings.Contains(out, `"port":39222`) {
 		t.Error("socks port missing")
+	}
+}
+
+func TestInjectSidecarOutbounds_FlatSocksSettings(t *testing.T) {
+	cfg := awgOutboundTestConfig()
+	protocols := []string{tunnel.SidecarProtocolNaive, tunnel.SidecarProtocolMieru, tunnel.SidecarProtocolTrustTunnel}
+	rows := make([]*model.SidecarOutbound, 0, len(protocols))
+	for i, protocol := range protocols {
+		rows = append(rows, &model.SidecarOutbound{
+			Id:       i + 1,
+			Protocol: protocol,
+			Tag:      protocol + "-up",
+			Enable:   true,
+			Settings: tunnel.SettingsJSON(tunnel.SidecarSettings{
+				SocksPort: 39111 + i,
+				Host:      "sidecar.example.org",
+				Port:      443,
+				User:      "user",
+				Pass:      "pass",
+			}),
+		})
+	}
+	injectSidecarOutbounds(cfg, rows)
+
+	var outbounds []conf.OutboundDetourConfig
+	if err := json.Unmarshal(cfg.OutboundConfigs, &outbounds); err != nil {
+		t.Fatal(err)
+	}
+	if len(outbounds) != len(rows)+2 {
+		t.Fatalf("got %d outbounds, want %d", len(outbounds), len(rows)+2)
+	}
+	for i, row := range rows {
+		ob := outbounds[i+2]
+		if ob.Tag != row.Tag || ob.Protocol != "socks" || ob.Settings == nil {
+			t.Fatalf("unexpected outbound for tag %q: %+v", row.Tag, ob)
+		}
+		var settings map[string]any
+		if err := json.Unmarshal(*ob.Settings, &settings); err != nil {
+			t.Fatal(err)
+		}
+		// Exact flat settings are required by 26.12.22; no legacy servers
+		// array or upstream sidecar credentials may be emitted.
+		if len(settings) != 2 || settings["address"] != "127.0.0.1" || settings["port"] != float64(39111+i) {
+			t.Fatalf("unexpected SOCKS settings for tag %q: %v", row.Tag, settings)
+		}
+		// The older Xray core pinned in go.mod must accept this format too.
+		if _, err := ob.Build(); err != nil {
+			t.Fatalf("Xray rejected outbound %q: %v", row.Tag, err)
+		}
 	}
 }
 
