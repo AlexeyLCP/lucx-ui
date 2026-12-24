@@ -10,7 +10,7 @@ export const MrttInboundSettingsSchema = z
   .object({
     subHost: z.string().default(''),
     dns: z.string().default('8.8.8.8'),
-    tunAddr: z.string().default('10.66.68.0/24'),
+    tunAddr: z.string().default('10.66.68.1/24'),
     configDir: z.string().optional(),
     routeThroughXray: z.boolean().default(false),
     outboundTag: z.string().default(''),

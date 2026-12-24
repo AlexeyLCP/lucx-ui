@@ -1550,6 +1550,7 @@ export default function InboundFormModal({
                       Protocols.OLCRTC,
                       Protocols.QWDTT,
                       Protocols.CSQTT,
+                      Protocols.MRTT,
                       Protocols.MASTERDNS,
                       Protocols.AIVPN,
                       Protocols.OPENFLUX,

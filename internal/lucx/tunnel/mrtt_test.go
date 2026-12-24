@@ -28,7 +28,7 @@ func TestMrttConfigFromInbound_PortFollowsInbound(t *testing.T) {
 	if cfg.ListenAddr != "0.0.0.0:56100" {
 		t.Fatalf("listen = %q, want the inbound port", cfg.ListenAddr)
 	}
-	if cfg.TunAddr != "10.66.68.0/24" || cfg.DNS != "8.8.8.8" {
+	if cfg.TunAddr != "10.66.68.1/24" || cfg.DNS != "8.8.8.8" {
 		t.Fatalf("defaults lost: %+v", cfg)
 	}
 	if err := cfg.Validate(); err != nil {
@@ -43,6 +43,7 @@ func TestMrttValidate_TunAddrMaskWindow(t *testing.T) {
 	}{
 		{"10.66.68.1/24", true},
 		{"10.66.68.1/16", true},
+		{"10.66.68.0/24", false}, // network address — the logged mrtt crash loop
 		{"10.66.68.1/25", false},
 		{"10.66.68.1/8", false},
 		{"not-a-cidr", false},
@@ -67,7 +68,7 @@ func TestMrttInstanceFromInbound_InstanceModeArgs(t *testing.T) {
 		"-instance", "mrtt-7",
 		"-no-nat", "-no-web",
 		"-iface", "mrtt1",
-		"-tun-addr", "10.66.68.0/24",
+		"-tun-addr", "10.66.68.1/24",
 		"-dns", "8.8.8.8",
 		"-config-dir", inst.Args[13],
 		"-desired", inst.Args[15],

@@ -351,7 +351,7 @@ export function createDefaultMrttInboundSettings(): MrttInboundSettings {
   return {
     subHost: '',
     dns: '8.8.8.8',
-    tunAddr: '10.66.68.0/24',
+    tunAddr: '10.66.68.1/24',
     routeThroughXray: false,
     outboundTag: '',
   };

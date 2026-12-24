@@ -1196,7 +1196,7 @@
         "mrttDns": "Client DNS",
         "mrttDnsHint": "DNS server handed to connected clients.",
         "mrttTunAddr": "TUN subnet",
-        "mrttTunAddrHint": "/16../24 client subnet for the mrtt1 interface (10.66.68.0/24 default; must not overlap csqtt 10.66.67.0/24 or qWDTT 10.68.66.1/16).",
+        "mrttTunAddrHint": "/16../24 client subnet for the mrtt1 interface (10.66.68.1/24 default; must not overlap csqtt 10.66.67.0/24 or qWDTT 10.68.66.1/16).",
         "mrttRouteThroughXray": "Route through Xray",
         "mrttRouteThroughXrayHint": "On: mrtt1 is policy-routed into an Xray TUN so egress follows routing rules (the binary runs with -no-nat). Off: the panel installs MASQUERADE/FORWARD for direct egress.",
         "mrttRouteOutbound": "Outbound",

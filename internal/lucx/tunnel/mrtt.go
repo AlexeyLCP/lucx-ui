@@ -34,9 +34,12 @@ const (
 	// (upstream default mrtt1). One mrtt inbound per host (csqtt/aivpn rule),
 	// so the fixed name never collides.
 	mrttIface = "mrtt1"
-	// mrttSubnet must differ from csqtt 10.66.67.0/24 and the patched qWDTT
-	// 10.68.66.1/16 (Aitamij stand report, issue #278).
-	mrttSubnet = "10.66.68.0/24"
+	// mrttSubnet is the client subnet for the mrtt1 TUN, passed as the
+	// interface host address — upstream rejects the bare .0 network form
+	// ("нужен адрес хоста IPv4 в подсети от /16 до /24"). Must differ from
+	// csqtt 10.66.67.0/24 and the patched qWDTT 10.68.66.1/16 (Aitamij stand
+	// report, issue #278).
+	mrttSubnet = "10.66.68.1/24"
 	// mrttRouteTable carries mrtt1 → Xray TUN policy rules (1910 is csqtt's).
 	mrttRouteTable = 1911
 	// mrttCipherSeed is upstream ttrroyy/MRTT's fixed link cipher seed
@@ -109,15 +112,18 @@ func (c MrttConfig) Validate() error {
 	if p, err := strconv.Atoi(portOf(c.ListenAddr)); err != nil || p < 1 || p > 65535 {
 		return errors.New("mrtt: listen port out of range")
 	}
-	prefix := c.TunAddr
-	if prefix != "" {
-		_, ipnet, err := net.ParseCIDR(prefix)
-		if err != nil {
-			return errors.New("mrtt: tunAddr must be a /16../24 CIDR (upstream contract)")
-		}
-		if ones, _ := ipnet.Mask.Size(); ones < 16 || ones > 24 {
-			return errors.New("mrtt: tunAddr must be a /16../24 CIDR (upstream contract)")
-		}
+	ip, ipnet, err := net.ParseCIDR(c.TunAddr)
+	// Upstream assigns the value to the mrtt1 interface, so the panel must
+	// gate on the same contract the binary enforces — otherwise it crash-loops.
+	hostErr := errors.New("mrtt: tunAddr must be a host IPv4 address in a /16../24 subnet (e.g. 10.66.68.1/24)")
+	if err != nil || ip.To4() == nil {
+		return hostErr
+	}
+	if ones, _ := ipnet.Mask.Size(); ones < 16 || ones > 24 {
+		return hostErr
+	}
+	if ip.Equal(ipnet.IP) {
+		return hostErr // bare network address (10.66.68.0/24) — the logged crash loop
 	}
 	return nil
 }

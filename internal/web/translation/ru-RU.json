@@ -1003,7 +1003,7 @@
         "mrttDns": "DNS клиентов",
         "mrttDnsHint": "DNS-сервер, выдаваемый подключённым клиентам.",
         "mrttTunAddr": "Подсеть TUN",
-        "mrttTunAddrHint": "Подсеть клиентов /16../24 для интерфейса mrtt1 (по умолчанию 10.66.68.0/24; не должна пересекаться с csqtt 10.66.67.0/24 и qWDTT 10.68.66.1/16).",
+        "mrttTunAddrHint": "Подсеть клиентов /16../24 для интерфейса mrtt1 (по умолчанию 10.66.68.1/24; не должна пересекаться с csqtt 10.66.67.0/24 и qWDTT 10.68.66.1/16).",
         "mrttRouteThroughXray": "Через Xray",
         "mrttRouteThroughXrayHint": "Вкл: mrtt1 заводится policy-роутингом в Xray TUN — egress ходит по правилам роутинга (бинарник запускается с -no-nat). Выкл: панель ставит MASQUERADE/FORWARD для прямого выхода.",
         "mrttRouteOutbound": "Outbound",

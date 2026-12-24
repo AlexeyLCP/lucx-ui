@@ -1,6 +1,20 @@
-# LucX-UI — Progress
+# LucX-UI - Progress
 
-## lucx.429 — release: link fixes, naive bridge fix, staleness + rotation, deps
+## lucx.430 - mrtt: tun-addr host-address default + protocol tab (issue #278 stand)
+
+The MRTT binary rejects a bare network address for `-tun-addr` ("нужен адрес
+хоста IPv4 в подсети от /16 до /24"), but the panel default was
+`10.66.68.0/24` → the process exited on start and restart-looped every 10s
+("остановлен" in Cores, client links dead). Default is now the host form
+`10.66.68.1/24` (Go `mrttSubnet`, zod schema, inbound defaults, i18n hints in
+all 14 locales); `Validate` gates the same host-address contract so a bad
+value disables the instance cleanly instead of looping. The inbound form's
+«Протокол» tab now also renders for MRTT (it was missing from the tab list,
+so the settings/clients editor was unreachable and the saved-as-is default
+went out broken). Existing mrtt inbounds with the stored `.0/24` value keep
+it (Rule 0) — the operator edits the TUN subnet field to `10.66.68.1/24`.
+
+## lucx.429 - release: link fixes, naive bridge fix, staleness + rotation, deps
 
 Release bump. Carries: the %20 share-link encoding fix (#315), the naive
 SOCKS bridge credential fix (#317 — routed NaiveProxy through Xray died with
