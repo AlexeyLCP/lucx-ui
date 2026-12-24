@@ -264,6 +264,7 @@
       "xraySwitchVersionDialog": "Xrayのバージョンを本当に変更しますか？",
       "xraySwitchVersionDialogDesc": "Xrayのバージョンが#version#に変更されます。",
       "xraySwitchVersionPopover": "Xrayの更新が成功しました",
+      "xraySwitchVersionError": "Xrayの更新に失敗しました",
       "panelUpdateDialog": "本当にパネルを更新しますか？",
       "panelUpdateDialogDesc": "これにより3X-UIが#version#に更新され、パネルサービスが再起動されます。",
       "panelUpdateStartedPopover": "パネルの更新を開始しました",

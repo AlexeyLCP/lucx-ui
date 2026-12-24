@@ -264,6 +264,7 @@
       "xraySwitchVersionDialog": "您確定要變更 Xray 版本嗎？",
       "xraySwitchVersionDialogDesc": "這將會把 Xray 版本變更為 #version#。",
       "xraySwitchVersionPopover": "Xray 更新成功",
+      "xraySwitchVersionError": "Xray 更新失敗",
       "panelUpdateDialog": "您確定要更新面板嗎？",
       "panelUpdateDialogDesc": "這將把 3X-UI 更新到 #version# 並重新啟動面板服務。",
       "panelUpdateStartedPopover": "面板更新已開始",

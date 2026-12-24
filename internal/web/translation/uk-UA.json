@@ -264,6 +264,7 @@
       "xraySwitchVersionDialog": "Ви дійсно хочете змінити версію Xray?",
       "xraySwitchVersionDialogDesc": "Це змінить версію Xray на #version#.",
       "xraySwitchVersionPopover": "Xray успішно оновлено",
+      "xraySwitchVersionError": "Не вдалося оновити Xray",
       "panelUpdateDialog": "Ви дійсно хочете оновити панель?",
       "panelUpdateDialogDesc": "Це оновить 3X-UI до #version# та перезапустить сервіс панелі.",
       "panelUpdateStartedPopover": "Розпочато оновлення панелі",
