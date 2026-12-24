@@ -1,5 +1,18 @@
 # LucX-UI - Progress
 
+## lucx.431 - awg import: AmneziaVPN peers without PersistentKeepalive no longer fail validation
+
+AmneziaVPN Docker server confs never carry the peer `PersistentKeepalive`
+line (it is client-side only), so `BuildInbound` wrote `keepAlive: ""` for
+every peer and `KeepAliveValue.Validate` rejected the whole import with
+"keepAlive must be an integer from 0 to 65535" — both AWG 1.5 (`awg`) and
+AWG 3.1 (`awg2`) candidates failed. `keepAlive` is now written only when the
+conf has a real value; an omitted field means keepalive disabled, matching
+the previous live behavior, and client .conf export stays byte-identical
+(the renderer already skips empty keepalive). Peers that do carry
+`PersistentKeepalive` keep it as before. Regression test
+`TestBuildInbound_NoPeerKeepaliveOmitsField` covers omit-vs-preserve.
+
 ## lucx.430 - mrtt: tun-addr host-address default + protocol tab (issue #278 stand)
 
 The MRTT binary rejects a bare network address for `-tun-addr` ("нужен адрес

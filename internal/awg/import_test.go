@@ -471,6 +471,41 @@ func TestNormalizeImportedAddress(t *testing.T) {
 	}
 }
 
+// AmneziaVPN server confs have no PersistentKeepalive line; the built client
+// must omit keepAlive instead of writing "" (which fails KeepAliveValue
+// validation with "keepAlive must be an integer from 0 to 65535").
+func TestBuildInbound_NoPeerKeepaliveOmitsField(t *testing.T) {
+	c := ImportCandidate{
+		Ifname: "awg",
+		Port:   38834,
+		Conf: ServerConf{
+			PrivateKey: "k",
+			Address:    "10.8.1.0/24",
+			ListenPort: 38834,
+			Peers: []ServerPeer{
+				{Name: "noKa", PublicKey: "P1", AllowedIPs: "10.8.1.2/32"},
+				{Name: "withKa", PublicKey: "P2", AllowedIPs: "10.8.1.3/32", Keepalive: "25"},
+			},
+		},
+	}
+	built, err := BuildInbound(c, 1, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings struct {
+		Clients []map[string]any `json:"clients"`
+	}
+	if err := json.Unmarshal([]byte(built.Inbound.Settings), &settings); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := settings.Clients[0]["keepAlive"]; ok {
+		t.Fatalf("keepAlive = %v, want omitted", settings.Clients[0]["keepAlive"])
+	}
+	if settings.Clients[1]["keepAlive"] != "25" {
+		t.Fatalf("keepAlive = %v, want 25", settings.Clients[1]["keepAlive"])
+	}
+}
+
 func TestBackupImportSources_WritesDockerText(t *testing.T) {
 	root := withTempConfigDir(t)
 	c := ImportCandidate{

@@ -60,7 +60,10 @@ func BuildInbound(c ImportCandidate, userId int, reservedEmails map[string]struc
 			"subId":        randomSubID(),
 			"comment":      p.Name,
 			"reset":        0,
-			"keepAlive":    string(p.Keepalive),
+		}
+		// Amnezia server confs omit PersistentKeepalive; "" fails KeepAliveValue validation.
+		if !p.Keepalive.IsZero() {
+			row["keepAlive"] = string(p.Keepalive)
 		}
 		if k, ok := c.Keys[p.PublicKey]; ok && k.PrivateKey != "" {
 			row["privateKey"] = k.PrivateKey
