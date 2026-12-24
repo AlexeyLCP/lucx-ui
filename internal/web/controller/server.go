@@ -266,12 +266,23 @@ func (a *ServerController) getPanelReleaseNotes(c *gin.Context) {
 
 // END LUCX-HOOK
 
+// LUCX-HOOK: distinguish a failed Xray update from a successful one.
 // installXray installs or updates Xray to the specified version.
 func (a *ServerController) installXray(c *gin.Context) {
 	version := c.Param("version")
 	err := a.serverService.UpdateXray(version)
-	jsonMsg(c, I18nWeb(c, "pages.index.xraySwitchVersionPopover"), err)
+	respondXrayUpdate(c, err)
 }
+
+func respondXrayUpdate(c *gin.Context, err error) {
+	if err != nil {
+		jsonMsg(c, I18nWeb(c, "pages.index.xraySwitchVersionError"), err)
+		return
+	}
+	jsonMsg(c, I18nWeb(c, "pages.index.xraySwitchVersionPopover"), nil)
+}
+
+// END LUCX-HOOK
 
 // updatePanel starts a panel self-update. With no "dev" form value it follows
 // this panel's own channel setting; an explicit "dev" (sent by the master node
