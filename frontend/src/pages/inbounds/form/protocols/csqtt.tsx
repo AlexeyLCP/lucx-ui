@@ -58,6 +58,28 @@ export default function CsqttFields() {
         <Input.Password autoComplete="new-password" />
       </FormField>
       <FormField
+        name={['settings', 'webUser']}
+        label={t('pages.inbounds.form.csqttWebUser')}
+        tooltip={t('pages.inbounds.form.csqttWebUserHint')}
+      >
+        <Input placeholder="lucx" autoComplete="off" />
+      </FormField>
+      <FormField
+        name={['settings', 'webPath']}
+        label={t('pages.inbounds.form.csqttWebPath')}
+        tooltip={t('pages.inbounds.form.csqttWebPathHint')}
+      >
+        <Input placeholder="/my-csqtt" />
+      </FormField>
+      <FormField
+        name={['settings', 'closeWebPort']}
+        label={t('pages.inbounds.form.csqttCloseWebPort')}
+        tooltip={t('pages.inbounds.form.csqttCloseWebPortHint')}
+        valueProp="checked"
+      >
+        <Switch />
+      </FormField>
+      <FormField
         name={['settings', 'subHost']}
         label={t('pages.inbounds.form.csqttSubHost')}
         tooltip={t('pages.inbounds.form.csqttSubHostHint')}

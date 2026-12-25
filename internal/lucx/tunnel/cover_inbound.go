@@ -23,14 +23,29 @@ import (
 
 func CoverKey(id int) string { return "cover-" + strconv.Itoa(id) }
 
+// gatewayPanelRoutes collects the loopback HTTP routes the site fronts: the
+// hidden panel/sub paths recorded by an applied gateway, plus any enabled
+// CSQTT inbound's web panel path (its HTTPS panel on :46002).
 func gatewayPanelRoutes(others []*model.Inbound) []CoverRoute {
+	var out []CoverRoute
 	for _, o := range others {
 		cfg, ok := GatewayConfigFromInbound(o)
 		if ok && cfg.Applied() && cfg.HidePanel && len(cfg.PanelRoutes) > 0 {
-			return cfg.PanelRoutes
+			out = append(out, cfg.PanelRoutes...)
+			break
 		}
 	}
-	return nil
+	for _, o := range others {
+		if o == nil || !o.Enable || o.Protocol != model.Csqtt {
+			continue
+		}
+		if cfg, ok := CsqttConfigFromInbound(o); ok {
+			if r, ok := cfg.WebPanelRoute(); ok {
+				out = append(out, r)
+			}
+		}
+	}
+	return out
 }
 
 func CoverSiteDir(id int) string {

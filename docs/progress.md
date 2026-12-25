@@ -1,5 +1,23 @@
 # LucX-UI - Progress
 
+## lucx.432 - csqtt: panel behind the site (webPath), custom login, port-46002 firewall switch
+
+The CSQTT HTTPS panel stayed bound to :46002 with no way to front it through
+the gateway's self-SNI site. Three operator settings land on `CsqttConfig`:
+`webUser` overrides the built-in `lucx` panel login (`--web-user`), `webPath`
+routes the panel behind a WEB proxy/Cover/gateway site (`https://<domain><path>`
+→ loopback `https://127.0.0.1:46002`, rendered at gateway render time via
+`gatewayPanelRoutes`, so a form save re-renders the Caddyfile without
+re-applying the mask), and `closeWebPort` installs an iptables INPUT reject
+for external :46002 (loopback stays open for the site route and the member
+API). The web-block rule converges on every csqtt Ensure (routed and direct)
+and is removed on stop/clear. `webPath` must normalize to a sub-path (`/` is
+rejected). Member management is unaffected — it authenticates by
+`x-api-key: webPass`, not the login. UI: three fields in the CSQTT inbound
+form (login, path, switch) with hints in all 14 locales. Tests:
+`TestCsqttWebPanelRoute`, `TestCsqttBuildArgsWebUser`,
+`TestGatewayPanelRoutes_IncludesCsqtt`, webPath validation cases.
+
 ## lucx.431 - awg import: AmneziaVPN peers without PersistentKeepalive no longer fail validation
 
 AmneziaVPN Docker server confs never carry the peer `PersistentKeepalive`

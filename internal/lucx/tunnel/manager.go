@@ -82,6 +82,10 @@ type Instance struct {
 	TunName          string
 	RouteTable       int
 	RouteIfaces      []string
+
+	// CloseWebPort (CSQTT): reject external :46002 while the panel is routed
+	// through the site; loopback stays open for the reverse proxy.
+	CloseWebPort bool
 }
 
 // ManageKey returns the manager map key for this instance.
@@ -407,7 +411,7 @@ func (m *Manager) Ensure(inst Instance) error {
 		mc.routeTable = 0
 		mc.routeIfaces = nil
 		mc.routeTun = ""
-		EnsureCsqttDirect()
+		EnsureCsqttDirect(inst)
 	} else if inst.Core == Mrtt {
 		if mc.routeTun != "" {
 			removeIptablesRules(csqttIfaceRules(mc.routeTun))

@@ -603,7 +603,7 @@ func (s *TunnelService) reconcileCsqttInbound() {
 		tunnel.GetManager().EnsureQwdttRouting(inst)
 		return
 	}
-	tunnel.EnsureCsqttDirect()
+	tunnel.EnsureCsqttDirect(inst)
 }
 
 // reconcileAivpnInbound drives the single AIVPN instance from its local

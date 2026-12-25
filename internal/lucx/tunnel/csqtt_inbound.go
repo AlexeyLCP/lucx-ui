@@ -65,10 +65,11 @@ func CsqttInstanceFromInbound(ib *model.Inbound) (Instance, bool) {
 	}
 	syncCsqttPasswordStamp(cfg.ResolveConfigDir(), cfg.Password)
 	inst := Instance{
-		Core:    Csqtt,
-		Key:     CsqttKey,
-		Enabled: true,
-		Args:    cfg.BuildArgs(),
+		Core:         Csqtt,
+		Key:          CsqttKey,
+		Enabled:      true,
+		Args:         cfg.BuildArgs(),
+		CloseWebPort: cfg.CloseWebPort,
 	}
 	if cfg.RouteThroughXray {
 		inst.RouteThroughXray = true

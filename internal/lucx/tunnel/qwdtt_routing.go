@@ -127,6 +127,7 @@ func ensureQwdttXrayRoutingCtx(ctx context.Context, inst Instance) {
 	if inst.Core == Csqtt {
 		stripMasqueradeSubnet(ctx, csqttSubnet)
 		applyCsqttFirewall(ctx, csqttXrayFirewall(tun))
+		ensureCsqttWebFirewall(ctx, inst)
 	}
 	if inst.Core == Mrtt {
 		stripMasqueradeSubnet(ctx, mrttSubnet)
@@ -175,12 +176,36 @@ func removeMrttFirewall(tun string) {
 // csqtt1 but does not install NAT (that lives in upstream deploy.sh, which
 // LucX does not run). Also drops a leftover iif rule so packets are not
 // sent into a tun we are no longer bridging.
-func EnsureCsqttDirect() {
+func EnsureCsqttDirect(inst Instance) {
 	if runtime.GOOS != "linux" {
 		return
 	}
 	clearQwdttXrayRouting(csqttRouteTable, []string{csqttIface})
 	applyCsqttFirewall(context.Background(), csqttDirectFirewall())
+	ensureCsqttWebFirewall(context.Background(), inst)
+}
+
+// csqttWebBlockSpec keeps the panel port off the public internet once the
+// operator routes it through the site: external dials get a TCP reset
+// (scanner-friendly closed port), loopback — the only path the site reverse
+// proxy and the panel member management use — stays open.
+func csqttWebBlockSpec() csqttFirewallSpec {
+	return csqttFirewallSpec{chain: "INPUT", spec: []string{
+		"-p", "tcp", "--dport", strconv.Itoa(csqttWebPort),
+		"!", "-i", "lo",
+		"-j", "REJECT", "--reject-with", "tcp-reset",
+	}}
+}
+
+func ensureCsqttWebFirewall(ctx context.Context, inst Instance) {
+	if runtime.GOOS != "linux" || inst.Core != Csqtt {
+		return
+	}
+	if inst.CloseWebPort {
+		ensureIptables(ctx, "", "INPUT", csqttWebBlockSpec().spec...)
+		return
+	}
+	removeIptablesRules([]csqttFirewallSpec{csqttWebBlockSpec()})
 }
 
 type csqttFirewallSpec struct {
@@ -277,6 +302,7 @@ func removeIptablesRules(rules []csqttFirewallSpec) {
 
 func removeCsqttFirewall(tun string) {
 	removeIptablesRules(csqttDirectFirewall())
+	removeIptablesRules([]csqttFirewallSpec{csqttWebBlockSpec()})
 	if tun != "" {
 		removeIptablesRules(csqttIfaceRules(tun))
 	}

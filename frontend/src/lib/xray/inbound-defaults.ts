@@ -375,6 +375,9 @@ export function createDefaultCsqttInboundSettings(): CsqttInboundSettings {
   return {
     listenAddr: '0.0.0.0:46000',
     password: '',
+    webUser: '',
+    webPath: '',
+    closeWebPort: false,
     deviceId: '',
     subHost: '',
     vkHashes: '',
