@@ -82,7 +82,7 @@
     "oxlint-tsgolint": "^7.0.2009",
     "playwright": "^1.65.2",
     "storybook": "^11.0.5",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "vite": "8.4.4",
     "vitest": "^5.1.2"
   },
