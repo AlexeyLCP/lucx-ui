@@ -230,6 +230,11 @@ func (c CsqttConfig) BuildArgs() []string {
 	if w := strings.TrimSpace(c.WebPass); w != "" {
 		args = append(args, "--web-pass", w)
 	}
+	// The panel nests every route under this prefix itself; the gateway site
+	// proxies the path through without stripping, so the two must match.
+	if p := c.normalizedWebPath(); p != "" && p != "/" {
+		args = append(args, "--web-secret-path", strings.Trim(p, "/"))
+	}
 	return args
 }
 

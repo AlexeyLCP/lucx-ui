@@ -23,7 +23,7 @@ func TestNewCsqttMemberAPIUsesLocalAndNodeHosts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(local.base, "127.0.0.1:46002") {
+	if local.base != "https://127.0.0.1:46002" {
 		t.Fatalf("local API base = %q", local.base)
 	}
 
@@ -34,6 +34,15 @@ func TestNewCsqttMemberAPIUsesLocalAndNodeHosts(t *testing.T) {
 	}
 	if node.base != "https://node.example:46002" || node.host != "node.example" {
 		t.Fatalf("node API = base %q host %q", node.base, node.host)
+	}
+
+	// webPath nests the panel API under the secret prefix (--web-secret-path).
+	prefixed, err := newCsqttMemberAPI(&model.Inbound{Protocol: model.Csqtt}, tunnel.CsqttConfig{SubHost: "public.example", WebPass: "secret", WebPath: "/my-csqtt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prefixed.base != "https://127.0.0.1:46002/my-csqtt" {
+		t.Fatalf("prefixed API base = %q", prefixed.base)
 	}
 }
 

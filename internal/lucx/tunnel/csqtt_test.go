@@ -108,6 +108,9 @@ func TestCsqttBuildArgs(t *testing.T) {
 			t.Errorf("args missing %q: %v", want, args)
 		}
 	}
+	if strings.Contains(joined, "--web-secret-path") {
+		t.Errorf("empty webPath must not pass --web-secret-path: %v", args)
+	}
 	if strings.Contains(joined, "--device-id") {
 		// upstream v2.5.0 CLI rejects unknown flags: the core would not start.
 		t.Errorf("must not pass removed --device-id flag: %v", args)
@@ -158,6 +161,21 @@ func TestCsqttBuildArgsWebUser(t *testing.T) {
 	}
 	if u := (CsqttConfig{}).WebUserName(); u != "lucx" {
 		t.Fatalf("empty webUser must keep default, got %q", u)
+	}
+}
+
+func TestCsqttBuildArgsWebSecretPath(t *testing.T) {
+	cfg := DefaultCsqttConfig()
+	cfg.WebPath = "/my-csqtt/"
+	args := cfg.BuildArgs()
+	joined := strings.Join(args, " ")
+	if !strings.Contains(joined, "--web-secret-path my-csqtt") {
+		t.Fatalf("secret path missing or not normalized: %s", joined)
+	}
+	// The gateway site proxies the prefix through: the panel must serve
+	// under it, otherwise every request 404s.
+	if strings.Contains(joined, "my-csqtt/") {
+		t.Fatalf("secret path must be slash-free: %s", joined)
 	}
 }
 

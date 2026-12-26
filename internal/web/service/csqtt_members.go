@@ -296,8 +296,14 @@ func newCsqttMemberAPI(inbound *model.Inbound, cfg tunnel.CsqttConfig) (*csqttMe
 	if h, _, splitErr := net.SplitHostPort(publicHost); splitErr == nil {
 		publicHost = h
 	}
+	// With webPath the panel nests its API under the secret prefix
+	// (--web-secret-path); the JSON routes below must follow it.
+	apiBase := "https://" + host + ":" + strconv.Itoa(csqttMemberWebPort)
+	if p := strings.Trim(strings.TrimSpace(cfg.WebPath), "/"); p != "" {
+		apiBase += "/" + p
+	}
 	return &csqttMemberAPI{
-		base: "https://" + host + ":" + strconv.Itoa(csqttMemberWebPort),
+		base: apiBase,
 		key:  cfg.WebPass,
 		host: publicHost,
 		client: &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{

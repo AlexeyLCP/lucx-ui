@@ -1,5 +1,19 @@
 # LucX-UI - Progress
 
+## lucx.433 - fix: csqtt web panel behind the site actually serves (upstream --web-secret-path)
+
+The lucx.432 route rendered correctly but the panel answered 404 for every
+request: with an empty `web_secret_path` the CSQTT v2.5.0 router serves only
+at root, so the proxied `/path` had no route. The core has a native flag for
+exactly this — `--web-secret-path` nests every panel route under the prefix,
+redirects `/` to `/{prefix}/` and makes its HTML `basePath`-aware. `BuildArgs`
+now passes it whenever `webPath` is set (slash-free). The member-management
+API base gains the same prefix (`csqttMemberAPI.base`), since all its JSON
+routes are nested too. The gateway route itself was already correct — no
+strip, prefix passthrough. Tests: `TestCsqttBuildArgsWebSecretPath`,
+`TestCsqttBuildArgs` (flag absent when unset),
+`TestNewCsqttMemberAPIUsesLocalAndNodeHosts` (prefixed base).
+
 ## lucx.432 - csqtt: panel behind the site (webPath), custom login, port-46002 firewall switch
 
 The CSQTT HTTPS panel stayed bound to :46002 with no way to front it through
