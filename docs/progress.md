@@ -1,5 +1,16 @@
 # LucX-UI - Progress
 
+## lucx.434 - csqtt: settable web panel password (webPass field in the form)
+
+The tester could not log into the CSQTT web panel: `webPass` was always
+auto-generated and never surfaced in the UI. The backend already supported
+everything — `normalizeCsqttSettings` keeps the previous `webPass` when the
+field comes back empty (no accidental rotation, pinned by
+`gateway_settings_test.go`) and passes it as `--web-pass`; member management
+uses it as the x-api-key. The missing piece was the form: a masked
+`webPass` input now sits next to the login field. Empty = keep the current
+one (first save generates). Hints in all 14 locales. No backend changes.
+
 ## lucx.433 - fix: csqtt web panel behind the site actually serves (upstream --web-secret-path)
 
 The lucx.432 route rendered correctly but the panel answered 404 for every

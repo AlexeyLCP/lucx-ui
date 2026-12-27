@@ -1174,6 +1174,8 @@
         "csqttMemberGroupHint": "Name or ID of a CSQTT client group for panel clients; the group's routing rule applies to them. Empty = leave groups unchanged.",
         "csqttWebUser": "Panel login",
         "csqttWebUserHint": "Login for the CSQTT web panel. Empty keeps the default (lucx).",
+        "csqttWebPass": "Panel password",
+        "csqttWebPassHint": "Login password for the CSQTT web panel. Empty = keep the current one (auto-generated on first save).",
         "csqttWebPath": "Panel path on the site",
         "csqttWebPathHint": "Behind a WEB proxy or Cover site the panel also answers at https://<domain><path>, e.g. /my-csqtt. Empty = port 46002 only.",
         "csqttCloseWebPort": "Block port 46002",

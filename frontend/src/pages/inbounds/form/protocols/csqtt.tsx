@@ -65,6 +65,13 @@ export default function CsqttFields() {
         <Input placeholder="lucx" autoComplete="off" />
       </FormField>
       <FormField
+        name={['settings', 'webPass']}
+        label={t('pages.inbounds.form.csqttWebPass')}
+        tooltip={t('pages.inbounds.form.csqttWebPassHint')}
+      >
+        <Input.Password autoComplete="new-password" placeholder="••••••••" />
+      </FormField>
+      <FormField
         name={['settings', 'webPath']}
         label={t('pages.inbounds.form.csqttWebPath')}
         tooltip={t('pages.inbounds.form.csqttWebPathHint')}
