@@ -1,0 +1,29 @@
+name: README sync
+
+on:
+  pull_request:
+    paths:
+      - "README.md"
+      - "docs/readme/**"
+      - "bin/check-readme-sync.sh"
+      - ".github/workflows/readme-sync.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "README.md"
+      - "docs/readme/**"
+      - "bin/check-readme-sync.sh"
+      - ".github/workflows/readme-sync.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  readme-sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check locale README parity (text-only, no build)
+        run: bash bin/check-readme-sync.sh

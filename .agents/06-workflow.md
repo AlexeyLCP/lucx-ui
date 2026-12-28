@@ -89,6 +89,14 @@ cp bin/pre-push .git/hooks/pre-push && chmod +x .git/hooks/pre-push
 
 ---
 
+## README locale sync (no build)
+
+The root `README.md` (Russian) is the source of truth; the six locale files under `docs/readme/` must mirror it 1:1 (same sections in order, same table row counts, same `<details>` blocks, same version claims). When a feature lands and the root README changes, update all locales **in the same commit** — this is part of a docs change, not a separate task.
+
+Gate (text-only, no build): `bash bin/check-readme-sync.sh` — compares H2/H3 counts, `<details>` counts, table-row totals and the multiset of `vX.Y.Z` version mentions between root and every locale. CI runs it as the `readme-sync` workflow (`.github/workflows/readme-sync.yml`) on any README/locale path change.
+
+---
+
 ## Release & Install (fork)
 
 `install.sh` is adapted for our fork (`AlexeyLCP/lucx-ui`): downloads the release tarball and raw scripts (x-ui.sh, x-ui.rc, service units) from `main`. Xray-core + mtg are reused from the upstream `MHSanaei/3x-ui` release.
