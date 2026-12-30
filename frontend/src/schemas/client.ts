@@ -135,14 +135,23 @@ export const InboundOptionSchema = z
     port: z.number().optional(),
     network: z.string().optional(),
     security: z.string().optional(),
+    enable: z.boolean().optional(),
     tlsFlowCapable: z.boolean().optional(),
     ssMethod: z.string().optional(),
     wgPublicKey: z.string().optional(),
     wgMtu: z.number().optional(),
     wgDns: z.string().optional(),
     wgClientAllowedIPs: z.string().optional(),
+    // LUCX-HOOK: wgobfs — kernel-WG obfuscation presets and wgosocks settings.
+    wgObfuscation: z.string().optional(),
+    wgosocksConfig: z.string().optional(),
     awgServer: AwgServerOptionSchema.nullable().optional(),
     tuicServer: TuicServerOptionSchema.nullable().optional(),
+    // LUCX-HOOK: AWG — pre-rendered obfuscation block, address and version hints.
+    awgServerAddress: z.string().optional(),
+    awgObfuscation: z.string().optional(),
+    awgVersion: z.string().optional(),
+    awgPeerAddresses: z.record(z.string(), z.string()).optional(),
     mtprotoDomain: z.string().optional(),
     // Hosting node id; absent/null for this panel's own inbounds (#4997).
     nodeId: z.number().nullable().optional(),

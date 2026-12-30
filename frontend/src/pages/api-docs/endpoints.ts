@@ -861,6 +861,1418 @@ export const sections: readonly Section[] = [
         body: '{\n  "fallbacks": [\n    { "childId": 11, "path": "/vlws", "xver": 2 },\n    { "childId": 12, "alpn": "h2", "dest": "8443" }\n  ]\n}',
         response: '{\n  "success": true,\n  "msg": "Inbound updated"\n}',
       },
+      {
+        method: 'GET',
+        path: '/panel/api/inbounds/:id/links',
+        summary:
+          'Return the share links of a single inbound, rendered through the subscription engine. For Naive inbounds this is the only source of truth: per-client credentials are HMAC-derived from the panel secret server-side, so the response carries the service-level naive+https link (authUser/authPass, same as the legacy Tunnels-page clientUrl) followed by one personal link per enabled attached client. Protocols whose links the panel renders client-side contribute their sub-engine links as well. Used by the Inbounds page "Export links" action when the frontend generator yields nothing (Naive).',
+        params: [{ name: 'id', in: 'path', type: 'number', desc: 'Inbound ID.' }],
+        response:
+          '{\n  "success": true,\n  "obj": [\n    "naive+https://svc:pass@naive.example.org:8443",\n    "naive+https://nx0000000001:abcd@naive.example.org:8443#alice"\n  ]\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/inbounds/:id/appleRelayDDM',
+        summary:
+          'Download an Apple Network Relay declarative-management JSON document for a MASQUE inbound. This is DDM JSON only, not a standalone .mobileconfig; submit it through a compatible MDM/DDM service and verify Apple device behavior.',
+        params: [{ name: 'id', in: 'path', type: 'number', desc: 'MASQUE inbound ID.' }],
+        body: '{\n  "name": "LucX MASQUE Relay",\n  "http2RelayUrl": "https://relay.example.com:8443/.well-known/masque/ip/*/*/",\n  "http3RelayUrl": "https://relay.example.com:8443/.well-known/masque/ip/*/*/",\n  "matchDomains": ["example.com"],\n  "excludedDomains": [],\n  "matchFQDNs": [],\n  "excludedFQDNs": [],\n  "publicKeyAssets": [],\n  "allowDNSFailover": false,\n  "uiEnabled": false\n}',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/plugins/list',
+        summary: 'List installed sidecar plugins and their process status.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/plugins/install',
+        summary: 'Install a sidecar plugin ZIP containing a validated apiVersion 1 manifest.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/plugins/install/url/preview',
+        summary:
+          'Validate the manifest of a public GitHub repository link (optionally /tree/<ref> for a pinned ref) without installing anything. Returns the parsed apiVersion 1 manifest so the panel can show what the operator is about to approve.',
+        body: '{\n  "url": "https://github.com/owner/repo"\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/plugins/install/url',
+        summary:
+          'Download the linked public GitHub repository and install it through the same apiVersion 1 contract as the ZIP install (dir overwrite, data/ preserved, plugin not activated). The manifest must match the one the preview returned.',
+        body: '{\n  "url": "https://github.com/owner/repo/tree/v1.2.0"\n}',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/plugins/:id/status',
+        summary:
+          'Status of one installed plugin: manifest, binary/data/log paths, running flag and PID.',
+        params: [{ name: 'id', in: 'path', type: 'string', desc: 'Plugin ID.' }],
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/plugins/:id/logs',
+        summary: 'Recent plugin log lines. LucX-UI only.',
+        params: [{ name: 'id', in: 'path', type: 'string', desc: 'Plugin ID.' }],
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/plugins/:id/start',
+        summary: 'Start the plugin sidecar process. LucX-UI only.',
+        params: [{ name: 'id', in: 'path', type: 'string', desc: 'Plugin ID.' }],
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/plugins/:id/stop',
+        summary: 'Stop the running plugin sidecar process. LucX-UI only.',
+        params: [{ name: 'id', in: 'path', type: 'string', desc: 'Plugin ID.' }],
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/plugins/:id/restart',
+        summary: 'Restart the plugin sidecar process. LucX-UI only.',
+        params: [{ name: 'id', in: 'path', type: 'string', desc: 'Plugin ID.' }],
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/plugins/:id/delete',
+        summary: 'Remove the installed plugin and its data directory. LucX-UI only.',
+        params: [{ name: 'id', in: 'path', type: 'string', desc: 'Plugin ID.' }],
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/inbounds/wireguard/importPreview',
+        summary:
+          'Preview a standard WireGuard server configuration as a disabled kernel inbound. Does not execute hooks or change interfaces.',
+        params: [
+          {
+            name: 'config',
+            in: 'body',
+            type: 'string',
+            desc: 'wg-quick server configuration; shell hooks are rejected.',
+          },
+          {
+            name: 'tproxyPort',
+            in: 'body',
+            type: 'integer',
+            desc: 'Dedicated loopback TCP/UDP transparent listener port.',
+          },
+        ],
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/inbounds/awg/generateObfuscation',
+        summary:
+          'Generate AmneziaWG obfuscation parameters (Jc/Jmin/Jmax/S1-S4/H1-H4) and optionally CPS packets (I1-I5) for a given profile, region, and mimicry type. For awgVersion "3"/"3.1" on an AWG3-capable host also returns HeaderProtectionKey and the six AWG 3.0 device timer/padding ranges. RandomTrailers is never auto-enabled. LucX-UI only.',
+        params: [
+          {
+            name: 'obfProfile',
+            in: 'body',
+            type: 'string',
+            optional: true,
+            desc: 'Obfuscation preset: "lite", "standard", "pro", "premium", or "minecraft" (Minecraft Bedrock/RakNet; renders its own I1-I5 and ignores mimicryProfile). Defaults to "standard".',
+          },
+          {
+            name: 'mimicryProfile',
+            in: 'body',
+            type: 'string',
+            optional: true,
+            desc: 'CPS mimicry type: "tls", "dns", "sip", or "quic". Defaults to "tls". Ignored for "minecraft".',
+          },
+          {
+            name: 'serverPort',
+            in: 'body',
+            type: 'number',
+            optional: true,
+            desc: 'The inbound\'s UDP port, embedded by the "minecraft" preset in I3 as the Bedrock endpoint port. Defaults to 19132.',
+          },
+          {
+            name: 'browserProfile',
+            in: 'body',
+            type: 'string',
+            optional: true,
+            desc: 'CPS browser fingerprint: "chrome", "firefox", or "safari". Defaults to "chrome".',
+          },
+          {
+            name: 'region',
+            in: 'body',
+            type: 'string',
+            optional: true,
+            desc: 'Domain pool region: "ru" or "world". Defaults to "world".',
+          },
+          {
+            name: 'domain',
+            in: 'body',
+            type: 'string',
+            optional: true,
+            desc: 'Optional explicit domain for CPS capture. Empty picks a random host from the region pool.',
+          },
+          {
+            name: 'fullI1I5',
+            in: 'body',
+            type: 'boolean',
+            optional: true,
+            desc: 'When true, generate all five CPS packets; when false (the default), only I1.',
+          },
+          {
+            name: 'awgVersion',
+            in: 'body',
+            type: 'string',
+            optional: true,
+            desc: 'Target AmneziaWG version: "1.5", "2", "3", or "3.1". When "3" or "3.1" (and the target host supports AWG3) the response adds headerProtectionKey plus the six timer/padding ranges. RandomTrailers is never auto-enabled (must-match; current GUI clients drop the handshake).',
+          },
+          {
+            name: 'nodeId',
+            in: 'body',
+            type: 'number',
+            optional: true,
+            desc: 'Host the inbound will run on: a node ID = node-hosted, and the node judges its own AWG3 support. Null, omitted or <= 0 means this panel, whose own module support then gates the AWG3 block.',
+          },
+        ],
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/inbounds/awg/captureHost',
+        summary:
+          'Capture real QUIC Initial packets from a remote host and extract I1-I5 CPS values for AmneziaWG mimicry. LucX-UI only.',
+        params: [
+          {
+            name: 'domain',
+            in: 'body',
+            type: 'string',
+            desc: 'Domain to probe (QUIC Initial with TLS SNI=domain). The only required field.',
+          },
+          {
+            name: 'awgVersion',
+            in: 'body',
+            type: 'string',
+            optional: true,
+            desc: 'Target AmneziaWG version. "3"/"3.1" on an AWG3-capable target host narrows the I1-I5 byte budget so a header-protection key still fits.',
+          },
+          {
+            name: 'nodeId',
+            in: 'body',
+            type: 'number',
+            optional: true,
+            desc: 'Host the inbound will run on, with the same meaning as on generateObfuscation: a node ID = node-hosted; null, omitted or <= 0 = this panel. Together with awgVersion it sets the I1-I5 budget.',
+          },
+        ],
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/inbounds/:id/awgDiagnostics',
+        summary:
+          'Probe the live kernel state of an AWG inbound (interface, ip_forward, peers/handshakes, plus MASQUERADE/FORWARD rules in kernel-nat mode or tunN/policy-rule/route-table chain in routeThroughXray mode). Read-only. LucX-UI only.',
+        params: [
+          { name: 'id', in: 'path', type: 'number', desc: 'Inbound ID. Must be an AWG inbound.' },
+        ],
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/inbounds/awg/import/preview',
+        summary:
+          'List unmanaged AmneziaWG interfaces on this host (awg-multi / toolza3 / Docker) for optional import. LucX-UI only.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/inbounds/awg/import/dismiss',
+        summary: 'Hide the existing-AWG import banner. LucX-UI only.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/inbounds/awg/import/commit',
+        summary:
+          'Import selected unmanaged AWG interfaces as inbounds and clients without rotating keys or IPs. LucX-UI only.',
+        params: [
+          {
+            name: 'ids',
+            in: 'body',
+            type: 'string',
+            desc: 'JSON array of candidate IDs from preview (source:ifname).',
+          },
+        ],
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/inbounds/awg/import/delete',
+        summary:
+          'Stop and remove selected unmanaged AWG or tproxy installs from this host. Does not create or delete panel inbounds. LucX-UI only.',
+        params: [
+          {
+            name: 'ids',
+            in: 'body',
+            type: 'string',
+            desc: 'JSON array of candidate IDs from preview (source:ifname).',
+          },
+        ],
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/inbounds/:id/awgTestMtu',
+        summary:
+          "Binary-search the server's own outbound path MTU with DF (don't-fragment) pings against a fixed public anchor, and report whether the inbound's configured MTU fits under it with WireGuard/AWG overhead headroom. Ceiling check on the server uplink only — cannot see the client<->server path. Read-only. LucX-UI only.",
+        params: [
+          { name: 'id', in: 'path', type: 'number', desc: 'Inbound ID. Must be an AWG inbound.' },
+        ],
+        response:
+          '{\n  "success": true,\n  "obj": {\n    "target": "1.1.1.1",\n    "pathMtu": 1500,\n    "reached": true,\n    "configuredMtu": 1420,\n    "fits": true,\n    "detail": "largest non-fragmented ping to 1.1.1.1 = 1500 bytes; configured MTU 1420 fits within the 80-byte WG/AWG overhead headroom"\n  }\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/inbounds/gatewayEnsure',
+        summary:
+          'Create the SNI gateway inbound (port 443, disabled) if none exists. Idempotent. LucX-UI only.',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/inbounds/:id/gatewayPreview',
+        summary:
+          'Preview which inbounds an SNI gateway would move to loopback (listen/port/Hosts). Does not mutate. LucX-UI only.',
+        params: [
+          { name: 'id', in: 'path', type: 'number', desc: 'Gateway inbound ID.' },
+          {
+            name: 'publicHost',
+            in: 'query',
+            type: 'string',
+            desc: 'Public hostname for Hosts rows.',
+          },
+        ],
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/inbounds/:id/gatewayApply',
+        summary:
+          'Apply selected preview rows: listen 127.0.0.1 off public 443, Hosts publicHost:443, Caddy L4 on NIC IPv4:443. Does not rewrite REALITY dest or serverNames. LucX-UI only.',
+        params: [
+          { name: 'id', in: 'path', type: 'number', desc: 'Gateway inbound ID.' },
+          {
+            name: 'selected',
+            in: 'body',
+            type: 'integer[]',
+            desc: 'Inbound IDs to move behind the SNI mux.',
+          },
+          {
+            name: 'steal',
+            in: 'body',
+            type: 'integer[]',
+            desc: 'Ignored. REALITY dest is not rewritten.',
+          },
+          {
+            name: 'inside',
+            in: 'body',
+            type: 'integer[]',
+            desc: 'WS/HTTPUpgrade inbound IDs to hide inside the selected Cover. Needs Cover in selected.',
+          },
+          {
+            name: 'paths',
+            in: 'body',
+            type: 'object',
+            desc: 'Optional path per inside inbound id. Empty or / is replaced with a random path.',
+          },
+          { name: 'publicHost', in: 'body', type: 'string', desc: 'Public hostname for Hosts.' },
+          {
+            name: 'ufw',
+            in: 'body',
+            type: 'boolean',
+            desc: 'If true, allow SSH/panel/80/443/public inbounds and default-deny the rest via UFW. Off by default.',
+          },
+          {
+            name: 'hidePanel',
+            in: 'body',
+            type: 'boolean',
+            desc: 'If true, reverse-proxy panel/sub paths on 443. Needs Cover or WEB proxy selected and a non-root webBasePath. Off by default.',
+          },
+        ],
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/inbounds/:id/gatewayRevert',
+        summary:
+          'Stop the SNI mux and restore listen/port/Hosts from the Apply snapshot. LucX-UI only.',
+        params: [{ name: 'id', in: 'path', type: 'number', desc: 'Gateway inbound ID.' }],
+      },
+    ],
+  },
+  {
+    id: 'awg-outbounds',
+    title: 'AWG Outbounds',
+    description:
+      'Manage client-mode AmneziaWG outbounds — connections from this panel out to an upstream AmneziaWG server (the mirror image of an AWG inbound, which accepts clients). Each row owns a kernel interface named awgo-{id}: the reconcile job converges it with the DB row every 10 seconds, and a freedom outbound bound to that interface via sockopt.interface is injected into the generated Xray config, so routing rules and balancers can send traffic through the upstream VPN. Every mutating endpoint force-restarts Xray rather than hot-applying, because a hot-applied config silently kept stale sockopt-bound outbounds in live testing — and an outbound pointing at a missing interface falls back to the default route, bypassing the VPN. All endpoints live under /panel/api/awg-outbounds and require a logged-in session or Bearer token. LucX-UI only.',
+    endpoints: [
+      {
+        method: 'GET',
+        path: '/panel/api/awg-outbounds/list',
+        summary:
+          'List every AWG outbound row, each augmented with a human-readable status string derived from the live kernel interface: "up; handshake <duration> ago; rx=N tx=N" when the interface is up, "down (fallback to default route active — WARNING)" when it is enabled but has no handshake (traffic is bypassing the VPN), or "disabled" when the row is switched off. LucX-UI only.',
+        response:
+          '{\n  "success": true,\n  "obj": [\n    {\n      "id": 1,\n      "tag": "awgo-upstream",\n      "remark": "Amnezia NL",\n      "enable": true,\n      "settings": "{\\"privateKey\\":\\"…\\",\\"address\\":\\"10.9.0.5/32\\",\\"endpoint\\":\\"vpn.example.com:51820\\"}",\n      "created_at": 1753000000,\n      "updated_at": 1753000000,\n      "status": "up; handshake 12s ago; rx=1048576 tx=524288"\n    }\n  ]\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/awg-outbounds/add',
+        summary:
+          'Create an AWG outbound row. Tag is optional — when omitted the server assigns "awgo-{id}" after the row is inserted; when supplied it must not collide with an existing outbound tag or an outbound tag already present in the Xray template. Settings is optional too: an empty value is replaced with a generated default (fresh keypair, MTU 1320, allowedIPs 0.0.0.0/0, ::/0). The kernel interface itself is brought up by the reconcile job, not by this call. Returns the created row. LucX-UI only.',
+        params: [
+          {
+            name: 'tag',
+            in: 'body (json)',
+            type: 'string',
+            desc: 'Xray outbound tag. Leave empty to auto-assign "awgo-{id}".',
+            optional: true,
+          },
+          {
+            name: 'remark',
+            in: 'body (json)',
+            type: 'string',
+            desc: 'Free-form label shown in the UI.',
+            optional: true,
+          },
+          {
+            name: 'enable',
+            in: 'body (json)',
+            type: 'boolean',
+            desc: 'Whether the reconcile job should bring the interface up. Defaults to true.',
+            optional: true,
+          },
+          {
+            name: 'settings',
+            in: 'body (json)',
+            type: 'string',
+            desc: 'JSON-encoded string (not an object) holding the connection: privateKey, address (mandatory tunnel IP, e.g. "10.9.0.5/32"), publicKey (upstream), psk, endpoint ("host:port"), mtu, keepalive, allowedIPs, dns, plus obfuscation jc/jmin/jmax, s1-s4, h1-h4, i1-i5 and headerProtectionKey. Leave empty for generated defaults.',
+            optional: true,
+          },
+        ],
+        body: '{\n  "tag": "awgo-upstream",\n  "remark": "Amnezia NL",\n  "enable": true,\n  "settings": "{\\"privateKey\\":\\"…\\",\\"address\\":\\"10.9.0.5/32\\",\\"publicKey\\":\\"…\\",\\"endpoint\\":\\"vpn.example.com:51820\\",\\"mtu\\":1320,\\"allowedIPs\\":\\"0.0.0.0/0, ::/0\\"}"\n}',
+        errorResponse: '{\n  "success": false,\n  "msg": "awg-outbound: add failed"\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/awg-outbounds/update/:id',
+        summary:
+          'Overwrite an AWG outbound row. The path id wins over any id in the body. Tag uniqueness is re-checked, excluding this row. Settings changes (endpoint, keys, MTU, obfuscation) take effect on the kernel interface at the next reconcile tick. LucX-UI only.',
+        params: [
+          { name: 'id', in: 'path', type: 'number', desc: 'AWG outbound ID.' },
+          {
+            name: 'tag',
+            in: 'body (json)',
+            type: 'string',
+            desc: 'Xray outbound tag. Must stay unique across outbounds and the Xray template.',
+          },
+          {
+            name: 'remark',
+            in: 'body (json)',
+            type: 'string',
+            desc: 'Free-form label shown in the UI.',
+            optional: true,
+          },
+          {
+            name: 'enable',
+            in: 'body (json)',
+            type: 'boolean',
+            desc: 'Whether the reconcile job should bring the interface up.',
+            optional: true,
+          },
+          {
+            name: 'settings',
+            in: 'body (json)',
+            type: 'string',
+            desc: 'JSON-encoded settings string — same shape as on add.',
+            optional: true,
+          },
+        ],
+        errorResponse: '{\n  "success": false,\n  "msg": "awg-outbound: update failed"\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/awg-outbounds/del/:id',
+        summary:
+          'Delete an AWG outbound row and tear down its awgo-{id} kernel interface immediately, without waiting for the next reconcile tick, so a removed outbound stops carrying traffic right away. The matching freedom outbound is dropped from the Xray config by the forced restart. Destructive and cannot be undone. LucX-UI only.',
+        params: [{ name: 'id', in: 'path', type: 'number', desc: 'AWG outbound ID.' }],
+        errorResponse: '{\n  "success": false,\n  "msg": "awg-outbound: del failed"\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/awg-outbounds/enable/:id',
+        summary:
+          'Toggle only the enable flag without serialising the whole settings JSON — the counterpart of the inbound enable switch. The reconcile job is what actually brings the kernel interface up or down in response. A missing or unparsable body is treated as {"enable": false}. LucX-UI only.',
+        params: [
+          { name: 'id', in: 'path', type: 'number', desc: 'AWG outbound ID.' },
+          {
+            name: 'enable',
+            in: 'body (json)',
+            type: 'boolean',
+            desc: 'Target state. Absent or invalid body means false.',
+          },
+        ],
+        body: '{\n  "enable": false\n}',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/awg-outbounds/status/:id',
+        summary:
+          'Read the live kernel state of one AWG outbound from a single "awg show dump" call. Read-only. When up is false the interface is missing or has never completed a handshake, rx/tx are zero, and the outbound must be treated as down — its traffic is bypassing the VPN via the default route. LucX-UI only.',
+        params: [{ name: 'id', in: 'path', type: 'number', desc: 'AWG outbound ID.' }],
+        response:
+          '{\n  "success": true,\n  "obj": {\n    "up": true,\n    "handshakeAge": "12s",\n    "rx": 1048576,\n    "tx": 524288,\n    "ifname": "awgo-1"\n  }\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/awg-outbounds/test/:id',
+        summary:
+          'Prove the tunnel actually carries traffic by pinging a public target bound to the awgo-{id} interface (ping -I) — a completed handshake is necessary but not sufficient. Sends three probes to 1.1.1.1, or ping6 to 2606:4700:4700::1111 when the row is IPv6. A down interface short-circuits with an explicit warning instead of an opaque ping error. Note that a reachable upstream can still report failure when it does not route the probe target back, which is an upstream-side NAT/AllowedIPs issue, not a panel one. LucX-UI only.',
+        params: [{ name: 'id', in: 'path', type: 'number', desc: 'AWG outbound ID.' }],
+        response:
+          '{\n  "success": true,\n  "obj": {\n    "ok": true,\n    "latency_ms": 14,\n    "raw": "3 packets transmitted, 3 received…"\n  }\n}',
+        errorResponse:
+          '{\n  "success": false,\n  "msg": "interface awgo-1 is down — traffic bypasses VPN"\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/awg-outbounds/parseConf',
+        summary:
+          'Parse a pasted awg-quick .conf and return it as a settings object so the "Paste .conf" UI drawer can autofill the form. Reads the [Interface] and [Peer] sections, tolerates comments, blank lines and valueless keys, and does not validate that mandatory fields are present — the caller fills the gaps before saving. Stateless: nothing is written to the database. LucX-UI only.',
+        params: [
+          { name: 'conf', in: 'body (json)', type: 'string', desc: 'Raw awg-quick .conf text.' },
+        ],
+        body: '{\n  "conf": "[Interface]\\nPrivateKey = …\\nAddress = 10.9.0.5/32\\nMTU = 1320\\nJc = 4\\n\\n[Peer]\\nPublicKey = …\\nEndpoint = vpn.example.com:51820\\nAllowedIPs = 0.0.0.0/0, ::/0"\n}',
+        response:
+          '{\n  "success": true,\n  "obj": {\n    "privateKey": "…",\n    "address": "10.9.0.5/32",\n    "mtu": 1320,\n    "publicKey": "…",\n    "psk": "",\n    "endpoint": "vpn.example.com:51820",\n    "keepalive": 25,\n    "allowedIPs": "0.0.0.0/0, ::/0",\n    "dns": "",\n    "jc": 4\n  }\n}',
+        errorResponse: '{\n  "success": false,\n  "msg": "awg-outbound: parse failed"\n}',
+      },
+    ],
+  },
+  {
+    id: 'sidecar-outbounds',
+    title: 'Sidecar Outbounds',
+    description:
+      'Client-mode NaiveProxy, mieru and TrustTunnel outbounds. Each row runs a userspace client that listens SOCKS on loopback; a socks outbound with the row tag is injected into the generated Xray config so routing and balancers can send traffic through the upstream. Naive client is upload-only (not in the tarball). Mutating endpoints force-restart Xray. LucX-UI only.',
+    endpoints: [
+      {
+        method: 'GET',
+        path: '/panel/api/sidecar-outbounds/list',
+        summary:
+          'List sidecar outbound rows with live SOCKS status and binaryExists. LucX-UI only.',
+        response:
+          '{\n  "success": true,\n  "obj": [\n    {\n      "id": 1,\n      "protocol": "mieru",\n      "tag": "mieruout-1",\n      "enable": true,\n      "settings": "{\\"socksPort\\":39222,\\"host\\":\\"1.2.3.4\\",\\"user\\":\\"a\\"}",\n      "status": "up",\n      "binaryExists": true\n    }\n  ]\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/sidecar-outbounds/add',
+        summary:
+          'Create a sidecar outbound. Protocol is naive|mieru|trusttunnel. Empty tag becomes {protocol}out-{id}. socksPort is allocated if missing. LucX-UI only.',
+        body: '{\n  "protocol": "naive",\n  "tag": "nv-up",\n  "enable": true,\n  "settings": "{\\"host\\":\\"n.example.org\\",\\"port\\":443,\\"user\\":\\"alice\\",\\"pass\\":\\"s3cret\\"}"\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/sidecar-outbounds/update/:id',
+        summary: 'Overwrite a sidecar outbound. socksPort is kept stable. LucX-UI only.',
+        params: [{ name: 'id', in: 'path', type: 'number', desc: 'Sidecar outbound ID.' }],
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/sidecar-outbounds/del/:id',
+        summary: 'Delete a sidecar outbound and stop its client process immediately. LucX-UI only.',
+        params: [{ name: 'id', in: 'path', type: 'number', desc: 'Sidecar outbound ID.' }],
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/sidecar-outbounds/enable/:id',
+        summary: 'Toggle enable. LucX-UI only.',
+        params: [{ name: 'id', in: 'path', type: 'number', desc: 'Sidecar outbound ID.' }],
+        body: '{\n  "enable": false\n}',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/sidecar-outbounds/status/:id',
+        summary: 'Live SOCKS listen state. LucX-UI only.',
+        params: [{ name: 'id', in: 'path', type: 'number', desc: 'Sidecar outbound ID.' }],
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/sidecar-outbounds/test/:id',
+        summary: 'TCP probe of the local SOCKS port. LucX-UI only.',
+        params: [{ name: 'id', in: 'path', type: 'number', desc: 'Sidecar outbound ID.' }],
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/sidecar-outbounds/parseLink',
+        summary: 'Parse naive+https://, mierus:// or Throne tt:// into settings. LucX-UI only.',
+        body: '{\n  "link": "naive+https://alice:s3cret@n.example.org:8443"\n}',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/sidecar-outbounds/binaries',
+        summary: 'Client binary presence for naive/mieru/trusttunnel. LucX-UI only.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/sidecar-outbounds/upload/:protocol',
+        summary:
+          'Upload a client binary (naive-client, mieru-client, trusttunnel-client). LucX-UI only.',
+        params: [
+          { name: 'protocol', in: 'path', type: 'string', desc: 'naive | mieru | trusttunnel' },
+        ],
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/sidecar-outbounds/deleteBinary/:protocol',
+        summary: 'Delete a client binary. LucX-UI only.',
+        params: [
+          { name: 'protocol', in: 'path', type: 'string', desc: 'naive | mieru | trusttunnel' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'lucx',
+    title: 'LucX',
+    description:
+      'LucX-UI identity and capability surface. Masters probe remote nodes with GET /panel/api/lucx/hello to learn whether the node is a LucX fork (and which sidecar protocols it supports) before offering AWG/tunnel inbound deploy. Vanilla 3x-ui returns 404. LucX-UI only.',
+    endpoints: [
+      {
+        method: 'GET',
+        path: '/panel/api/lucx/hello',
+        summary:
+          "Return this panel's LucX identity: panel version, supported feature tags (awg, mtproto, naive, olcrtc, qwdtt, cluster), AWG tools version, and whether the AmneziaWG kernel module is loaded / AWG3-capable. Used by a master panel during node heartbeat to gate LucX-only inbound deploy. Requires session or Bearer token.",
+        response:
+          '{\n  "success": true,\n  "obj": {\n    "version": "3.6.0-lucx.114",\n    "features": ["awg", "mtproto", "naive", "olcrtc", "qwdtt", "cluster"],\n    "awgVersion": "v3.0.20260730",\n    "mtprotoVersion": "",\n    "moduleLoaded": true,\n    "moduleAwg3": true,\n    "moduleAwg31": true\n  }\n}',
+      },
+    ],
+  },
+  {
+    id: 'tunnels',
+    title: 'Tunnel tools',
+    description:
+      'Manage external tunnel-server sidecars that run next to the Xray core. Cores: (1) NaiveProxy - Caddy with forward_proxy (klzgrad, HTTP/2 padding), optional routeThroughXray SOCKS bridge; (2) olcRTC - TCP-over-WebRTC via meet rooms (Jitsi/Telemost/WB Stream/Sber SaluteJazz), YAML config, olcrtc:// connect URI; (3) qWDTT - WireGuard over VK TURN (SpaceNeuroX wdtt-server), CLI flags, qwdtt:// URI + subscription JSON. Each core is supervised (start/stop/restart, ring logs, binary upload/download); the reconcile job (every 10s) revives a crashed core. All endpoints live under /panel/api/tunnel and require a logged-in session or Bearer token. LucX-UI only.',
+    endpoints: [
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/naive/status',
+        summary:
+          'Full status of the NaiveProxy core: the live three-level probe (running/listening/responding), binary presence and path, the stored config, the generated naive+https client URL and the last process log line. LucX-UI only.',
+        response:
+          '{\n  "success": true,\n  "obj": {\n    "core": "naive",\n    "displayName": "NaiveProxy",\n    "binaryExists": true,\n    "binaryPath": "bin/caddy-naive-linux-amd64",\n    "clientUrl": "naive+https://alice:secret@vpn.example.com",\n    "config": { "port": 443, "domain": "vpn.example.com", "enabled": true },\n    "probe": { "running": true, "listening": true, "responding": true },\n    "lastLog": ""\n  }\n}',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/naive/config',
+        summary:
+          'Read the stored NaiveProxy config (defaults when nothing is stored yet). LucX-UI only.',
+        response:
+          '{\n  "success": true,\n  "obj": {\n    "remark": "",\n    "enabled": false,\n    "listen": "",\n    "port": 443,\n    "domain": "",\n    "useAcme": false,\n    "acmeEmail": "",\n    "certFile": "",\n    "keyFile": "",\n    "authUser": "",\n    "authPass": "",\n    "enableH3": true,\n    "probeResistance": true,\n    "logLevel": "WARN",\n    "extraArgs": "",\n    "useRawConfig": false,\n    "rawConfig": ""\n  }\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/naive/config',
+        summary:
+          'Validate, persist and apply the NaiveProxy config. Validation covers port range, credentials, TLS mode requirements (Auto TLS needs a domain and port 443; manual TLS needs cert/key paths) and the log level; a non-raw config is also cross-checked against TCP Xray inbounds for port collisions. A running core whose rendered Caddyfile changed is restarted. Returns the fresh status. LucX-UI only.',
+        body: '{\n  "enabled": true,\n  "port": 443,\n  "domain": "vpn.example.com",\n  "useAcme": true,\n  "acmeEmail": "admin@example.com",\n  "authUser": "alice",\n  "authPass": "secret",\n  "enableH3": true,\n  "probeResistance": true,\n  "logLevel": "WARN"\n}',
+        errorResponse: '{\n  "success": false,\n  "msg": "naive: Auto TLS requires a domain"\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/naive/start',
+        summary: 'Mark the core enabled, persist, and start the caddy process. LucX-UI only.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/naive/stop',
+        summary:
+          'Mark the core disabled, persist, and stop the caddy process (SIGTERM with kill fallback). LucX-UI only.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/naive/restart',
+        summary: 'Force a fresh start with the stored config (and enable the core). LucX-UI only.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/naive/rotateClient',
+        summary:
+          "Rotate one client's NaiveProxy credentials: mint a fresh per-client salt so only this client's link changes; the client must re-import. LucX-UI only.",
+        params: [
+          { name: 'inboundId', in: 'body', type: 'number', desc: 'Naive inbound id.' },
+          { name: 'email', in: 'body', type: 'string', desc: 'Client email to rotate.' },
+        ],
+        response: '{\n  "success": true,\n  "obj": { "user": "nx…", "pass": "…" }\n}',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/naive/logs',
+        summary:
+          'Return the most recent captured output lines of the caddy process (ring buffer, default 200). LucX-UI only.',
+        params: [
+          {
+            name: 'lines',
+            in: 'query',
+            type: 'number',
+            desc: 'Max lines to return (default 200).',
+            optional: true,
+          },
+        ],
+        response: '{\n  "success": true,\n  "obj": ["…"]\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/naive/preview',
+        summary:
+          'Render the Caddyfile the given form state would produce, without persisting anything. Same validation as save. LucX-UI only.',
+        body: '{\n  "port": 443,\n  "domain": "vpn.example.com",\n  "authUser": "alice",\n  "authPass": "secret"\n}',
+        response: '{\n  "success": true,\n  "obj": { "caddyfile": "{\\n\\tadmin off\\n…}\\n" }\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/naive/validate',
+        summary:
+          'Run "caddy adapt" against raw Caddyfile text using the installed core binary; the parser output is returned on failure. Requires the binary to be installed. LucX-UI only.',
+        body: '{\n  "text": ":443 {\\n\\trespond \\"ok\\"\\n}\\n"\n}',
+        response: '{\n  "success": true,\n  "obj": { "valid": true }\n}',
+        errorResponse: '{\n  "success": false,\n  "msg": "tunnel: caddy adapt: …"\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/naive/upload',
+        summary:
+          'Replace the core binary on disk (multipart field "file"). Exempt from the global 10 MiB body limit because caddy builds are ~50 MB. LucX-UI only.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/naive/download',
+        summary:
+          'Fetch the core binary from a URL into a temp file and swap it into place (an interrupted download never leaves a half-written binary). https only, to a public host; redirects are bounded and re-checked, so the panel cannot be walked onto loopback, the LAN or a metadata endpoint. 200 MB cap. Pass the optional sha256 to have the download discarded on digest mismatch instead of replacing a working binary. LucX-UI only.',
+        body: '{\n  "url": "https://example.com/caddy-naive-linux-amd64",\n  "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/naive/deleteBinary',
+        summary: 'Stop the core and remove its binary from disk. LucX-UI only.',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/olcrtc/status',
+        summary:
+          'Full status of the olcRTC core: process probe, binary presence, stored config and the generated olcrtc:// connect URI. LucX-UI only.',
+        response:
+          '{\n  "success": true,\n  "obj": {\n    "core": "olcrtc",\n    "displayName": "olcRTC",\n    "binaryExists": true,\n    "binaryPath": "bin/olcrtc-linux-amd64",\n    "clientUri": "olcrtc://jitsi?datachannel@https://meet.example.org/r#…",\n    "config": { "provider": "jitsi", "transport": "datachannel", "enabled": true },\n    "probe": { "running": true, "listening": false, "responding": false },\n    "lastLog": ""\n  }\n}',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/olcrtc/config',
+        summary:
+          'Read the stored olcRTC config (defaults when nothing is stored yet). LucX-UI only.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/olcrtc/config',
+        summary:
+          'Validate, persist and apply the olcRTC config. Auto-generates a 64-hex crypto key when empty. Renders server YAML and restarts the process on fingerprint change. Returns the fresh status. LucX-UI only.',
+        body: '{\n  "enabled": true,\n  "provider": "jitsi",\n  "roomId": "https://meet.example.org/myroom",\n  "transport": "datachannel",\n  "dns": "8.8.8.8:53"\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/olcrtc/start',
+        summary: 'Mark the core enabled, persist, and start olcrtc. LucX-UI only.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/olcrtc/stop',
+        summary: 'Mark the core disabled, persist, and stop olcrtc. LucX-UI only.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/olcrtc/restart',
+        summary: 'Force a fresh start with the stored config. LucX-UI only.',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/olcrtc/logs',
+        summary: 'Recent process log lines (ring buffer, default 200). LucX-UI only.',
+        params: [
+          {
+            name: 'lines',
+            in: 'query',
+            type: 'number',
+            desc: 'Max lines to return (default 200).',
+            optional: true,
+          },
+        ],
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/olcrtc/preview',
+        summary:
+          'Render the server YAML the given form state would produce, without persisting. LucX-UI only.',
+        response: '{\n  "success": true,\n  "obj": { "yaml": "mode: srv\\n…" }\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/olcrtc/upload',
+        summary:
+          'Replace the olcrtc binary on disk (multipart field "file"). Body-limit exempt. LucX-UI only.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/olcrtc/download',
+        summary:
+          'Fetch the olcrtc binary from a URL into place. https only, to a public host; redirects are bounded and re-checked, so the panel cannot be walked onto loopback, the LAN or a metadata endpoint. 200 MB cap. Pass the optional sha256 to have the download discarded on digest mismatch instead of replacing a working binary. LucX-UI only.',
+        body: '{\n  "url": "https://example.com/olcrtc-linux-amd64",\n  "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/olcrtc/deleteBinary',
+        summary: 'Stop the core and remove its binary from disk. LucX-UI only.',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/qwdtt/status',
+        summary:
+          'Full status of the qWDTT core: process probe, binary presence, stored config, qwdtt:// / wdtt:// URIs and subscription JSON. LucX-UI only.',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/qwdtt/config',
+        summary:
+          'Read the stored qWDTT config (defaults when nothing is stored yet). LucX-UI only.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/qwdtt/config',
+        summary:
+          'Validate, persist and apply the qWDTT config. Auto-generates the main password when empty. Restarts the process on argv fingerprint change. Returns the fresh status. LucX-UI only.',
+        body: '{\n  "enabled": true,\n  "listenAddr": "0.0.0.0:56000",\n  "wgPort": 56001,\n  "dns": "8.8.8.8",\n  "subHost": "203.0.113.10:56000",\n  "vkHashes": "hash1"\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/qwdtt/start',
+        summary:
+          'Mark the core enabled, persist, and start wdtt-server. Requires root/CAP_NET_ADMIN. LucX-UI only.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/qwdtt/stop',
+        summary: 'Mark the core disabled, persist, and stop wdtt-server. LucX-UI only.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/qwdtt/restart',
+        summary: 'Force a fresh start with the stored config. LucX-UI only.',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/qwdtt/logs',
+        summary: 'Recent process log lines (ring buffer, default 200). LucX-UI only.',
+        params: [
+          {
+            name: 'lines',
+            in: 'query',
+            type: 'number',
+            desc: 'Max lines to return (default 200).',
+            optional: true,
+          },
+        ],
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/qwdtt/upload',
+        summary:
+          'Replace the qwdtt binary on disk (multipart field "file"). Body-limit exempt. LucX-UI only.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/qwdtt/download',
+        summary:
+          'Fetch the qwdtt binary from a URL into place. https only, to a public host; redirects are bounded and re-checked, so the panel cannot be walked onto loopback, the LAN or a metadata endpoint. 200 MB cap. Pass the optional sha256 to have the download discarded on digest mismatch instead of replacing a working binary. LucX-UI only.',
+        body: '{\n  "url": "https://example.com/qwdtt-linux-amd64",\n  "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/qwdtt/deleteBinary',
+        summary: 'Stop the core and remove its binary from disk. LucX-UI only.',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/csqtt/status',
+        summary:
+          'CSQTT core status for the Cores page: binary presence and process state. Inbound-only. LucX-UI only.',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/csqtt/logs',
+        summary: 'Recent log lines of the CSQTT process (ring buffer, default 200). LucX-UI only.',
+        params: [
+          {
+            name: 'lines',
+            in: 'query',
+            type: 'number',
+            desc: 'Max lines to return (default 200).',
+            optional: true,
+          },
+        ],
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/csqtt/upload',
+        summary:
+          'Replace the csqtt binary on disk (multipart field "file"). Body-limit exempt. LucX-UI only.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/csqtt/download',
+        summary:
+          'Fetch the csqtt binary from a URL into place. https only, to a public host; redirects are bounded and re-checked. 200 MB cap. Optional sha256. LucX-UI only.',
+        body: '{\n  "url": "https://example.com/csqtt-linux-amd64",\n  "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/csqtt/deleteBinary',
+        summary: 'Stop the CSQTT core and remove its binary from disk. LucX-UI only.',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/mrtt/status',
+        summary:
+          'MRTT core status for the Cores page: binary presence and process state. Inbound-only. LucX-UI only.',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/mrtt/logs',
+        summary: 'Recent log lines of the MRTT process (ring buffer, default 200). LucX-UI only.',
+        params: [
+          {
+            name: 'lines',
+            in: 'query',
+            type: 'number',
+            desc: 'Max lines to return (default 200).',
+            optional: true,
+          },
+        ],
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/mrtt/upload',
+        summary:
+          'Replace the mrtt binary on disk (multipart field "file"). Body-limit exempt. LucX-UI only.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/mrtt/download',
+        summary:
+          'Fetch the mrtt binary from a URL into place. https only, to a public host; redirects are bounded and re-checked. 200 MB cap. Optional sha256. LucX-UI only.',
+        body: '{\n  "url": "https://example.com/mrtt-linux-amd64",\n  "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/mrtt/deleteBinary',
+        summary: 'Stop the MRTT core and remove its binary from disk. LucX-UI only.',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/masterdns/status',
+        summary:
+          'MasterDnsVPN core status for the Cores page: binary presence and process state. Inbound-only. LucX-UI only.',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/masterdns/logs',
+        summary:
+          'Recent log lines of the MasterDnsVPN process (ring buffer, default 200). LucX-UI only.',
+        params: [
+          {
+            name: 'lines',
+            in: 'query',
+            type: 'number',
+            desc: 'Max lines to return (default 200).',
+            optional: true,
+          },
+        ],
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/masterdns/upload',
+        summary:
+          'Replace the masterdns binary on disk (multipart field "file"). Body-limit exempt. LucX-UI only.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/masterdns/download',
+        summary:
+          'Fetch the masterdns binary from a URL into place. https only, to a public host; redirects are bounded and re-checked. 200 MB cap. Optional sha256. LucX-UI only.',
+        body: '{\n  "url": "https://example.com/MasterDnsVPN_Server_Linux_AMD64",\n  "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/masterdns/deleteBinary',
+        summary: 'Stop the MasterDnsVPN core and remove its binary from disk. LucX-UI only.',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/aivpn/status',
+        summary:
+          'AIVPN core status for the Cores page: binary presence and process state. Inbound-only. LucX-UI only.',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/aivpn/logs',
+        summary: 'Recent log lines of the AIVPN process (ring buffer, default 200). LucX-UI only.',
+        params: [
+          {
+            name: 'lines',
+            in: 'query',
+            type: 'number',
+            desc: 'Max lines to return (default 200).',
+            optional: true,
+          },
+        ],
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/aivpn/upload',
+        summary:
+          'Replace the aivpn binary on disk (multipart field "file"). Body-limit exempt. LucX-UI only.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/aivpn/download',
+        summary:
+          'Fetch the aivpn-server binary from a URL into place. https only, to a public host. 200 MB cap. Optional sha256. LucX-UI only.',
+        body: '{\n  "url": "https://example.com/aivpn-linux-amd64",\n  "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/aivpn/deleteBinary',
+        summary: 'Stop the AIVPN core and remove its binary from disk. LucX-UI only.',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/aivpn/clients',
+        summary:
+          'List AIVPN clients of the one local enabled inbound (relays the core management API). LucX-UI only.',
+        params: [
+          {
+            name: 'inboundId',
+            in: 'query',
+            type: 'number',
+            desc: 'Inbound id anchor (0 = any single local aivpn inbound).',
+            optional: true,
+          },
+        ],
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/aivpn/clientKey',
+        summary:
+          'Re-print the aivpn:// connection key of one AIVPN client (core re-derives it; nothing is stored panel-side). LucX-UI only.',
+        params: [
+          {
+            name: 'inboundId',
+            in: 'query',
+            type: 'number',
+            desc: 'Inbound id anchor (0 = any single local aivpn inbound).',
+            optional: true,
+          },
+          {
+            name: 'clientId',
+            in: 'query',
+            type: 'string',
+            desc: 'AIVPN client id.',
+          },
+        ],
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/aivpn/clients/add',
+        summary:
+          'Create an AIVPN client server-side; the connection key is minted by the core. LucX-UI only.',
+        body: '{\n  "inboundId": 12,\n  "name": "Alice Phone"\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/aivpn/clients/enable',
+        summary: 'Enable or disable one AIVPN client (core API). LucX-UI only.',
+        body: '{\n  "inboundId": 12,\n  "clientId": "7",\n  "enabled": false\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/aivpn/clients/delete',
+        summary: 'Remove one AIVPN client (core API). LucX-UI only.',
+        body: '{\n  "inboundId": 12,\n  "clientId": "7"\n}',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/openflux/status',
+        summary: 'OpenFlux core status for the Cores page. Inbound-only. LucX-UI only.',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/openflux/logs',
+        summary: 'Recent log lines of OpenFlux processes. LucX-UI only.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/openflux/upload',
+        summary: 'Replace the openflux binary on disk (multipart field "file"). LucX-UI only.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/openflux/download',
+        summary: 'Fetch the openflux binary from an https URL. LucX-UI only.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/openflux/deleteBinary',
+        summary: 'Stop OpenFlux processes and remove the binary. LucX-UI only.',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/mieru/status',
+        summary:
+          'mieru core status for the Cores page: binary presence and aggregate process state across all mieru-{id} inbound sidecars. Inbound-only core — no legacy config/lifecycle. LucX-UI only.',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/mieru/logs',
+        summary:
+          'Recent log lines of all mieru instances (ring buffer, tagged per key, default 200). LucX-UI only.',
+        params: [
+          {
+            name: 'lines',
+            in: 'query',
+            type: 'number',
+            desc: 'Max lines to return (default 200).',
+            optional: true,
+          },
+        ],
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/mieru/upload',
+        summary:
+          'Replace the mita binary on disk (multipart field "file"). Body-limit exempt. LucX-UI only.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/mieru/download',
+        summary:
+          'Fetch the mita binary from a URL into place. https only, to a public host; redirects are bounded and re-checked, so the panel cannot be walked onto loopback, the LAN or a metadata endpoint. 200 MB cap. Pass the optional sha256 to have the download discarded on digest mismatch instead of replacing a working binary. LucX-UI only.',
+        body: '{\n  "url": "https://example.com/mieru-linux-amd64",\n  "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/mieru/deleteBinary',
+        summary: 'Stop every mieru instance and remove the binary from disk. LucX-UI only.',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/trusttunnel/status',
+        summary:
+          'TrustTunnel core status for the Cores page: binary presence and aggregate process state across all trusttunnel-{id} inbound sidecars. Inbound-only core. LucX-UI only.',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/trusttunnel/logs',
+        summary:
+          'Recent log lines of all TrustTunnel instances (ring buffer, tagged per key, default 200). LucX-UI only.',
+        params: [
+          {
+            name: 'lines',
+            in: 'query',
+            type: 'number',
+            desc: 'Max lines to return (default 200).',
+            optional: true,
+          },
+        ],
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/trusttunnel/upload',
+        summary:
+          'Replace the trusttunnel_endpoint binary on disk (multipart field "file"). Body-limit exempt. LucX-UI only.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/trusttunnel/download',
+        summary:
+          'Fetch the trusttunnel_endpoint binary from a URL into place. https only, to a public host; redirects are bounded and re-checked, so the panel cannot be walked onto loopback, the LAN or a metadata endpoint. 200 MB cap. Pass the optional sha256 to have the download discarded on digest mismatch instead of replacing a working binary. LucX-UI only.',
+        body: '{\n  "url": "https://example.com/trusttunnel-linux-amd64",\n  "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/trusttunnel/deleteBinary',
+        summary: 'Stop every TrustTunnel instance and remove the binary from disk. LucX-UI only.',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/anytls/status',
+        summary:
+          'AnyTLS core status for the Cores page: binary presence and aggregate process state across all anytls-{id} inbound sidecars. Inbound-only core. LucX-UI only.',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/anytls/logs',
+        summary:
+          'Recent log lines of all AnyTLS instances (ring buffer, tagged per key, default 200). LucX-UI only.',
+        params: [
+          {
+            name: 'lines',
+            in: 'query',
+            type: 'number',
+            desc: 'Max lines to return (default 200).',
+            optional: true,
+          },
+        ],
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/anytls/upload',
+        summary:
+          'Replace the anytls-server binary on disk (multipart field "file"). Body-limit exempt. LucX-UI only.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/anytls/download',
+        summary:
+          'Fetch the anytls-server binary from a URL into place. https only, to a public host; redirects are bounded and re-checked, so the panel cannot be walked onto loopback, the LAN or a metadata endpoint. 200 MB cap. Pass the optional sha256 to have the download discarded on digest mismatch instead of replacing a working binary. LucX-UI only.',
+        body: '{\n  "url": "https://example.com/anytls-linux-amd64",\n  "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/anytls/deleteBinary',
+        summary: 'Stop every AnyTLS instance and remove the binary from disk. LucX-UI only.',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/wgo/status',
+        summary:
+          'wgobfs core status for the Cores page: one binary serves the kernel-WG obfuscation proxies (wgo-{id}) and the SOCKS5-exit inbounds (wgosocks-{id}). LucX-UI only.',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/wgo/logs',
+        summary: 'Recent log lines of wgobfs processes (ring buffer, default 200). LucX-UI only.',
+        params: [
+          {
+            name: 'lines',
+            in: 'query',
+            type: 'number',
+            desc: 'Max lines to return (default 200).',
+            optional: true,
+          },
+        ],
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/wgo/upload',
+        summary:
+          'Replace the wgobfs binary on disk (multipart field "file"). Body-limit exempt. LucX-UI only.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/wgo/download',
+        summary:
+          'Fetch the wgobfs binary from a URL into place (same guards as anytls: https only, bounded redirects, 200 MB cap, optional sha256 check). LucX-UI only.',
+        body: '{\n  "url": "https://example.com/wgobfs-linux-amd64",\n  "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/wgo/deleteBinary',
+        summary: 'Stop every wgobfs process and remove the binary from disk. LucX-UI only.',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/inbounds/:id/wgoStatus',
+        summary:
+          'Per-inbound wgobfs engine status: the wgo proxy of a kernel WireGuard inbound (UDP presets) or a wgosocks SOCKS5-exit inbound (TCP probe on the listen port). Read-only. LucX-UI only.',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/inbounds/:id/wgoLogs',
+        summary:
+          'Ring-log tail of the wgobfs engine of one inbound (default 200 lines). LucX-UI only.',
+        params: [
+          {
+            name: 'lines',
+            in: 'query',
+            type: 'number',
+            desc: 'Max lines to return (default 200).',
+            optional: true,
+          },
+        ],
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/hostCheck',
+        summary:
+          'Read-only check that a tproxy, cover, anytls, or trusttunnel inbound can run on this host (certificate, site directory, ports). The master calls it on a node instead of opening those paths locally. Returns status ok or refused; never file contents. LucX-UI only.',
+        body: '{\n  "protocol": "tproxy",\n  "port": 8443,\n  "listen": "",\n  "tag": "tg-1",\n  "settings": "{\\"hostname\\":\\"node.example.com\\",\\"siteSource\\":\\"upstream\\",\\"siteUpstream\\":\\"http://127.0.0.1:8080\\",\\"carrierMode\\":\\"https\\",\\"secret\\":\\"00112233445566778899aabbccddeeff\\"}"\n}',
+        response: '{\n  "success": true,\n  "obj": {\n    "status": "ok"\n  }\n}',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/tproxy/status',
+        summary:
+          'Telegram WEB proxy core status for the Cores page: tproxy-server binary and process state. LucX-UI only.',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/tproxy/logs',
+        summary: 'Recent tproxy-server log lines. LucX-UI only.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/tproxy/upload',
+        summary: 'Replace the tproxy-server binary. LucX-UI only.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/tproxy/download',
+        summary: 'Fetch tproxy-server from a URL. LucX-UI only.',
+        body: '{\n  "url": "https://example.com/tproxy-linux-amd64",\n  "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/tproxy/deleteBinary',
+        summary: 'Stop tproxy instances and remove the binary. LucX-UI only.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/tproxy/uploadSite',
+        summary:
+          'Upload a camouflage-site zip for one tproxy or cover inbound (query id). Needs index.html. LucX-UI only.',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/tproxy/site',
+        summary:
+          'List camouflage-site files on disk for one tproxy or cover inbound (query id). LucX-UI only.',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/mtproxy/status',
+        summary: 'Official MTProxy binary status for Telegram WEB proxy backends. LucX-UI only.',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/mtproxy/logs',
+        summary: 'Recent official MTProxy log lines. LucX-UI only.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/mtproxy/upload',
+        summary: 'Replace the official MTProxy binary. LucX-UI only.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/mtproxy/download',
+        summary: 'Fetch official MTProxy from a URL. LucX-UI only.',
+        body: '{\n  "url": "https://example.com/mtproxy-linux-amd64",\n  "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/mtproxy/deleteBinary',
+        summary: 'Stop MTProxy instances and remove the binary. LucX-UI only.',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/telemt/status',
+        summary: 'Telemt sidecar binary status. LucX-UI only.',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/telemt/logs',
+        summary: 'Recent Telemt sidecar log lines. LucX-UI only.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/telemt/upload',
+        summary: 'Replace the Telemt sidecar binary. LucX-UI only.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/telemt/download',
+        summary: 'Fetch the Telemt sidecar binary from a URL. LucX-UI only.',
+        body: '{\n  "url": "https://example.com/telemt-linux-amd64",\n  "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/telemt/deleteBinary',
+        summary: 'Remove the Telemt sidecar binary. LucX-UI only.',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/mtproto-zig/status',
+        summary: 'MTProto Zig WEB sidecar binary status. LucX-UI only.',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/tunnel/mtproto-zig/logs',
+        summary: 'Recent MTProto Zig WEB sidecar log lines. LucX-UI only.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/mtproto-zig/upload',
+        summary: 'Replace the MTProto Zig WEB sidecar binary. LucX-UI only.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/mtproto-zig/download',
+        summary: 'Fetch the MTProto Zig WEB sidecar binary from a URL. LucX-UI only.',
+        body: '{\n  "url": "https://example.com/mtproto-zig-linux-amd64",\n  "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/tunnel/mtproto-zig/deleteBinary',
+        summary: 'Remove the MTProto Zig WEB sidecar binary. LucX-UI only.',
+      },
+    ],
+  },
+  {
+    id: 'scanguard',
+    title: 'Scanner Guard',
+    description:
+      'Blocks incoming connections from known RKN/government scanner subnets. CIDR lists are fetched from operator-configured HTTPS sources and installed as ipset hash:net sets (lucx-sg4 / lucx-sg6) with owner-marked iptables/ip6tables INPUT rules (comment lucx-scanguard, conntrack NEW only); on hosts without the ipset/iptables tooling the guard uses native nftables instead — one owned table (lucx_scanguard) with sets lucx-sg4/lucx-sg6 and a hooked input chain, replaced atomically per refresh. The reconcile job (every 30m) re-ensures rules after reboot/iptables flush and re-fetches lists at most once per 6h; a broken source aborts the refresh and keeps the previous blocklist. Whitelisted subnets are excluded before install. Linux only. All endpoints live under /panel/api/scanguard and require a logged-in session or Bearer token. LucX-UI only.',
+    endpoints: [
+      {
+        method: 'GET',
+        path: '/panel/api/scanguard/status',
+        summary:
+          'Stored config (enabled, sources, whitelist sources, whitelist) merged with the live firewall probe: which backend is active, ipset availability, rule presence per family and the number of installed subnets, plus the last list update time and the last refresh error, if any. LucX-UI only.',
+        response:
+          '{\n  "success": true,\n  "obj": {\n    "enabled": true,\n    "sources": ["https://raw.githubusercontent.com/…/government_networks.list"],\n    "whitelistSources": ["https://raw.githubusercontent.com/kort0881/russia-whitelist/main/data/upstream/cidrwhitelist.txt"],\n    "whitelist": ["203.0.113.0/24"],\n    "lastUpdated": "2026-11-07T12:00:00Z",\n    "lastError": "",\n    "firewall": { "backend": "iptables", "ipsetAvailable": true, "rulesV4": true, "rulesV6": true, "v4Entries": 5312, "v6Entries": 408, "drops": 123, "skipped": 0 }\n  }\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/scanguard/config',
+        summary:
+          'Validate, persist and apply the scanner guard config. Enabling fetches every blocklist and whitelist source, subtracts the whitelist and atomically swaps the ipset sets, then installs the INPUT rules; disabling sweeps the owner-marked rules and destroys the sets. Returns the fresh status. LucX-UI only.',
+        body: '{\n  "enabled": true,\n  "sources": [\n    "https://raw.githubusercontent.com/shadow-netlab/traffic-guard-lists/refs/heads/main/public/government_networks.list"\n  ],\n  "whitelistSources": ["https://raw.githubusercontent.com/kort0881/russia-whitelist/main/data/upstream/cidrwhitelist.txt"],\n  "whitelist": ["203.0.113.0/24"]\n}',
+        errorResponse:
+          '{\n  "success": false,\n  "msg": "scanguard: save failed (ipset not found — install the ipset package first)"\n}',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/scanguard/refresh',
+        summary:
+          'Re-fetch every source and reinstall the blocklists now (operator button). Fails with ErrDisabled when the guard is off; a source failure keeps the previous sets and is reported in status.lastError. LucX-UI only.',
+        errorResponse:
+          '{\n  "success": false,\n  "msg": "scanguard: refresh failed (scanner guard is disabled)"\n}',
+      },
+    ],
+  },
+  {
+    id: 'cleanip',
+    title: 'Clean IP',
+    description:
+      'Probes random addresses from the published Cloudflare IPv4 ranges for TCP reachability and latency so an operator can pick a healthy client-side edge address. Optional TLS handshake verification against a chosen SNI drops edges whose handshake fails. Read-only and synchronous: results are returned in the response and nothing is ever applied to configs automatically (Rule 0). Live under /panel/api/cleanip and require a logged-in session or Bearer token. LucX-UI only.',
+    endpoints: [
+      {
+        method: 'POST',
+        path: '/panel/api/cleanip/scan',
+        summary:
+          'Run one scan batch: sample random Cloudflare addresses (default 256), TCP-probe them concurrently (32 workers), optionally verify a TLS handshake against the SNI, then return at most Count (default 30) healthy edges — TLS-verified first, then by latency. All fields optional: port 443, timeoutMs 1500 per probe, count ≤ 100, sample ≤ 4096. LucX-UI only.',
+        body: '{\n  "port": 443,\n  "count": 30,\n  "sample": 256,\n  "timeoutMs": 1500,\n  "tlsCheck": true,\n  "sni": "www.cloudflare.com"\n}',
+        response:
+          '{\n  "success": true,\n  "obj": [\n    { "address": "104.16.3.77", "port": 443, "latencyMs": 38, "tlsOk": true },\n    { "address": "172.70.112.9", "port": 443, "latencyMs": 41, "tlsOk": true }\n  ]\n}',
+      },
     ],
   },
 
@@ -1461,6 +2873,58 @@ export const sections: readonly Section[] = [
             required: ['clientEmail', 'ips'],
           },
         },
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/server/bbrStatus',
+        summary:
+          'Reports whether TCP BBR congestion control (paired with fq/cake) is active. AWG/WireGuard itself is UDP and unaffected, but TCP flows the panel proxies benefit on higher-latency or lossy paths.',
+        response:
+          '{\n  "success": true,\n  "obj": {\n    "supported": true,\n    "enabled": false,\n    "congestionControl": "cubic",\n    "qdisc": "fq_codel",\n    "windows": false\n  }\n}',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/server/getPanelReleaseNotes',
+        summary:
+          'Paged changelog of stable GitHub releases newer than the running panel (skipped versions). LucX-UI only.',
+        params: [
+          {
+            name: 'page',
+            in: 'query',
+            type: 'number',
+            desc: '1-based page (10 releases per page).',
+          },
+        ],
+        responseSchema: 'PanelReleaseNotes',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/server/restartAwg',
+        summary: 'Stop and re-up managed AWG kernel interfaces (inbounds + outbounds).',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/server/rebuildAwgModule',
+        summary:
+          'Install or rebuild the amneziawg DKMS module from upstream master (async). Runs bin/install-awg-module.sh --force-rebuild --no-kernel-upgrade.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/server/uninstallAwgModule',
+        summary:
+          'Remove the amneziawg DKMS module and awg/awg-quick tools. Inbound .conf files are kept.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/server/enableBbr',
+        summary:
+          'Enable TCP BBR + fq (writes /etc/sysctl.d/99-bbr-x-ui.conf and applies it live). Linux only.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/server/disableBbr',
+        summary:
+          'Restore the congestion control / qdisc that were active before enableBbr ran, and remove the drop-in file. Linux only.',
       },
     ],
   },
@@ -2815,6 +4279,69 @@ export const sections: readonly Section[] = [
         ],
         response:
           '{\n  "success": true,\n  "obj": [\n    "vless://uuid@host:443?...#user1"\n  ]\n}',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/clients/awgBody/:subId',
+        summary:
+          'LUCX-UI only. Same-origin Amnezia subscription body for panel Copy/QR (avoids CORS on the public /awg/ port). format=vpn → vpn:// lines; format=conf → awg-quick .conf. JSON envelope obj.body.',
+        params: [
+          {
+            name: 'subId',
+            in: 'path',
+            type: 'string',
+            desc: "Subscription ID from the client's subId field.",
+          },
+          {
+            name: 'format',
+            in: 'query',
+            type: 'string',
+            optional: true,
+            desc: 'vpn (default) or conf.',
+          },
+          {
+            name: 'inboundId',
+            in: 'query',
+            type: 'integer',
+            optional: true,
+            desc: 'When set, return only this AWG inbound (one vpn:// / .conf). Omit for every attached inbound.',
+          },
+        ],
+        response:
+          '{\n  "success": true,\n  "obj": { "body": "vpn://BASE64…\\n", "format": "vpn" }\n}',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/clients/subBody',
+        summary:
+          'LUCX-UI only. Same-origin body of any public subscription URL (base64 sub, JSON, Clash YAML, Amnezia .conf / vpn://) for panel Download/Copy — the sub server has no CORS headers, so browsers cannot fetch it cross-origin. Only path+query of the submitted url are used; the request goes to the local sub server, byte-identical to what VPN apps receive. JSON envelope obj.body.',
+        params: [
+          {
+            name: 'url',
+            in: 'query',
+            type: 'string',
+            desc: 'The public subscription URL shown in the panel (sub/json/clash/awg route).',
+          },
+        ],
+        response:
+          '{\n  "success": true,\n  "obj": { "body": "dmxlc3M6Ly8…\\n", "format": "sub" }\n}',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/clients/tunnelCreds/:inboundId/:email',
+        summary:
+          'LUCX-UI only. Username/password a NaiveProxy, mieru or TrustTunnel client has to type in. The pair is HMAC-derived from the panel secret and stored nowhere, so this is the only way to read it back. Errors for any other protocol, for a client not attached to the inbound, and for a disabled client (the sidecar drops its credentials line).',
+        params: [
+          {
+            name: 'inboundId',
+            in: 'path',
+            type: 'integer',
+            desc: 'Inbound the credentials are scoped to.',
+          },
+          { name: 'email', in: 'path', type: 'string', desc: 'Client email (identifier).' },
+        ],
+        response:
+          '{\n  "success": true,\n  "obj": { "protocol": "trusttunnel", "username": "tr9f2c1ab0de", "password": "kQ8mZ2rC7wN4tX1vB6yH3sL0pJd" }\n}',
       },
     ],
   },
@@ -4330,1495 +5857,6 @@ export const sections: readonly Section[] = [
           '401': { description: 'No authenticated panel session cookie.' },
         },
         security: [{ cookieAuth: [] }],
-      },
-    ],
-  },
-
-  // LUCX-HOOK: LucX sidecar + kernel AWG API documentation (routes kept
-  // registered after the upstream endpoints.ts restructure).
-  {
-    id: 'lucx',
-    title: 'LucX sidecars',
-    description: 'Kernel AWG, tunnel sidecars, scanner tools and LucX-only endpoints.',
-    endpoints: [
-      {
-        method: 'GET',
-        path: '/panel/api/inbounds/:id/links',
-        summary:
-          'Return the share links of a single inbound, rendered through the subscription engine. For Naive inbounds this is the only source of truth: per-client credentials are HMAC-derived from the panel secret server-side, so the response carries the service-level naive+https link (authUser/authPass, same as the legacy Tunnels-page clientUrl) followed by one personal link per enabled attached client. Protocols whose links the panel renders client-side contribute their sub-engine links as well. Used by the Inbounds page "Export links" action when the frontend generator yields nothing (Naive).',
-        params: [{ name: 'id', in: 'path', type: 'number', desc: 'Inbound ID.' }],
-        response:
-          '{\n  "success": true,\n  "obj": [\n    "naive+https://svc:pass@naive.example.org:8443",\n    "naive+https://nx0000000001:abcd@naive.example.org:8443#alice"\n  ]\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/inbounds/:id/appleRelayDDM',
-        summary:
-          'Download an Apple Network Relay declarative-management JSON document for a MASQUE inbound. This is DDM JSON only, not a standalone .mobileconfig; submit it through a compatible MDM/DDM service and verify Apple device behavior.',
-        params: [{ name: 'id', in: 'path', type: 'number', desc: 'MASQUE inbound ID.' }],
-        body: '{\n  "name": "LucX MASQUE Relay",\n  "http2RelayUrl": "https://relay.example.com:8443/.well-known/masque/ip/*/*/",\n  "http3RelayUrl": "https://relay.example.com:8443/.well-known/masque/ip/*/*/",\n  "matchDomains": ["example.com"],\n  "excludedDomains": [],\n  "matchFQDNs": [],\n  "excludedFQDNs": [],\n  "publicKeyAssets": [],\n  "allowDNSFailover": false,\n  "uiEnabled": false\n}',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/plugins/list',
-        summary: 'List installed sidecar plugins and their process status.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/plugins/install',
-        summary: 'Install a sidecar plugin ZIP containing a validated apiVersion 1 manifest.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/plugins/install/url/preview',
-        summary:
-          'Validate the manifest of a public GitHub repository link (optionally /tree/<ref> for a pinned ref) without installing anything. Returns the parsed apiVersion 1 manifest so the panel can show what the operator is about to approve.',
-        body: '{\n  "url": "https://github.com/owner/repo"\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/plugins/install/url',
-        summary:
-          'Download the linked public GitHub repository and install it through the same apiVersion 1 contract as the ZIP install (dir overwrite, data/ preserved, plugin not activated). The manifest must match the one the preview returned.',
-        body: '{\n  "url": "https://github.com/owner/repo/tree/v1.2.0"\n}',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/plugins/:id/status',
-        summary:
-          'Status of one installed plugin: manifest, binary/data/log paths, running flag and PID.',
-        params: [{ name: 'id', in: 'path', type: 'string', desc: 'Plugin ID.' }],
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/plugins/:id/logs',
-        summary: 'Recent plugin log lines. LucX-UI only.',
-        params: [{ name: 'id', in: 'path', type: 'string', desc: 'Plugin ID.' }],
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/plugins/:id/start',
-        summary: 'Start the plugin sidecar process. LucX-UI only.',
-        params: [{ name: 'id', in: 'path', type: 'string', desc: 'Plugin ID.' }],
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/plugins/:id/stop',
-        summary: 'Stop the running plugin sidecar process. LucX-UI only.',
-        params: [{ name: 'id', in: 'path', type: 'string', desc: 'Plugin ID.' }],
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/plugins/:id/restart',
-        summary: 'Restart the plugin sidecar process. LucX-UI only.',
-        params: [{ name: 'id', in: 'path', type: 'string', desc: 'Plugin ID.' }],
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/plugins/:id/delete',
-        summary: 'Remove the installed plugin and its data directory. LucX-UI only.',
-        params: [{ name: 'id', in: 'path', type: 'string', desc: 'Plugin ID.' }],
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/inbounds/wireguard/importPreview',
-        summary:
-          'Preview a standard WireGuard server configuration as a disabled kernel inbound. Does not execute hooks or change interfaces.',
-        params: [
-          {
-            name: 'config',
-            in: 'body',
-            type: 'string',
-            desc: 'wg-quick server configuration; shell hooks are rejected.',
-          },
-          {
-            name: 'tproxyPort',
-            in: 'body',
-            type: 'integer',
-            desc: 'Dedicated loopback TCP/UDP transparent listener port.',
-          },
-        ],
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/inbounds/awg/generateObfuscation',
-        summary:
-          'Generate AmneziaWG obfuscation parameters (Jc/Jmin/Jmax/S1-S4/H1-H4) and optionally CPS packets (I1-I5) for a given profile, region, and mimicry type. For awgVersion "3"/"3.1" on an AWG3-capable host also returns HeaderProtectionKey and the six AWG 3.0 device timer/padding ranges. RandomTrailers is never auto-enabled. LucX-UI only.',
-        params: [
-          {
-            name: 'obfProfile',
-            in: 'body',
-            type: 'string',
-            optional: true,
-            desc: 'Obfuscation preset: "lite", "standard", "pro", "premium", or "minecraft" (Minecraft Bedrock/RakNet; renders its own I1-I5 and ignores mimicryProfile). Defaults to "standard".',
-          },
-          {
-            name: 'mimicryProfile',
-            in: 'body',
-            type: 'string',
-            optional: true,
-            desc: 'CPS mimicry type: "tls", "dns", "sip", or "quic". Defaults to "tls". Ignored for "minecraft".',
-          },
-          {
-            name: 'serverPort',
-            in: 'body',
-            type: 'number',
-            optional: true,
-            desc: 'The inbound\'s UDP port, embedded by the "minecraft" preset in I3 as the Bedrock endpoint port. Defaults to 19132.',
-          },
-          {
-            name: 'browserProfile',
-            in: 'body',
-            type: 'string',
-            optional: true,
-            desc: 'CPS browser fingerprint: "chrome", "firefox", or "safari". Defaults to "chrome".',
-          },
-          {
-            name: 'region',
-            in: 'body',
-            type: 'string',
-            optional: true,
-            desc: 'Domain pool region: "ru" or "world". Defaults to "world".',
-          },
-          {
-            name: 'domain',
-            in: 'body',
-            type: 'string',
-            optional: true,
-            desc: 'Optional explicit domain for CPS capture. Empty picks a random host from the region pool.',
-          },
-          {
-            name: 'fullI1I5',
-            in: 'body',
-            type: 'boolean',
-            optional: true,
-            desc: 'When true, generate all five CPS packets; when false (the default), only I1.',
-          },
-          {
-            name: 'awgVersion',
-            in: 'body',
-            type: 'string',
-            optional: true,
-            desc: 'Target AmneziaWG version: "1.5", "2", "3", or "3.1". When "3" or "3.1" (and the target host supports AWG3) the response adds headerProtectionKey plus the six timer/padding ranges. RandomTrailers is never auto-enabled (must-match; current GUI clients drop the handshake).',
-          },
-          {
-            name: 'nodeId',
-            in: 'body',
-            type: 'number',
-            optional: true,
-            desc: 'Host the inbound will run on: a node ID = node-hosted, and the node judges its own AWG3 support. Null, omitted or <= 0 means this panel, whose own module support then gates the AWG3 block.',
-          },
-        ],
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/inbounds/awg/captureHost',
-        summary:
-          'Capture real QUIC Initial packets from a remote host and extract I1-I5 CPS values for AmneziaWG mimicry. LucX-UI only.',
-        params: [
-          {
-            name: 'domain',
-            in: 'body',
-            type: 'string',
-            desc: 'Domain to probe (QUIC Initial with TLS SNI=domain). The only required field.',
-          },
-          {
-            name: 'awgVersion',
-            in: 'body',
-            type: 'string',
-            optional: true,
-            desc: 'Target AmneziaWG version. "3"/"3.1" on an AWG3-capable target host narrows the I1-I5 byte budget so a header-protection key still fits.',
-          },
-          {
-            name: 'nodeId',
-            in: 'body',
-            type: 'number',
-            optional: true,
-            desc: 'Host the inbound will run on, with the same meaning as on generateObfuscation: a node ID = node-hosted; null, omitted or <= 0 = this panel. Together with awgVersion it sets the I1-I5 budget.',
-          },
-        ],
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/inbounds/:id/awgDiagnostics',
-        summary:
-          'Probe the live kernel state of an AWG inbound (interface, ip_forward, peers/handshakes, plus MASQUERADE/FORWARD rules in kernel-nat mode or tunN/policy-rule/route-table chain in routeThroughXray mode). Read-only. LucX-UI only.',
-        params: [
-          { name: 'id', in: 'path', type: 'number', desc: 'Inbound ID. Must be an AWG inbound.' },
-        ],
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/inbounds/awg/import/preview',
-        summary:
-          'List unmanaged AmneziaWG interfaces on this host (awg-multi / toolza3 / Docker) for optional import. LucX-UI only.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/inbounds/awg/import/dismiss',
-        summary: 'Hide the existing-AWG import banner. LucX-UI only.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/inbounds/awg/import/commit',
-        summary:
-          'Import selected unmanaged AWG interfaces as inbounds and clients without rotating keys or IPs. LucX-UI only.',
-        params: [
-          {
-            name: 'ids',
-            in: 'body',
-            type: 'string',
-            desc: 'JSON array of candidate IDs from preview (source:ifname).',
-          },
-        ],
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/inbounds/awg/import/delete',
-        summary:
-          'Stop and remove selected unmanaged AWG or tproxy installs from this host. Does not create or delete panel inbounds. LucX-UI only.',
-        params: [
-          {
-            name: 'ids',
-            in: 'body',
-            type: 'string',
-            desc: 'JSON array of candidate IDs from preview (source:ifname).',
-          },
-        ],
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/inbounds/:id/awgTestMtu',
-        summary:
-          "Binary-search the server's own outbound path MTU with DF (don't-fragment) pings against a fixed public anchor, and report whether the inbound's configured MTU fits under it with WireGuard/AWG overhead headroom. Ceiling check on the server uplink only — cannot see the client<->server path. Read-only. LucX-UI only.",
-        params: [
-          { name: 'id', in: 'path', type: 'number', desc: 'Inbound ID. Must be an AWG inbound.' },
-        ],
-        response:
-          '{\n  "success": true,\n  "obj": {\n    "target": "1.1.1.1",\n    "pathMtu": 1500,\n    "reached": true,\n    "configuredMtu": 1420,\n    "fits": true,\n    "detail": "largest non-fragmented ping to 1.1.1.1 = 1500 bytes; configured MTU 1420 fits within the 80-byte WG/AWG overhead headroom"\n  }\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/inbounds/gatewayEnsure',
-        summary:
-          'Create the SNI gateway inbound (port 443, disabled) if none exists. Idempotent. LucX-UI only.',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/inbounds/:id/gatewayPreview',
-        summary:
-          'Preview which inbounds an SNI gateway would move to loopback (listen/port/Hosts). Does not mutate. LucX-UI only.',
-        params: [
-          { name: 'id', in: 'path', type: 'number', desc: 'Gateway inbound ID.' },
-          {
-            name: 'publicHost',
-            in: 'query',
-            type: 'string',
-            desc: 'Public hostname for Hosts rows.',
-          },
-        ],
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/inbounds/:id/gatewayApply',
-        summary:
-          'Apply selected preview rows: listen 127.0.0.1 off public 443, Hosts publicHost:443, Caddy L4 on NIC IPv4:443. Does not rewrite REALITY dest or serverNames. LucX-UI only.',
-        params: [
-          { name: 'id', in: 'path', type: 'number', desc: 'Gateway inbound ID.' },
-          {
-            name: 'selected',
-            in: 'body',
-            type: 'integer[]',
-            desc: 'Inbound IDs to move behind the SNI mux.',
-          },
-          {
-            name: 'steal',
-            in: 'body',
-            type: 'integer[]',
-            desc: 'Ignored. REALITY dest is not rewritten.',
-          },
-          {
-            name: 'inside',
-            in: 'body',
-            type: 'integer[]',
-            desc: 'WS/HTTPUpgrade inbound IDs to hide inside the selected Cover. Needs Cover in selected.',
-          },
-          {
-            name: 'paths',
-            in: 'body',
-            type: 'object',
-            desc: 'Optional path per inside inbound id. Empty or / is replaced with a random path.',
-          },
-          { name: 'publicHost', in: 'body', type: 'string', desc: 'Public hostname for Hosts.' },
-          {
-            name: 'ufw',
-            in: 'body',
-            type: 'boolean',
-            desc: 'If true, allow SSH/panel/80/443/public inbounds and default-deny the rest via UFW. Off by default.',
-          },
-          {
-            name: 'hidePanel',
-            in: 'body',
-            type: 'boolean',
-            desc: 'If true, reverse-proxy panel/sub paths on 443. Needs Cover or WEB proxy selected and a non-root webBasePath. Off by default.',
-          },
-        ],
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/inbounds/:id/gatewayRevert',
-        summary:
-          'Stop the SNI mux and restore listen/port/Hosts from the Apply snapshot. LucX-UI only.',
-        params: [{ name: 'id', in: 'path', type: 'number', desc: 'Gateway inbound ID.' }],
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/awg-outbounds/list',
-        summary:
-          'List every AWG outbound row, each augmented with a human-readable status string derived from the live kernel interface: "up; handshake <duration> ago; rx=N tx=N" when the interface is up, "down (fallback to default route active — WARNING)" when it is enabled but has no handshake (traffic is bypassing the VPN), or "disabled" when the row is switched off. LucX-UI only.',
-        response:
-          '{\n  "success": true,\n  "obj": [\n    {\n      "id": 1,\n      "tag": "awgo-upstream",\n      "remark": "Amnezia NL",\n      "enable": true,\n      "settings": "{\\"privateKey\\":\\"…\\",\\"address\\":\\"10.9.0.5/32\\",\\"endpoint\\":\\"vpn.example.com:51820\\"}",\n      "created_at": 1753000000,\n      "updated_at": 1753000000,\n      "status": "up; handshake 12s ago; rx=1048576 tx=524288"\n    }\n  ]\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/awg-outbounds/add',
-        summary:
-          'Create an AWG outbound row. Tag is optional — when omitted the server assigns "awgo-{id}" after the row is inserted; when supplied it must not collide with an existing outbound tag or an outbound tag already present in the Xray template. Settings is optional too: an empty value is replaced with a generated default (fresh keypair, MTU 1320, allowedIPs 0.0.0.0/0, ::/0). The kernel interface itself is brought up by the reconcile job, not by this call. Returns the created row. LucX-UI only.',
-        params: [
-          {
-            name: 'tag',
-            in: 'body (json)',
-            type: 'string',
-            desc: 'Xray outbound tag. Leave empty to auto-assign "awgo-{id}".',
-            optional: true,
-          },
-          {
-            name: 'remark',
-            in: 'body (json)',
-            type: 'string',
-            desc: 'Free-form label shown in the UI.',
-            optional: true,
-          },
-          {
-            name: 'enable',
-            in: 'body (json)',
-            type: 'boolean',
-            desc: 'Whether the reconcile job should bring the interface up. Defaults to true.',
-            optional: true,
-          },
-          {
-            name: 'settings',
-            in: 'body (json)',
-            type: 'string',
-            desc: 'JSON-encoded string (not an object) holding the connection: privateKey, address (mandatory tunnel IP, e.g. "10.9.0.5/32"), publicKey (upstream), psk, endpoint ("host:port"), mtu, keepalive, allowedIPs, dns, plus obfuscation jc/jmin/jmax, s1-s4, h1-h4, i1-i5 and headerProtectionKey. Leave empty for generated defaults.',
-            optional: true,
-          },
-        ],
-        body: '{\n  "tag": "awgo-upstream",\n  "remark": "Amnezia NL",\n  "enable": true,\n  "settings": "{\\"privateKey\\":\\"…\\",\\"address\\":\\"10.9.0.5/32\\",\\"publicKey\\":\\"…\\",\\"endpoint\\":\\"vpn.example.com:51820\\",\\"mtu\\":1320,\\"allowedIPs\\":\\"0.0.0.0/0, ::/0\\"}"\n}',
-        errorResponse: '{\n  "success": false,\n  "msg": "awg-outbound: add failed"\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/awg-outbounds/update/:id',
-        summary:
-          'Overwrite an AWG outbound row. The path id wins over any id in the body. Tag uniqueness is re-checked, excluding this row. Settings changes (endpoint, keys, MTU, obfuscation) take effect on the kernel interface at the next reconcile tick. LucX-UI only.',
-        params: [
-          { name: 'id', in: 'path', type: 'number', desc: 'AWG outbound ID.' },
-          {
-            name: 'tag',
-            in: 'body (json)',
-            type: 'string',
-            desc: 'Xray outbound tag. Must stay unique across outbounds and the Xray template.',
-          },
-          {
-            name: 'remark',
-            in: 'body (json)',
-            type: 'string',
-            desc: 'Free-form label shown in the UI.',
-            optional: true,
-          },
-          {
-            name: 'enable',
-            in: 'body (json)',
-            type: 'boolean',
-            desc: 'Whether the reconcile job should bring the interface up.',
-            optional: true,
-          },
-          {
-            name: 'settings',
-            in: 'body (json)',
-            type: 'string',
-            desc: 'JSON-encoded settings string — same shape as on add.',
-            optional: true,
-          },
-        ],
-        errorResponse: '{\n  "success": false,\n  "msg": "awg-outbound: update failed"\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/awg-outbounds/del/:id',
-        summary:
-          'Delete an AWG outbound row and tear down its awgo-{id} kernel interface immediately, without waiting for the next reconcile tick, so a removed outbound stops carrying traffic right away. The matching freedom outbound is dropped from the Xray config by the forced restart. Destructive and cannot be undone. LucX-UI only.',
-        params: [{ name: 'id', in: 'path', type: 'number', desc: 'AWG outbound ID.' }],
-        errorResponse: '{\n  "success": false,\n  "msg": "awg-outbound: del failed"\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/awg-outbounds/enable/:id',
-        summary:
-          'Toggle only the enable flag without serialising the whole settings JSON — the counterpart of the inbound enable switch. The reconcile job is what actually brings the kernel interface up or down in response. A missing or unparsable body is treated as {"enable": false}. LucX-UI only.',
-        params: [
-          { name: 'id', in: 'path', type: 'number', desc: 'AWG outbound ID.' },
-          {
-            name: 'enable',
-            in: 'body (json)',
-            type: 'boolean',
-            desc: 'Target state. Absent or invalid body means false.',
-          },
-        ],
-        body: '{\n  "enable": false\n}',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/awg-outbounds/status/:id',
-        summary:
-          'Read the live kernel state of one AWG outbound from a single "awg show dump" call. Read-only. When up is false the interface is missing or has never completed a handshake, rx/tx are zero, and the outbound must be treated as down — its traffic is bypassing the VPN via the default route. LucX-UI only.',
-        params: [{ name: 'id', in: 'path', type: 'number', desc: 'AWG outbound ID.' }],
-        response:
-          '{\n  "success": true,\n  "obj": {\n    "up": true,\n    "handshakeAge": "12s",\n    "rx": 1048576,\n    "tx": 524288,\n    "ifname": "awgo-1"\n  }\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/awg-outbounds/test/:id',
-        summary:
-          'Prove the tunnel actually carries traffic by pinging a public target bound to the awgo-{id} interface (ping -I) — a completed handshake is necessary but not sufficient. Sends three probes to 1.1.1.1, or ping6 to 2606:4700:4700::1111 when the row is IPv6. A down interface short-circuits with an explicit warning instead of an opaque ping error. Note that a reachable upstream can still report failure when it does not route the probe target back, which is an upstream-side NAT/AllowedIPs issue, not a panel one. LucX-UI only.',
-        params: [{ name: 'id', in: 'path', type: 'number', desc: 'AWG outbound ID.' }],
-        response:
-          '{\n  "success": true,\n  "obj": {\n    "ok": true,\n    "latency_ms": 14,\n    "raw": "3 packets transmitted, 3 received…"\n  }\n}',
-        errorResponse:
-          '{\n  "success": false,\n  "msg": "interface awgo-1 is down — traffic bypasses VPN"\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/awg-outbounds/parseConf',
-        summary:
-          'Parse a pasted awg-quick .conf and return it as a settings object so the "Paste .conf" UI drawer can autofill the form. Reads the [Interface] and [Peer] sections, tolerates comments, blank lines and valueless keys, and does not validate that mandatory fields are present — the caller fills the gaps before saving. Stateless: nothing is written to the database. LucX-UI only.',
-        params: [
-          { name: 'conf', in: 'body (json)', type: 'string', desc: 'Raw awg-quick .conf text.' },
-        ],
-        body: '{\n  "conf": "[Interface]\\nPrivateKey = …\\nAddress = 10.9.0.5/32\\nMTU = 1320\\nJc = 4\\n\\n[Peer]\\nPublicKey = …\\nEndpoint = vpn.example.com:51820\\nAllowedIPs = 0.0.0.0/0, ::/0"\n}',
-        response:
-          '{\n  "success": true,\n  "obj": {\n    "privateKey": "…",\n    "address": "10.9.0.5/32",\n    "mtu": 1320,\n    "publicKey": "…",\n    "psk": "",\n    "endpoint": "vpn.example.com:51820",\n    "keepalive": 25,\n    "allowedIPs": "0.0.0.0/0, ::/0",\n    "dns": "",\n    "jc": 4\n  }\n}',
-        errorResponse: '{\n  "success": false,\n  "msg": "awg-outbound: parse failed"\n}',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/sidecar-outbounds/list',
-        summary:
-          'List sidecar outbound rows with live SOCKS status and binaryExists. LucX-UI only.',
-        response:
-          '{\n  "success": true,\n  "obj": [\n    {\n      "id": 1,\n      "protocol": "mieru",\n      "tag": "mieruout-1",\n      "enable": true,\n      "settings": "{\\"socksPort\\":39222,\\"host\\":\\"1.2.3.4\\",\\"user\\":\\"a\\"}",\n      "status": "up",\n      "binaryExists": true\n    }\n  ]\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/sidecar-outbounds/add',
-        summary:
-          'Create a sidecar outbound. Protocol is naive|mieru|trusttunnel. Empty tag becomes {protocol}out-{id}. socksPort is allocated if missing. LucX-UI only.',
-        body: '{\n  "protocol": "naive",\n  "tag": "nv-up",\n  "enable": true,\n  "settings": "{\\"host\\":\\"n.example.org\\",\\"port\\":443,\\"user\\":\\"alice\\",\\"pass\\":\\"s3cret\\"}"\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/sidecar-outbounds/update/:id',
-        summary: 'Overwrite a sidecar outbound. socksPort is kept stable. LucX-UI only.',
-        params: [{ name: 'id', in: 'path', type: 'number', desc: 'Sidecar outbound ID.' }],
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/sidecar-outbounds/del/:id',
-        summary: 'Delete a sidecar outbound and stop its client process immediately. LucX-UI only.',
-        params: [{ name: 'id', in: 'path', type: 'number', desc: 'Sidecar outbound ID.' }],
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/sidecar-outbounds/enable/:id',
-        summary: 'Toggle enable. LucX-UI only.',
-        params: [{ name: 'id', in: 'path', type: 'number', desc: 'Sidecar outbound ID.' }],
-        body: '{\n  "enable": false\n}',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/sidecar-outbounds/status/:id',
-        summary: 'Live SOCKS listen state. LucX-UI only.',
-        params: [{ name: 'id', in: 'path', type: 'number', desc: 'Sidecar outbound ID.' }],
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/sidecar-outbounds/test/:id',
-        summary: 'TCP probe of the local SOCKS port. LucX-UI only.',
-        params: [{ name: 'id', in: 'path', type: 'number', desc: 'Sidecar outbound ID.' }],
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/sidecar-outbounds/parseLink',
-        summary: 'Parse naive+https://, mierus:// or Throne tt:// into settings. LucX-UI only.',
-        body: '{\n  "link": "naive+https://alice:s3cret@n.example.org:8443"\n}',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/sidecar-outbounds/binaries',
-        summary: 'Client binary presence for naive/mieru/trusttunnel. LucX-UI only.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/sidecar-outbounds/upload/:protocol',
-        summary:
-          'Upload a client binary (naive-client, mieru-client, trusttunnel-client). LucX-UI only.',
-        params: [
-          { name: 'protocol', in: 'path', type: 'string', desc: 'naive | mieru | trusttunnel' },
-        ],
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/sidecar-outbounds/deleteBinary/:protocol',
-        summary: 'Delete a client binary. LucX-UI only.',
-        params: [
-          { name: 'protocol', in: 'path', type: 'string', desc: 'naive | mieru | trusttunnel' },
-        ],
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/lucx/hello',
-        summary:
-          "Return this panel's LucX identity: panel version, supported feature tags (awg, mtproto, naive, olcrtc, qwdtt, cluster), AWG tools version, and whether the AmneziaWG kernel module is loaded / AWG3-capable. Used by a master panel during node heartbeat to gate LucX-only inbound deploy. Requires session or Bearer token.",
-        response:
-          '{\n  "success": true,\n  "obj": {\n    "version": "3.6.0-lucx.114",\n    "features": ["awg", "mtproto", "naive", "olcrtc", "qwdtt", "cluster"],\n    "awgVersion": "v3.0.20260730",\n    "mtprotoVersion": "",\n    "moduleLoaded": true,\n    "moduleAwg3": true,\n    "moduleAwg31": true\n  }\n}',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/naive/status',
-        summary:
-          'Full status of the NaiveProxy core: the live three-level probe (running/listening/responding), binary presence and path, the stored config, the generated naive+https client URL and the last process log line. LucX-UI only.',
-        response:
-          '{\n  "success": true,\n  "obj": {\n    "core": "naive",\n    "displayName": "NaiveProxy",\n    "binaryExists": true,\n    "binaryPath": "bin/caddy-naive-linux-amd64",\n    "clientUrl": "naive+https://alice:secret@vpn.example.com",\n    "config": { "port": 443, "domain": "vpn.example.com", "enabled": true },\n    "probe": { "running": true, "listening": true, "responding": true },\n    "lastLog": ""\n  }\n}',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/naive/config',
-        summary:
-          'Read the stored NaiveProxy config (defaults when nothing is stored yet). LucX-UI only.',
-        response:
-          '{\n  "success": true,\n  "obj": {\n    "remark": "",\n    "enabled": false,\n    "listen": "",\n    "port": 443,\n    "domain": "",\n    "useAcme": false,\n    "acmeEmail": "",\n    "certFile": "",\n    "keyFile": "",\n    "authUser": "",\n    "authPass": "",\n    "enableH3": true,\n    "probeResistance": true,\n    "logLevel": "WARN",\n    "extraArgs": "",\n    "useRawConfig": false,\n    "rawConfig": ""\n  }\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/naive/config',
-        summary:
-          'Validate, persist and apply the NaiveProxy config. Validation covers port range, credentials, TLS mode requirements (Auto TLS needs a domain and port 443; manual TLS needs cert/key paths) and the log level; a non-raw config is also cross-checked against TCP Xray inbounds for port collisions. A running core whose rendered Caddyfile changed is restarted. Returns the fresh status. LucX-UI only.',
-        body: '{\n  "enabled": true,\n  "port": 443,\n  "domain": "vpn.example.com",\n  "useAcme": true,\n  "acmeEmail": "admin@example.com",\n  "authUser": "alice",\n  "authPass": "secret",\n  "enableH3": true,\n  "probeResistance": true,\n  "logLevel": "WARN"\n}',
-        errorResponse: '{\n  "success": false,\n  "msg": "naive: Auto TLS requires a domain"\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/naive/start',
-        summary: 'Mark the core enabled, persist, and start the caddy process. LucX-UI only.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/naive/stop',
-        summary:
-          'Mark the core disabled, persist, and stop the caddy process (SIGTERM with kill fallback). LucX-UI only.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/naive/restart',
-        summary: 'Force a fresh start with the stored config (and enable the core). LucX-UI only.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/naive/rotateClient',
-        summary:
-          "Rotate one client's NaiveProxy credentials: mint a fresh per-client salt so only this client's link changes; the client must re-import. LucX-UI only.",
-        params: [
-          { name: 'inboundId', in: 'body', type: 'number', desc: 'Naive inbound id.' },
-          { name: 'email', in: 'body', type: 'string', desc: 'Client email to rotate.' },
-        ],
-        response: '{\n  "success": true,\n  "obj": { "user": "nx…", "pass": "…" }\n}',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/naive/logs',
-        summary:
-          'Return the most recent captured output lines of the caddy process (ring buffer, default 200). LucX-UI only.',
-        params: [
-          {
-            name: 'lines',
-            in: 'query',
-            type: 'number',
-            desc: 'Max lines to return (default 200).',
-            optional: true,
-          },
-        ],
-        response: '{\n  "success": true,\n  "obj": ["…"]\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/naive/preview',
-        summary:
-          'Render the Caddyfile the given form state would produce, without persisting anything. Same validation as save. LucX-UI only.',
-        body: '{\n  "port": 443,\n  "domain": "vpn.example.com",\n  "authUser": "alice",\n  "authPass": "secret"\n}',
-        response: '{\n  "success": true,\n  "obj": { "caddyfile": "{\\n\\tadmin off\\n…}\\n" }\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/naive/validate',
-        summary:
-          'Run "caddy adapt" against raw Caddyfile text using the installed core binary; the parser output is returned on failure. Requires the binary to be installed. LucX-UI only.',
-        body: '{\n  "text": ":443 {\\n\\trespond \\"ok\\"\\n}\\n"\n}',
-        response: '{\n  "success": true,\n  "obj": { "valid": true }\n}',
-        errorResponse: '{\n  "success": false,\n  "msg": "tunnel: caddy adapt: …"\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/naive/upload',
-        summary:
-          'Replace the core binary on disk (multipart field "file"). Exempt from the global 10 MiB body limit because caddy builds are ~50 MB. LucX-UI only.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/naive/download',
-        summary:
-          'Fetch the core binary from a URL into a temp file and swap it into place (an interrupted download never leaves a half-written binary). https only, to a public host; redirects are bounded and re-checked, so the panel cannot be walked onto loopback, the LAN or a metadata endpoint. 200 MB cap. Pass the optional sha256 to have the download discarded on digest mismatch instead of replacing a working binary. LucX-UI only.',
-        body: '{\n  "url": "https://example.com/caddy-naive-linux-amd64",\n  "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/naive/deleteBinary',
-        summary: 'Stop the core and remove its binary from disk. LucX-UI only.',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/olcrtc/status',
-        summary:
-          'Full status of the olcRTC core: process probe, binary presence, stored config and the generated olcrtc:// connect URI. LucX-UI only.',
-        response:
-          '{\n  "success": true,\n  "obj": {\n    "core": "olcrtc",\n    "displayName": "olcRTC",\n    "binaryExists": true,\n    "binaryPath": "bin/olcrtc-linux-amd64",\n    "clientUri": "olcrtc://jitsi?datachannel@https://meet.example.org/r#…",\n    "config": { "provider": "jitsi", "transport": "datachannel", "enabled": true },\n    "probe": { "running": true, "listening": false, "responding": false },\n    "lastLog": ""\n  }\n}',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/olcrtc/config',
-        summary:
-          'Read the stored olcRTC config (defaults when nothing is stored yet). LucX-UI only.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/olcrtc/config',
-        summary:
-          'Validate, persist and apply the olcRTC config. Auto-generates a 64-hex crypto key when empty. Renders server YAML and restarts the process on fingerprint change. Returns the fresh status. LucX-UI only.',
-        body: '{\n  "enabled": true,\n  "provider": "jitsi",\n  "roomId": "https://meet.example.org/myroom",\n  "transport": "datachannel",\n  "dns": "8.8.8.8:53"\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/olcrtc/start',
-        summary: 'Mark the core enabled, persist, and start olcrtc. LucX-UI only.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/olcrtc/stop',
-        summary: 'Mark the core disabled, persist, and stop olcrtc. LucX-UI only.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/olcrtc/restart',
-        summary: 'Force a fresh start with the stored config. LucX-UI only.',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/olcrtc/logs',
-        summary: 'Recent process log lines (ring buffer, default 200). LucX-UI only.',
-        params: [
-          {
-            name: 'lines',
-            in: 'query',
-            type: 'number',
-            desc: 'Max lines to return (default 200).',
-            optional: true,
-          },
-        ],
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/olcrtc/preview',
-        summary:
-          'Render the server YAML the given form state would produce, without persisting. LucX-UI only.',
-        response: '{\n  "success": true,\n  "obj": { "yaml": "mode: srv\\n…" }\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/olcrtc/upload',
-        summary:
-          'Replace the olcrtc binary on disk (multipart field "file"). Body-limit exempt. LucX-UI only.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/olcrtc/download',
-        summary:
-          'Fetch the olcrtc binary from a URL into place. https only, to a public host; redirects are bounded and re-checked, so the panel cannot be walked onto loopback, the LAN or a metadata endpoint. 200 MB cap. Pass the optional sha256 to have the download discarded on digest mismatch instead of replacing a working binary. LucX-UI only.',
-        body: '{\n  "url": "https://example.com/olcrtc-linux-amd64",\n  "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/olcrtc/deleteBinary',
-        summary: 'Stop the core and remove its binary from disk. LucX-UI only.',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/qwdtt/status',
-        summary:
-          'Full status of the qWDTT core: process probe, binary presence, stored config, qwdtt:// / wdtt:// URIs and subscription JSON. LucX-UI only.',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/qwdtt/config',
-        summary:
-          'Read the stored qWDTT config (defaults when nothing is stored yet). LucX-UI only.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/qwdtt/config',
-        summary:
-          'Validate, persist and apply the qWDTT config. Auto-generates the main password when empty. Restarts the process on argv fingerprint change. Returns the fresh status. LucX-UI only.',
-        body: '{\n  "enabled": true,\n  "listenAddr": "0.0.0.0:56000",\n  "wgPort": 56001,\n  "dns": "8.8.8.8",\n  "subHost": "203.0.113.10:56000",\n  "vkHashes": "hash1"\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/qwdtt/start',
-        summary:
-          'Mark the core enabled, persist, and start wdtt-server. Requires root/CAP_NET_ADMIN. LucX-UI only.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/qwdtt/stop',
-        summary: 'Mark the core disabled, persist, and stop wdtt-server. LucX-UI only.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/qwdtt/restart',
-        summary: 'Force a fresh start with the stored config. LucX-UI only.',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/qwdtt/logs',
-        summary: 'Recent process log lines (ring buffer, default 200). LucX-UI only.',
-        params: [
-          {
-            name: 'lines',
-            in: 'query',
-            type: 'number',
-            desc: 'Max lines to return (default 200).',
-            optional: true,
-          },
-        ],
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/qwdtt/upload',
-        summary:
-          'Replace the qwdtt binary on disk (multipart field "file"). Body-limit exempt. LucX-UI only.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/qwdtt/download',
-        summary:
-          'Fetch the qwdtt binary from a URL into place. https only, to a public host; redirects are bounded and re-checked, so the panel cannot be walked onto loopback, the LAN or a metadata endpoint. 200 MB cap. Pass the optional sha256 to have the download discarded on digest mismatch instead of replacing a working binary. LucX-UI only.',
-        body: '{\n  "url": "https://example.com/qwdtt-linux-amd64",\n  "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/qwdtt/deleteBinary',
-        summary: 'Stop the core and remove its binary from disk. LucX-UI only.',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/csqtt/status',
-        summary:
-          'CSQTT core status for the Cores page: binary presence and process state. Inbound-only. LucX-UI only.',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/csqtt/logs',
-        summary: 'Recent log lines of the CSQTT process (ring buffer, default 200). LucX-UI only.',
-        params: [
-          {
-            name: 'lines',
-            in: 'query',
-            type: 'number',
-            desc: 'Max lines to return (default 200).',
-            optional: true,
-          },
-        ],
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/csqtt/upload',
-        summary:
-          'Replace the csqtt binary on disk (multipart field "file"). Body-limit exempt. LucX-UI only.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/csqtt/download',
-        summary:
-          'Fetch the csqtt binary from a URL into place. https only, to a public host; redirects are bounded and re-checked. 200 MB cap. Optional sha256. LucX-UI only.',
-        body: '{\n  "url": "https://example.com/csqtt-linux-amd64",\n  "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/csqtt/deleteBinary',
-        summary: 'Stop the CSQTT core and remove its binary from disk. LucX-UI only.',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/mrtt/status',
-        summary:
-          'MRTT core status for the Cores page: binary presence and process state. Inbound-only. LucX-UI only.',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/mrtt/logs',
-        summary: 'Recent log lines of the MRTT process (ring buffer, default 200). LucX-UI only.',
-        params: [
-          {
-            name: 'lines',
-            in: 'query',
-            type: 'number',
-            desc: 'Max lines to return (default 200).',
-            optional: true,
-          },
-        ],
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/mrtt/upload',
-        summary:
-          'Replace the mrtt binary on disk (multipart field "file"). Body-limit exempt. LucX-UI only.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/mrtt/download',
-        summary:
-          'Fetch the mrtt binary from a URL into place. https only, to a public host; redirects are bounded and re-checked. 200 MB cap. Optional sha256. LucX-UI only.',
-        body: '{\n  "url": "https://example.com/mrtt-linux-amd64",\n  "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/mrtt/deleteBinary',
-        summary: 'Stop the MRTT core and remove its binary from disk. LucX-UI only.',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/masterdns/status',
-        summary:
-          'MasterDnsVPN core status for the Cores page: binary presence and process state. Inbound-only. LucX-UI only.',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/masterdns/logs',
-        summary:
-          'Recent log lines of the MasterDnsVPN process (ring buffer, default 200). LucX-UI only.',
-        params: [
-          {
-            name: 'lines',
-            in: 'query',
-            type: 'number',
-            desc: 'Max lines to return (default 200).',
-            optional: true,
-          },
-        ],
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/masterdns/upload',
-        summary:
-          'Replace the masterdns binary on disk (multipart field "file"). Body-limit exempt. LucX-UI only.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/masterdns/download',
-        summary:
-          'Fetch the masterdns binary from a URL into place. https only, to a public host; redirects are bounded and re-checked. 200 MB cap. Optional sha256. LucX-UI only.',
-        body: '{\n  "url": "https://example.com/MasterDnsVPN_Server_Linux_AMD64",\n  "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/masterdns/deleteBinary',
-        summary: 'Stop the MasterDnsVPN core and remove its binary from disk. LucX-UI only.',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/aivpn/status',
-        summary:
-          'AIVPN core status for the Cores page: binary presence and process state. Inbound-only. LucX-UI only.',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/aivpn/logs',
-        summary: 'Recent log lines of the AIVPN process (ring buffer, default 200). LucX-UI only.',
-        params: [
-          {
-            name: 'lines',
-            in: 'query',
-            type: 'number',
-            desc: 'Max lines to return (default 200).',
-            optional: true,
-          },
-        ],
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/aivpn/upload',
-        summary:
-          'Replace the aivpn binary on disk (multipart field "file"). Body-limit exempt. LucX-UI only.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/aivpn/download',
-        summary:
-          'Fetch the aivpn-server binary from a URL into place. https only, to a public host. 200 MB cap. Optional sha256. LucX-UI only.',
-        body: '{\n  "url": "https://example.com/aivpn-linux-amd64",\n  "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/aivpn/deleteBinary',
-        summary: 'Stop the AIVPN core and remove its binary from disk. LucX-UI only.',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/aivpn/clients',
-        summary:
-          'List AIVPN clients of the one local enabled inbound (relays the core management API). LucX-UI only.',
-        params: [
-          {
-            name: 'inboundId',
-            in: 'query',
-            type: 'number',
-            desc: 'Inbound id anchor (0 = any single local aivpn inbound).',
-            optional: true,
-          },
-        ],
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/aivpn/clientKey',
-        summary:
-          'Re-print the aivpn:// connection key of one AIVPN client (core re-derives it; nothing is stored panel-side). LucX-UI only.',
-        params: [
-          {
-            name: 'inboundId',
-            in: 'query',
-            type: 'number',
-            desc: 'Inbound id anchor (0 = any single local aivpn inbound).',
-            optional: true,
-          },
-          {
-            name: 'clientId',
-            in: 'query',
-            type: 'string',
-            desc: 'AIVPN client id.',
-          },
-        ],
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/aivpn/clients/add',
-        summary:
-          'Create an AIVPN client server-side; the connection key is minted by the core. LucX-UI only.',
-        body: '{\n  "inboundId": 12,\n  "name": "Alice Phone"\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/aivpn/clients/enable',
-        summary: 'Enable or disable one AIVPN client (core API). LucX-UI only.',
-        body: '{\n  "inboundId": 12,\n  "clientId": "7",\n  "enabled": false\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/aivpn/clients/delete',
-        summary: 'Remove one AIVPN client (core API). LucX-UI only.',
-        body: '{\n  "inboundId": 12,\n  "clientId": "7"\n}',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/openflux/status',
-        summary: 'OpenFlux core status for the Cores page. Inbound-only. LucX-UI only.',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/openflux/logs',
-        summary: 'Recent log lines of OpenFlux processes. LucX-UI only.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/openflux/upload',
-        summary: 'Replace the openflux binary on disk (multipart field "file"). LucX-UI only.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/openflux/download',
-        summary: 'Fetch the openflux binary from an https URL. LucX-UI only.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/openflux/deleteBinary',
-        summary: 'Stop OpenFlux processes and remove the binary. LucX-UI only.',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/mieru/status',
-        summary:
-          'mieru core status for the Cores page: binary presence and aggregate process state across all mieru-{id} inbound sidecars. Inbound-only core — no legacy config/lifecycle. LucX-UI only.',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/mieru/logs',
-        summary:
-          'Recent log lines of all mieru instances (ring buffer, tagged per key, default 200). LucX-UI only.',
-        params: [
-          {
-            name: 'lines',
-            in: 'query',
-            type: 'number',
-            desc: 'Max lines to return (default 200).',
-            optional: true,
-          },
-        ],
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/mieru/upload',
-        summary:
-          'Replace the mita binary on disk (multipart field "file"). Body-limit exempt. LucX-UI only.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/mieru/download',
-        summary:
-          'Fetch the mita binary from a URL into place. https only, to a public host; redirects are bounded and re-checked, so the panel cannot be walked onto loopback, the LAN or a metadata endpoint. 200 MB cap. Pass the optional sha256 to have the download discarded on digest mismatch instead of replacing a working binary. LucX-UI only.',
-        body: '{\n  "url": "https://example.com/mieru-linux-amd64",\n  "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/mieru/deleteBinary',
-        summary: 'Stop every mieru instance and remove the binary from disk. LucX-UI only.',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/trusttunnel/status',
-        summary:
-          'TrustTunnel core status for the Cores page: binary presence and aggregate process state across all trusttunnel-{id} inbound sidecars. Inbound-only core. LucX-UI only.',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/trusttunnel/logs',
-        summary:
-          'Recent log lines of all TrustTunnel instances (ring buffer, tagged per key, default 200). LucX-UI only.',
-        params: [
-          {
-            name: 'lines',
-            in: 'query',
-            type: 'number',
-            desc: 'Max lines to return (default 200).',
-            optional: true,
-          },
-        ],
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/trusttunnel/upload',
-        summary:
-          'Replace the trusttunnel_endpoint binary on disk (multipart field "file"). Body-limit exempt. LucX-UI only.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/trusttunnel/download',
-        summary:
-          'Fetch the trusttunnel_endpoint binary from a URL into place. https only, to a public host; redirects are bounded and re-checked, so the panel cannot be walked onto loopback, the LAN or a metadata endpoint. 200 MB cap. Pass the optional sha256 to have the download discarded on digest mismatch instead of replacing a working binary. LucX-UI only.',
-        body: '{\n  "url": "https://example.com/trusttunnel-linux-amd64",\n  "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/trusttunnel/deleteBinary',
-        summary: 'Stop every TrustTunnel instance and remove the binary from disk. LucX-UI only.',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/anytls/status',
-        summary:
-          'AnyTLS core status for the Cores page: binary presence and aggregate process state across all anytls-{id} inbound sidecars. Inbound-only core. LucX-UI only.',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/anytls/logs',
-        summary:
-          'Recent log lines of all AnyTLS instances (ring buffer, tagged per key, default 200). LucX-UI only.',
-        params: [
-          {
-            name: 'lines',
-            in: 'query',
-            type: 'number',
-            desc: 'Max lines to return (default 200).',
-            optional: true,
-          },
-        ],
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/anytls/upload',
-        summary:
-          'Replace the anytls-server binary on disk (multipart field "file"). Body-limit exempt. LucX-UI only.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/anytls/download',
-        summary:
-          'Fetch the anytls-server binary from a URL into place. https only, to a public host; redirects are bounded and re-checked, so the panel cannot be walked onto loopback, the LAN or a metadata endpoint. 200 MB cap. Pass the optional sha256 to have the download discarded on digest mismatch instead of replacing a working binary. LucX-UI only.',
-        body: '{\n  "url": "https://example.com/anytls-linux-amd64",\n  "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/anytls/deleteBinary',
-        summary: 'Stop every AnyTLS instance and remove the binary from disk. LucX-UI only.',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/wgo/status',
-        summary:
-          'wgobfs core status for the Cores page: one binary serves the kernel-WG obfuscation proxies (wgo-{id}) and the SOCKS5-exit inbounds (wgosocks-{id}). LucX-UI only.',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/wgo/logs',
-        summary: 'Recent log lines of wgobfs processes (ring buffer, default 200). LucX-UI only.',
-        params: [
-          {
-            name: 'lines',
-            in: 'query',
-            type: 'number',
-            desc: 'Max lines to return (default 200).',
-            optional: true,
-          },
-        ],
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/wgo/upload',
-        summary:
-          'Replace the wgobfs binary on disk (multipart field "file"). Body-limit exempt. LucX-UI only.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/wgo/download',
-        summary:
-          'Fetch the wgobfs binary from a URL into place (same guards as anytls: https only, bounded redirects, 200 MB cap, optional sha256 check). LucX-UI only.',
-        body: '{\n  "url": "https://example.com/wgobfs-linux-amd64",\n  "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/wgo/deleteBinary',
-        summary: 'Stop every wgobfs process and remove the binary from disk. LucX-UI only.',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/inbounds/:id/wgoStatus',
-        summary:
-          'Per-inbound wgobfs engine status: the wgo proxy of a kernel WireGuard inbound (UDP presets) or a wgosocks SOCKS5-exit inbound (TCP probe on the listen port). Read-only. LucX-UI only.',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/inbounds/:id/wgoLogs',
-        summary:
-          'Ring-log tail of the wgobfs engine of one inbound (default 200 lines). LucX-UI only.',
-        params: [
-          {
-            name: 'lines',
-            in: 'query',
-            type: 'number',
-            desc: 'Max lines to return (default 200).',
-            optional: true,
-          },
-        ],
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/hostCheck',
-        summary:
-          'Read-only check that a tproxy, cover, anytls, or trusttunnel inbound can run on this host (certificate, site directory, ports). The master calls it on a node instead of opening those paths locally. Returns status ok or refused; never file contents. LucX-UI only.',
-        body: '{\n  "protocol": "tproxy",\n  "port": 8443,\n  "listen": "",\n  "tag": "tg-1",\n  "settings": "{\\"hostname\\":\\"node.example.com\\",\\"siteSource\\":\\"upstream\\",\\"siteUpstream\\":\\"http://127.0.0.1:8080\\",\\"carrierMode\\":\\"https\\",\\"secret\\":\\"00112233445566778899aabbccddeeff\\"}"\n}',
-        response: '{\n  "success": true,\n  "obj": {\n    "status": "ok"\n  }\n}',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/tproxy/status',
-        summary:
-          'Telegram WEB proxy core status for the Cores page: tproxy-server binary and process state. LucX-UI only.',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/tproxy/logs',
-        summary: 'Recent tproxy-server log lines. LucX-UI only.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/tproxy/upload',
-        summary: 'Replace the tproxy-server binary. LucX-UI only.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/tproxy/download',
-        summary: 'Fetch tproxy-server from a URL. LucX-UI only.',
-        body: '{\n  "url": "https://example.com/tproxy-linux-amd64",\n  "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/tproxy/deleteBinary',
-        summary: 'Stop tproxy instances and remove the binary. LucX-UI only.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/tproxy/uploadSite',
-        summary:
-          'Upload a camouflage-site zip for one tproxy or cover inbound (query id). Needs index.html. LucX-UI only.',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/tproxy/site',
-        summary:
-          'List camouflage-site files on disk for one tproxy or cover inbound (query id). LucX-UI only.',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/mtproxy/status',
-        summary: 'Official MTProxy binary status for Telegram WEB proxy backends. LucX-UI only.',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/mtproxy/logs',
-        summary: 'Recent official MTProxy log lines. LucX-UI only.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/mtproxy/upload',
-        summary: 'Replace the official MTProxy binary. LucX-UI only.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/mtproxy/download',
-        summary: 'Fetch official MTProxy from a URL. LucX-UI only.',
-        body: '{\n  "url": "https://example.com/mtproxy-linux-amd64",\n  "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/mtproxy/deleteBinary',
-        summary: 'Stop MTProxy instances and remove the binary. LucX-UI only.',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/telemt/status',
-        summary: 'Telemt sidecar binary status. LucX-UI only.',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/telemt/logs',
-        summary: 'Recent Telemt sidecar log lines. LucX-UI only.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/telemt/upload',
-        summary: 'Replace the Telemt sidecar binary. LucX-UI only.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/telemt/download',
-        summary: 'Fetch the Telemt sidecar binary from a URL. LucX-UI only.',
-        body: '{\n  "url": "https://example.com/telemt-linux-amd64",\n  "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/telemt/deleteBinary',
-        summary: 'Remove the Telemt sidecar binary. LucX-UI only.',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/mtproto-zig/status',
-        summary: 'MTProto Zig WEB sidecar binary status. LucX-UI only.',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/tunnel/mtproto-zig/logs',
-        summary: 'Recent MTProto Zig WEB sidecar log lines. LucX-UI only.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/mtproto-zig/upload',
-        summary: 'Replace the MTProto Zig WEB sidecar binary. LucX-UI only.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/mtproto-zig/download',
-        summary: 'Fetch the MTProto Zig WEB sidecar binary from a URL. LucX-UI only.',
-        body: '{\n  "url": "https://example.com/mtproto-zig-linux-amd64",\n  "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/tunnel/mtproto-zig/deleteBinary',
-        summary: 'Remove the MTProto Zig WEB sidecar binary. LucX-UI only.',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/scanguard/status',
-        summary:
-          'Stored config (enabled, sources, whitelist sources, whitelist) merged with the live firewall probe: which backend is active, ipset availability, rule presence per family and the number of installed subnets, plus the last list update time and the last refresh error, if any. LucX-UI only.',
-        response:
-          '{\n  "success": true,\n  "obj": {\n    "enabled": true,\n    "sources": ["https://raw.githubusercontent.com/…/government_networks.list"],\n    "whitelistSources": ["https://raw.githubusercontent.com/kort0881/russia-whitelist/main/data/upstream/cidrwhitelist.txt"],\n    "whitelist": ["203.0.113.0/24"],\n    "lastUpdated": "2026-11-07T12:00:00Z",\n    "lastError": "",\n    "firewall": { "backend": "iptables", "ipsetAvailable": true, "rulesV4": true, "rulesV6": true, "v4Entries": 5312, "v6Entries": 408, "drops": 123, "skipped": 0 }\n  }\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/scanguard/config',
-        summary:
-          'Validate, persist and apply the scanner guard config. Enabling fetches every blocklist and whitelist source, subtracts the whitelist and atomically swaps the ipset sets, then installs the INPUT rules; disabling sweeps the owner-marked rules and destroys the sets. Returns the fresh status. LucX-UI only.',
-        body: '{\n  "enabled": true,\n  "sources": [\n    "https://raw.githubusercontent.com/shadow-netlab/traffic-guard-lists/refs/heads/main/public/government_networks.list"\n  ],\n  "whitelistSources": ["https://raw.githubusercontent.com/kort0881/russia-whitelist/main/data/upstream/cidrwhitelist.txt"],\n  "whitelist": ["203.0.113.0/24"]\n}',
-        errorResponse:
-          '{\n  "success": false,\n  "msg": "scanguard: save failed (ipset not found — install the ipset package first)"\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/scanguard/refresh',
-        summary:
-          'Re-fetch every source and reinstall the blocklists now (operator button). Fails with ErrDisabled when the guard is off; a source failure keeps the previous sets and is reported in status.lastError. LucX-UI only.',
-        errorResponse:
-          '{\n  "success": false,\n  "msg": "scanguard: refresh failed (scanner guard is disabled)"\n}',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/cleanip/scan',
-        summary:
-          'Run one scan batch: sample random Cloudflare addresses (default 256), TCP-probe them concurrently (32 workers), optionally verify a TLS handshake against the SNI, then return at most Count (default 30) healthy edges — TLS-verified first, then by latency. All fields optional: port 443, timeoutMs 1500 per probe, count ≤ 100, sample ≤ 4096. LucX-UI only.',
-        body: '{\n  "port": 443,\n  "count": 30,\n  "sample": 256,\n  "timeoutMs": 1500,\n  "tlsCheck": true,\n  "sni": "www.cloudflare.com"\n}',
-        response:
-          '{\n  "success": true,\n  "obj": [\n    { "address": "104.16.3.77", "port": 443, "latencyMs": 38, "tlsOk": true },\n    { "address": "172.70.112.9", "port": 443, "latencyMs": 41, "tlsOk": true }\n  ]\n}',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/server/bbrStatus',
-        summary:
-          'Reports whether TCP BBR congestion control (paired with fq/cake) is active. AWG/WireGuard itself is UDP and unaffected, but TCP flows the panel proxies benefit on higher-latency or lossy paths.',
-        response:
-          '{\n  "success": true,\n  "obj": {\n    "supported": true,\n    "enabled": false,\n    "congestionControl": "cubic",\n    "qdisc": "fq_codel",\n    "windows": false\n  }\n}',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/server/getPanelReleaseNotes',
-        summary:
-          'Paged changelog of stable GitHub releases newer than the running panel (skipped versions). LucX-UI only.',
-        params: [
-          {
-            name: 'page',
-            in: 'query',
-            type: 'number',
-            desc: '1-based page (10 releases per page).',
-          },
-        ],
-        responseSchema: 'PanelReleaseNotes',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/server/restartAwg',
-        summary: 'Stop and re-up managed AWG kernel interfaces (inbounds + outbounds).',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/server/rebuildAwgModule',
-        summary:
-          'Install or rebuild the amneziawg DKMS module from upstream master (async). Runs bin/install-awg-module.sh --force-rebuild --no-kernel-upgrade.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/server/uninstallAwgModule',
-        summary:
-          'Remove the amneziawg DKMS module and awg/awg-quick tools. Inbound .conf files are kept.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/server/enableBbr',
-        summary:
-          'Enable TCP BBR + fq (writes /etc/sysctl.d/99-bbr-x-ui.conf and applies it live). Linux only.',
-      },
-      {
-        method: 'POST',
-        path: '/panel/api/server/disableBbr',
-        summary:
-          'Restore the congestion control / qdisc that were active before enableBbr ran, and remove the drop-in file. Linux only.',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/clients/awgBody/:subId',
-        summary:
-          'LUCX-UI only. Same-origin Amnezia subscription body for panel Copy/QR (avoids CORS on the public /awg/ port). format=vpn → vpn:// lines; format=conf → awg-quick .conf. JSON envelope obj.body.',
-        params: [
-          {
-            name: 'subId',
-            in: 'path',
-            type: 'string',
-            desc: "Subscription ID from the client's subId field.",
-          },
-          {
-            name: 'format',
-            in: 'query',
-            type: 'string',
-            optional: true,
-            desc: 'vpn (default) or conf.',
-          },
-          {
-            name: 'inboundId',
-            in: 'query',
-            type: 'integer',
-            optional: true,
-            desc: 'When set, return only this AWG inbound (one vpn:// / .conf). Omit for every attached inbound.',
-          },
-        ],
-        response:
-          '{\n  "success": true,\n  "obj": { "body": "vpn://BASE64…\\n", "format": "vpn" }\n}',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/clients/subBody',
-        summary:
-          'LUCX-UI only. Same-origin body of any public subscription URL (base64 sub, JSON, Clash YAML, Amnezia .conf / vpn://) for panel Download/Copy — the sub server has no CORS headers, so browsers cannot fetch it cross-origin. Only path+query of the submitted url are used; the request goes to the local sub server, byte-identical to what VPN apps receive. JSON envelope obj.body.',
-        params: [
-          {
-            name: 'url',
-            in: 'query',
-            type: 'string',
-            desc: 'The public subscription URL shown in the panel (sub/json/clash/awg route).',
-          },
-        ],
-        response:
-          '{\n  "success": true,\n  "obj": { "body": "dmxlc3M6Ly8…\\n", "format": "sub" }\n}',
-      },
-      {
-        method: 'GET',
-        path: '/panel/api/clients/tunnelCreds/:inboundId/:email',
-        summary:
-          'LUCX-UI only. Username/password a NaiveProxy, mieru or TrustTunnel client has to type in. The pair is HMAC-derived from the panel secret and stored nowhere, so this is the only way to read it back. Errors for any other protocol, for a client not attached to the inbound, and for a disabled client (the sidecar drops its credentials line).',
-        params: [
-          {
-            name: 'inboundId',
-            in: 'path',
-            type: 'integer',
-            desc: 'Inbound the credentials are scoped to.',
-          },
-          { name: 'email', in: 'path', type: 'string', desc: 'Client email (identifier).' },
-        ],
-        response:
-          '{\n  "success": true,\n  "obj": { "protocol": "trusttunnel", "username": "tr9f2c1ab0de", "password": "kQ8mZ2rC7wN4tX1vB6yH3sL0pJd" }\n}',
       },
     ],
   },

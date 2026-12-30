@@ -37,7 +37,7 @@ import type { ClientRecord, InboundOption } from '@/hooks/useClients';
 // LUCX-HOOK: AWG export version select
 import { awgVersionAtLeast, awgVersionCeiling, isPostQuantumLink } from '@/lib/xray/inbound-link';
 import type { AwgVersion } from '@/lib/xray/inbound-link';
-import { LinkTags, linkMetaText, parseLinkParts } from '@/lib/xray/link-label';
+import { LinkTags, linkMetaText, displaySubLinks } from '@/lib/xray/link-label';
 import { QrPanel } from '@/pages/inbounds/qr';
 import ClientHwidListModal from '@/components/clients/ClientHwidList';
 import ConfigBlock from '@/components/clients/ConfigBlock';
@@ -87,6 +87,8 @@ interface SubSettings {
   subJsonEnable: boolean;
   subClashURI: string;
   subClashEnable: boolean;
+  subAwgURI?: string;
+  subAwgEnable?: boolean;
   publicHost?: string;
 }
 
@@ -115,6 +117,8 @@ const DEFAULT_SUB: SubSettings = {
   subJsonEnable: false,
   subClashURI: '',
   subClashEnable: false,
+  subAwgURI: '',
+  subAwgEnable: false,
   publicHost: '',
 };
 
@@ -859,8 +863,7 @@ export default function ClientInfoModal({
             {links.length > 0 && (
               <>
                 <Divider>{t('pages.inbounds.copyLink')}</Divider>
-                {links.map((link, idx) => {
-                  const parts = parseLinkParts(link);
+                {displaySubLinks(links).map(({ link, parts }, idx) => {
                   const fallback = `${t('pages.clients.link')} ${idx + 1}`;
                   const rowTitle = (parts && linkMetaText(parts)) || fallback;
                   const qrRemark = parts?.remark || rowTitle;
@@ -911,7 +914,7 @@ export default function ClientInfoModal({
             {client &&
               wgInbounds.length > 0 &&
               !client.privateKey &&
-              !wireguardDevices &&
+              !wireguardDevices.data &&
               !/^[A-Za-z0-9+/]{43}=$/.test(client.password || '') && (
                 <Alert
                   type="info"

@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import RuleFormModal, { type RoutingRule } from '@/pages/xray/routing/RuleFormModal';
@@ -74,6 +74,28 @@ describe('RuleFormModal says why the core would refuse a rule', () => {
     expect(onConfirm).toHaveBeenCalledWith(
       expect.objectContaining({ port: '0, 53,1000-2000,env:PORTS' }),
     );
+  });
+
+  it('applies the match-all preset', () => {
+    openRule(null);
+    fireEvent.click(screen.getByRole('button', { name: 'Match all traffic' }));
+    expect((screen.getByRole('textbox', { name: 'Domain Name' }) as HTMLInputElement).value).toBe(
+      'domain:',
+    );
+  });
+
+  it('warns when sourceIP and user are combined but still allows saving', async () => {
+    const onConfirm = openRule({
+      type: 'field',
+      sourceIP: ['10.0.0.2'],
+      user: ['a@test'],
+      outboundTag: 'direct',
+    });
+    await save();
+    await waitFor(() =>
+      expect(screen.getByText(/^sourceIP and user are matched together/)).toBeTruthy(),
+    );
+    expect(onConfirm).toHaveBeenCalled();
   });
 
   it('shows what Go says about an attribute pattern', async () => {

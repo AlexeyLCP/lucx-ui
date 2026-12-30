@@ -41,6 +41,8 @@ interface RoutingTabProps {
   clientReverseTags: string[];
   externalOutbounds?: ExternalOutbounds;
   subscriptionOutboundTags?: string[];
+  // LUCX-HOOK: AWG outbound tags, injected at runtime (not in template outbounds).
+  awgOutboundTags?: string[];
   isMobile: boolean;
 }
 
@@ -51,6 +53,7 @@ export default function RoutingTab({
   clientReverseTags,
   externalOutbounds,
   subscriptionOutboundTags,
+  awgOutboundTags,
   isMobile,
 }: RoutingTabProps) {
   const { t } = useTranslation();
@@ -139,8 +142,13 @@ export default function RoutingTab({
     for (const tag of subscriptionOutboundTags || []) {
       if (tag) out.add(tag);
     }
+    // LUCX-HOOK: AWG outbound tags (runtime-injected, same shape as subscriptions).
+    for (const tag of awgOutboundTags || []) {
+      if (tag) out.add(tag);
+    }
+    // END LUCX-HOOK
     return [...out];
-  }, [templateSettings?.outbounds, clientReverseTags, subscriptionOutboundTags]);
+  }, [templateSettings?.outbounds, clientReverseTags, subscriptionOutboundTags, awgOutboundTags]);
 
   const balancerTagOptions = useMemo(() => {
     const out: string[] = [''];

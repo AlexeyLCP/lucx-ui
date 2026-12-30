@@ -144,6 +144,7 @@
   },
   "pages": {
     "login": {
+      "hello": "Xin chào",
       "title": "Chào mừng",
       "loginAgain": "Thời hạn đăng nhập đã hết. Vui lòng đăng nhập lại.",
       "toasts": {
@@ -171,6 +172,9 @@
       "xrayUpdates": "Cập nhật Xray",
       "xraySwitchClickDesk": "Hãy lựa chọn thận trọng, vì các phiên bản cũ có thể không tương thích với các cấu hình hiện tại.",
       "updatePanel": "Cập nhật Panel",
+      "releaseNotesMore": "Show more",
+      "releaseNotesLoadMore": "Load older releases",
+      "releaseNotes": "What's new",
       "panelUpdateDesc": "Điều này sẽ cập nhật 3X-UI lên bản phát hành mới nhất và khởi động lại dịch vụ panel.",
       "panelUpdateDockerNotice": "Bảng điều khiển này chạy từ image Docker và không thể tự cập nhật tại chỗ. Hãy pull image và tag đã cấu hình rồi tạo lại container trên máy chủ, hoặc cập nhật mã nguồn và build lại đối với Compose dựa trên build.",
       "currentPanelVersion": "Phiên bản panel hiện tại",
@@ -1376,6 +1380,7 @@
         }
       },
       "awgImport": {
+        "existing": "Import existing AWG",
         "bannerTitle": "Existing AWG interfaces found",
         "bannerBody": "This host has {count} AmneziaWG interface(s) not managed by the panel ({peers} peers). Review before importing — issued client configs will not change.",
         "review": "Review",
@@ -3014,6 +3019,9 @@
         "userPlaceholder": "Chọn người dùng",
         "userEmpty": "Không có người dùng khả dụng",
         "userLoadError": "Không thể tải người dùng",
+        "clientPickHint": "Pick clients from the list (search works). AWG/WireGuard map to Source IP (tunnel /32); VLESS/VMess/… map to Xray user email. You can still type free values.",
+        "clientPickPlaceholder": "Search client email…",
+        "clientPickAwgNote": "AWG (routeThroughXray) has no Xray email — selected AWG clients are written as Source IPs automatically.",
         "inboundTags": "Tag inbound",
         "outboundTag": "Tag outbound",
         "balancerTag": "Tag balancer",
@@ -3029,6 +3037,9 @@
         "localOS": "Hệ điều hành",
         "localOSDesc": "Hệ thống mà Xray đang chạy. Hữu ích cho các quy tắc dùng chung với nhiều nút.",
         "targetRequired": "Chọn một tag outbound hoặc tag balancer",
+        "matchAllPreset": "Match all traffic",
+        "matchAllApplied": "Preset applied: rule now matches all domains (domain: wildcard). Pick an outbound tag below and save.",
+        "sourceAndUserWarning": "sourceIP va user duoc doi chieu cung nhau (AND) - mot ket noi khong bao gio mang ca hai: luu luong tunnel (AWG/WG/qWDTT) co IP tunnel nhung khong co user, luu luong proxy (VLESS/...) co user va dia chi nguon rieng. De dinh tuyen mot client qua nhieu giao thuc, hay tao mot rule cho moi giao thuc.",
         "conditionRequired": "Thêm ít nhất một điều kiện, chẳng hạn tên miền, IP hoặc cổng",
         "portInvalid": "Dùng cổng và dải cổng từ 0 đến 65535, ví dụ 53,443,1000-2000",
         "webhookUrl": "URL webhook",
@@ -3535,6 +3546,7 @@
         "xrayOutbounds": "Xray outbounds"
       },
       "routeTesterSourceIP": "IP nguồn",
+      "routeTesterUser": "Người dùng (email)",
       "routeTesterAndNote": "Core ghep ca hai truong bang AND, va khong co ket noi thuc nao mang ca hai: nhanh tunnel khong co user, nhanh proxy khong quay tu IP tunnel. Hay kiem tra rieng tung cai va dung mot rule cho moi giao thuc."
     },
     "hosts": {
@@ -3669,12 +3681,12 @@
     },
     "sponsors": {
       "title": "Nhà tài trợ",
-      "intro": "Các công ty hỗ trợ phát triển 3X-UI. Liên kết tài trợ mở trong tab mới.",
+      "intro": "People and projects that support LucX-UI development. Links open in a new tab.",
       "become": "Trở thành nhà tài trợ",
       "tag": "Tài trợ",
       "visit": "Truy cập",
       "yourBrand": "Thương hiệu của bạn ở đây",
-      "yourBrandText": "Đưa công ty bạn đến hàng nghìn quản trị viên máy chủ mở 3X-UI mỗi ngày."
+      "yourBrandText": "Put your name in front of thousands of server admins who open LucX-UI every day."
     },
     "plugins": {
       "title": "Plugin Manager",

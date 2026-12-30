@@ -24,13 +24,14 @@ export function sanitizeSupportUrl(raw: string): string {
     const protocol = parsed.protocol.toLowerCase();
     if (BLOCKED_SUPPORT_SCHEMES.has(protocol)) return '';
     if (protocol === 'http:' || protocol === 'https:') {
-      return parsed.hostname ? trimmed : '';
+      return trimmed.toLowerCase().startsWith(`${protocol}//`) && parsed.hostname.length > 0
+        ? trimmed
+        : '';
     }
     if (protocol === 'mailto:' || protocol === 'tel:') {
-      return trimmed.slice(protocol.length).trim() ? trimmed : '';
+      return parsed.pathname.trim().length > 0 ? trimmed : '';
     }
-    return trimmed.toLowerCase().startsWith(`${protocol}//`) &&
-      trimmed.slice(protocol.length + 2).trim().length > 0
+    return trimmed.toLowerCase().startsWith(`${protocol}//`) && trimmed.length > protocol.length + 2
       ? trimmed
       : '';
   } catch {

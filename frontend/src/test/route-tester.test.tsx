@@ -18,7 +18,7 @@ it('asks the core about one user', async () => {
   fireEvent.change(screen.getByRole('textbox', { name: 'Domain or IP' }), {
     target: { value: 'example.com' },
   });
-  fireEvent.change(screen.getByRole('textbox', { name: 'User' }), {
+  fireEvent.change(screen.getByRole('textbox', { name: 'User (email)' }), {
     target: { value: ' alice@test ' },
   });
   await act(async () => {

@@ -15,17 +15,11 @@ import { keys } from '@/api/queryKeys';
 import type { ClientRecord } from '@/hooks/useClients';
 import { ClientSubLinkIdentitySchema } from '@/generated/zod';
 import { HttpUtil } from '@/utils';
-
-interface SubSettings {
-  enable: boolean;
-  subURI: string;
-  subJsonURI: string;
-  subJsonEnable: boolean;
-}
+import { buildSubLinks, type SubSettingsLinks } from '@/lib/sub/links';
 
 type SubLinksModalProps = {
   open: boolean;
-  subSettings?: SubSettings;
+  subSettings?: SubSettingsLinks;
   onOpenChange: (open: boolean) => void;
 } & (
   | { emails: string[]; clients: ClientRecord[]; group?: never }
@@ -38,6 +32,8 @@ interface Row {
   subId: string;
   link: string;
   jsonLink: string;
+  clashLink: string;
+  amneziaLink: string;
 }
 
 const lookupBatchSize = 1000;
@@ -80,8 +76,12 @@ export default function SubLinksModal({
   const { t } = useTranslation();
   const [messageApi, messageContextHolder] = message.useMessage();
 
-  const enabled = !!subSettings?.enable && !!subSettings?.subURI;
-  const jsonEnabled = !!subSettings?.subJsonEnable && !!subSettings?.subJsonURI;
+  const enabled = !!(
+    (subSettings?.enable && subSettings?.subURI) ||
+    (subSettings?.subJsonEnable && subSettings?.subJsonURI) ||
+    (subSettings?.subClashEnable && subSettings?.subClashURI) ||
+    (subSettings?.subAwgEnable && subSettings?.subAwgURI)
+  );
 
   const [page, setPage] = useState(1);
   const [copying, setCopying] = useState(false);
@@ -117,24 +117,36 @@ export default function SubLinksModal({
   const exportPath = group ? groupSubscriptionExportPath(group) : undefined;
   const rows = useMemo<Row[]>(() => {
     if (!enabled) return [];
-    function row(email: string, subId: string): Row {
+    function row(email: string, subId: string): Row | null {
+      const L = buildSubLinks(subSettings, subId);
+      if (!L.sub && !L.json && !L.clash && !L.amnezia) return null;
       return {
         key: email,
         email,
         subId,
-        link: subSettings!.subURI + subId,
-        jsonLink: jsonEnabled ? subSettings!.subJsonURI + subId : '',
+        link: L.sub,
+        jsonLink: L.json,
+        clashLink: L.clash,
+        amneziaLink: L.amnezia,
       };
     }
-    if (group) return (groupPage.data?.items ?? []).map(({ email, subId }) => row(email, subId));
-    return (verified ?? []).flatMap(({ email, subId }) => (subId ? [row(email, subId)] : []));
-  }, [verified, enabled, group, groupPage.data?.items, jsonEnabled, subSettings]);
+    if (group)
+      return (groupPage.data?.items ?? []).flatMap(({ email, subId }) => {
+        const r = row(email, subId);
+        return r ? [r] : [];
+      });
+    return (verified ?? []).flatMap(({ email, subId }) => {
+      if (!subId) return [];
+      const r = row(email, subId);
+      return r ? [r] : [];
+    });
+  }, [verified, enabled, group, groupPage.data?.items, subSettings]);
   const total = group ? (groupPage.data?.total ?? 0) : rows.length;
 
   function allText() {
     return rows
-      .map(({ email, link, jsonLink }) =>
-        jsonEnabled ? `${email}\t${link}\t${jsonLink}` : `${email}\t${link}`,
+      .map((r) =>
+        [r.email, r.link, r.jsonLink, r.clashLink, r.amneziaLink].filter(Boolean).join('\t'),
       )
       .join('\n');
   }
@@ -200,50 +212,50 @@ export default function SubLinksModal({
       width: 180,
       ellipsis: true,
     },
-    {
-      title: t('pages.clients.subLinkColumn'),
-      dataIndex: 'link',
-      key: 'link',
-      ellipsis: true,
-      render: (link: string) => (
-        <Tooltip title={link} placement="topLeft">
-          <Typography.Text copyable={false} ellipsis>
-            {link}
-          </Typography.Text>
-        </Tooltip>
-      ),
-    },
-    {
-      title: t('pages.clients.actions'),
-      key: 'actions',
-      width: 64,
-      render: (_v, row) => (
-        <Button
-          size="small"
-          type="text"
-          aria-label={t('copy')}
-          icon={<CopyOutlined aria-hidden />}
-          onClick={() => copy(row.link, t('copied'))}
-        />
-      ),
-    },
   ];
 
-  if (jsonEnabled) {
-    columns.splice(2, 0, {
-      title: t('pages.clients.subJsonLinkColumn'),
-      dataIndex: 'jsonLink',
-      key: 'jsonLink',
+  function addLinkCol(title: string, dataIndex: keyof Row, width = 200) {
+    columns.push({
+      title,
+      dataIndex,
+      key: dataIndex,
       ellipsis: true,
-      render: (link: string) => (
-        <Tooltip title={link} placement="topLeft">
-          <Typography.Text copyable={false} ellipsis>
-            {link}
-          </Typography.Text>
-        </Tooltip>
-      ),
+      width,
+      render: (link: string) =>
+        link ? (
+          <Tooltip title={link} placement="topLeft">
+            <Typography.Text copyable={false} ellipsis>
+              {link}
+            </Typography.Text>
+          </Tooltip>
+        ) : (
+          '—'
+        ),
+    });
+    columns.push({
+      title: '',
+      key: `${dataIndex}-copy`,
+      width: 48,
+      render: (_v, row) => {
+        const link = row[dataIndex] as string;
+        if (!link) return null;
+        return (
+          <Button
+            size="small"
+            type="text"
+            aria-label={t('copy')}
+            icon={<CopyOutlined aria-hidden />}
+            onClick={() => copy(link, t('copied'))}
+          />
+        );
+      },
     });
   }
+
+  if (rows.some((r) => r.link)) addLinkCol(t('pages.clients.subLinkColumn'), 'link');
+  if (rows.some((r) => r.jsonLink)) addLinkCol(t('pages.clients.subJsonLinkColumn'), 'jsonLink');
+  if (rows.some((r) => r.clashLink)) addLinkCol('Clash', 'clashLink');
+  if (rows.some((r) => r.amneziaLink)) addLinkCol('Amnezia', 'amneziaLink');
 
   return (
     <>
@@ -251,7 +263,7 @@ export default function SubLinksModal({
       <Modal
         open={open}
         title={t('pages.clients.subLinksTitle', { count: total })}
-        width={780}
+        width={960}
         footer={
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
             <Button onClick={() => onOpenChange(false)}>{t('close')}</Button>
@@ -324,7 +336,7 @@ export default function SubLinksModal({
                   }
                 : false
             }
-            scroll={{ y: 360 }}
+            scroll={{ x: true, y: 360 }}
           />
         )}
       </Modal>

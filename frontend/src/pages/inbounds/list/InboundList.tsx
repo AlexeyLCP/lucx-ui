@@ -208,6 +208,12 @@ export default function InboundList({
         icon: <ImportOutlined aria-hidden />,
         label: t('pages.inbounds.importInbound'),
       },
+      // LUCX-HOOK: AWG import (one .conf for a whole kernel AWG inbound set)
+      {
+        key: 'awgImport',
+        icon: <ImportOutlined aria-hidden />,
+        label: t('pages.inbounds.awgImport.existing'),
+      },
       { key: 'export', icon: <ExportOutlined aria-hidden />, label: t('pages.inbounds.export') },
       ...(subEnable
         ? [
@@ -309,6 +315,11 @@ export default function InboundList({
             <div className="card-empty">
               <ImportOutlined aria-hidden style={{ fontSize: 28, opacity: 0.5 }} />
               <div>{t('noData')}</div>
+              {/* LUCX-HOOK: AWG keys = clients on an AmneziaWG inbound */}
+              <div style={{ maxWidth: 420, margin: '8px auto 0', lineHeight: 1.45 }}>
+                {t('pages.clients.awgEmptyHint')}
+              </div>
+              {/* END LUCX-HOOK */}
             </div>
           ) : (
             <>
@@ -414,6 +425,11 @@ export default function InboundList({
               <div className="card-empty">
                 <ImportOutlined aria-hidden style={{ fontSize: 32, marginBottom: 8 }} />
                 <div>{t('noData')}</div>
+                {/* LUCX-HOOK: AWG keys = clients on an AmneziaWG inbound */}
+                <div style={{ maxWidth: 420, margin: '8px auto 0', lineHeight: 1.45 }}>
+                  {t('pages.clients.awgEmptyHint')}
+                </div>
+                {/* END LUCX-HOOK */}
               </div>
             ),
           }}

@@ -2,6 +2,19 @@ import { z } from 'zod';
 
 // The schemes link.ParseLink dispatches on. Only the scheme is checked while typing: the
 // server's parser vets the whole link when the client is saved.
+// Client routing/profile links the backend accepts without turning them into
+// proxy outbounds (mirrors isClientDirectiveLink in client_external_link.go).
+const CLIENT_DIRECTIVE_SCHEMES = new Set(['happ', 'incy', 'throne', 'v2rayng', 'v2rayn']);
+
+function isClientDirectiveLink(value: string): boolean {
+  const sep = value.indexOf('://');
+  if (sep <= 0) return false;
+  return (
+    CLIENT_DIRECTIVE_SCHEMES.has(value.slice(0, sep).toLowerCase()) &&
+    value.slice(sep + 3).trim() !== ''
+  );
+}
+
 export const SHARE_LINK_SCHEMES = [
   'aivpn',
   'amneziawg',
@@ -66,7 +79,9 @@ export const ExternalShareLinkValueSchema = z
   .trim()
   .refine(
     (value) =>
-      value === '' || SHARE_LINK_SCHEMES.some((scheme) => value.startsWith(`${scheme}://`)),
+      value === '' ||
+      isClientDirectiveLink(value) ||
+      SHARE_LINK_SCHEMES.some((scheme) => value.startsWith(`${scheme}://`)),
     'pages.clients.externalLinkInvalid',
   );
 export const ExternalSubscriptionValueSchema = z

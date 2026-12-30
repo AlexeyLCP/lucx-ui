@@ -244,6 +244,7 @@ export default function XrayPage() {
             clientReverseTags={clientReverseTags}
             externalOutbounds={externalOutbounds}
             subscriptionOutboundTags={subscriptionOutboundTags}
+            awgOutboundTags={awgOutboundTags} // LUCX-HOOK: AWG outbound tags in routing rules
             isMobile={isMobile}
           />
         );

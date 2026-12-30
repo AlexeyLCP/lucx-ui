@@ -37,8 +37,10 @@ conflicts resolved from the terminal, no blanket `--ours`.
 - `AwgOutboundsTab` + `SidecarOutboundsTab` rendered under Xray outbounds;
   `awgOutboundTags` exposed from `useXraySetting` to `BalancersTab`.
 - Masking/scanguard/cleanip page shells and the warm palette in `page-shell.css`.
-- API docs: 168 LucX sidecar routes documented in a `lucx` section of
-  `endpoints.ts` (`TestRouteRegistryContract`).
+- API docs: LucX routes registered in `endpoints.ts` (`TestRouteRegistryContract`);
+  the upstream section restructure is reconciled by keeping the original
+  AWG Outbounds / Sidecar Outbounds / Tunnel tools / Scanner Guard / Clean IP /
+  LucX sections plus the LucX endpoints in inbounds/clients/server.
 
 ### Merge hooks worth remembering
 
@@ -92,13 +94,114 @@ conflicts resolved from the terminal, no blanket `--ours`.
   removed the features); needed keys restored (`kernel*`, `neverLogIps*`,
   `maskedListen`, `routeTesterSourceIP/AndNote`, `awgEmptyHint`,
   `disableConfirm*`, `rotateNaive*`, `wgoHelperWarning`).
-- Routing rule form's match-all preset and sourceIP/user AND-warning not
-  re-added (upstream has the sourceIP/user fields natively; only the route
-  tester source-address input was restored).
 - Upstream's own Windows/Linux-dependent test failures noted, not fixable
   here: `TestRequestErrorKeepsTheBasePathOut` ("connection refused" wording on
   Windows) and `TestMasterNodeContract/.../a_refused_push_names_the_fallbacks...`
   (fails identically on pristine v3.13.5).
+
+### Post-merge LucX restoration pass (frontend / UI / scripts)
+
+- Restored the UI and data surfaces dropped or flattened during the merge:
+  AWG/wgobfs/node fields in schemas (`client.ts`, `node.ts`), `noKernelTun`,
+  AWG subscription toggle (`useClients`, `ClientInfoModal`,
+  `SubscriptionGeneralTab`), AWG outbound tags in routing/balancers
+  (`useXraySetting` -> `RoutingTab`/`XrayPage`), AWG import banner + list hints
+  and `.conf`/subscription exports (`InboundsPage`, `InboundList`), and the
+  LucX protocol/link labels, `vpn://` qCompress envelope and `displaySubLinks`
+  in `link-label.tsx` (plus regression cases in `link-label.test.ts`).
+- Restored `InboundInfoModal`/`helpers.ts` server links (`fetchInboundLinks`,
+  Clash/Amnezia rows, async `vpn://` body copy), `SubLinksModal` Clash/Amnezia
+  columns and multi-format copy, `PanelUpdateModal` release-notes feed merged
+  with upstream's Docker-image notice (release-notes CSS split from
+  `VersionModal.css` to keep shared-card-css ownership clean), LoginPage
+  headline/blob animations, HostFormModal `dvh` limit, InboundInfoModal mobile
+  table CSS.
+- Restored ClientFormModal AWG/WG fields (keepalive, forwarded ports,
+  allowedIPs placeholder, key regen, coarse-pointer search), InboundFormModal
+  protocol tabs, AWG I-field budget/grammar checks, masked-by-gateway guard,
+  nodeId reset, and a `ProtocolSelect` wrapper preserving FormField label
+  association for the WEB backend choices. Restored `amneziawgConfig.ts` /
+  `wireguardConfig.ts` filters and SPDX headers (with
+  `amneziawg-obfuscation.ts`).
+- Restored `RuleFormModal` AWG/WG sourceIP + Naive inbound picker alongside
+  upstream's user suggestions (the picker list still loads on open; the
+  suggestions test filters to `userSuggestions` so both pass).
+- Restored `x-ui.sh` ACME loopback args, `update.sh` `required_files`, and the
+  CI workflow path trigger. i18n: `clientPick*`, `releaseNotes*`, `hello`,
+  `awgImport.existing`, `routeTesterUser` restored in all 14 locales; upstream
+  `route-tester.test.tsx` now uses the LucX `User (email)` label.
+- Test integration: `copyText` statically imports `fetchBody` so non-vpn copy
+  stays synchronous; AWG/sidecar outbound tabs ignore non-array list replies;
+  upstream tests updated for the LucX disable confirmation and the named Routing
+  Presets combobox, and LoginPage assertions accept the cycling headline.
+- Verified: `npm run typecheck`, `npm run lint`, full Vitest unit+components
+  (358 files / 3691 tests) green; `go test ./internal/awg/... ./internal/lucx/...
+  ./internal/web/locale/...` green. The broader Go run on Windows still hits
+  pre-existing TempDir cleanup locks, the documented v3.13.5
+  `TestMasterNodeContract` / `TestRequestErrorKeepsTheBasePathOut` failures, and
+  Windows error-string/timing checks in `internal/web/job`
+  (`TestHeartbeatKeepsSingleNodeDownEvent`,
+  `TestInboundWaitsForItsHostSettings/the_node_fails_to_answer`).
+
+### Post-merge LucX loss audit + restoration pass 2
+
+- Panel update: `githubReleaseBaseURL` back to `AlexeyLCP/lucx-ui` (stable
+  `/latest` + `/tags/{tag}`); restored upstream dev-channel wiring
+  (`GetUpdateInfo`, `StartUpdate`, `StartUpdateChannel`) that the merge left
+  hardcoded to stable, keeping LucX release-notes feed for stable.
+- `InboundInfoModal`: restored the single-credential tunnel share-link block
+  on the inbound tab for QWDTT / CSQTT / MasterDNS / OpenFlux / olcRTC.
+- `InboundFormModal`: restored the `balancerOnly` switch.
+- `external-link.ts`: restored client-directive links
+  (`happ/incy/throne/v2rayng/v2rayn`) accepted by backend
+  `isClientDirectiveLink`.
+- `ClientInfoModal` / `ClientQrModal`: back to `displaySubLinks` (hide
+  duplicate `amneziawg://`, label `vpn://`); restored QR kernel-WG missing-key
+  warning; fixed `ClientInfoModal` warning to check `wireguardDevices.data`.
+- `RuleFormModal`: restored match-all preset button and sourceIP+user AND
+  warning plus their three keys in all 14 locales.
+- Sponsors: restored `sponsors-inner` wrapper / CSS overrides and LucX copy in
+  13 locales. Mobile: restored `100dvh` fallbacks (`page-shell.css`),
+  ClientFormModal body `maxHeight` dvh, add-mode PSK auto-generation (skipped
+  on clone), and `supportUrl.ts` explicit `scheme://` hardening.
+- Docs/OpenAPI: restored `endpoints.ts` section structure (AWG Outbounds,
+  Sidecar Outbounds, Tunnel tools, Scanner Guard, Clean IP, LucX, plus LucX
+  endpoints back in Inbounds/Clients/Server), regenerated
+  `frontend/public/openapi.json`, synced `docs/public/openapi.json`, and
+  regenerated the English API reference MDX.
+- Added regression tests for client-directive links, supportUrl hardening,
+  rule form preset/AND warning, and InboundInfoModal single-credential links.
+- Verified: `npm run typecheck`, `npm run lint`, `npm run format:check`,
+  targeted Vitest green (including the new regression tests); full Vitest run
+  had 3688 passed, with the PSK clone fix applied and all 10 timeout failures
+  passing on rerun with `--testTimeout=20000`; the browser test project cannot
+  start locally because Playwright Chromium is not installed.
+  `go test ./internal/web/controller` green; `go test
+  ./internal/web/service/panel` passes except pre-existing Windows TempDir
+  cleanup flakes.
+
+### Post-merge loss audit: LucX test suites restored
+
+- Full LUCX-HOOK count diff `9d59d7af8^1` vs worktree (Rule 8 detector) plus a
+  pile-2 diff against `origin/main`: every pile-3 file present, every unmarked
+  patch intact except `NodesPage.tsx` (verbatim upstream now — the old fork
+  redesign carried no LucX code; the stale entry is dropped from
+  `.agents/08-hooks.md`). Protocol enums/lists/SQL-IN/union, i18n key parity in
+  all 14 locales, `endpoints.ts` LucX sections, and the LucX link builders are
+  all intact — the earlier marker-count drops were re-worded markers, not lost
+  code.
+- Four LucX test suites the merge dropped are restored onto the
+  upstream-restructured files: `inbound-link.test.ts` — `genAwgLink +
+  genAwgConfig version gating` (14 tests: %20 CPS encoding #315, v1.5/v2/v3/v3.1
+  field sets, ceiling clamp, form-password-vs-PSK, AdvancedSecurity never
+  emitted, RandomTrailers host-support gating for local vs node-hosted);
+  `rule-form-preserve-fields.test.tsx` — 40 AWG clients stay distinct in the
+  route-rule picker (`virtual={false}` guard); `inbound-form-modal.test.tsx` —
+  Telegram WEB legacy/mtproto-zig choices collapse onto one stored `tproxy`
+  protocol with `backend: mtproto-zig`; `link-label.test.ts` — the full olcRTC
+  provider list parses in both the inbound and tunnel schemas.
+- `.github/workflows/mutation.yml`: dropped the duplicate `concurrency:` block
+  the merge left behind (upstream defines its own at the top).
 
 ## lucx.434 - csqtt: settable web panel password (webPass field in the form)
 

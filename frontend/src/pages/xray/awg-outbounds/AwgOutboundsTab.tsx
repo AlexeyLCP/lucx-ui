@@ -47,7 +47,7 @@ export function AwgOutboundsTab() {
     setLoading(true);
     try {
       const res = await awgOutboundsApi.list();
-      if (res.success) setRows(res.obj ?? []);
+      if (res.success) setRows(Array.isArray(res.obj) ? res.obj : []);
     } finally {
       setLoading(false);
     }

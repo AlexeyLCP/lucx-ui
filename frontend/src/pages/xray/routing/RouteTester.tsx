@@ -106,8 +106,8 @@ export default function RouteTester({ inboundTags, isMobile }: RouteTesterProps)
         </Col>
         <Col xs={12} sm={4}>
           <Input
-            aria-label={t('pages.xray.ruleForm.user')}
-            placeholder={t('pages.xray.ruleForm.user')}
+            aria-label={t('pages.xray.routeTesterUser')}
+            placeholder={t('pages.xray.routeTesterUser')}
             value={user}
             onChange={(e) => setUser(e.target.value)}
             onPressEnter={run}

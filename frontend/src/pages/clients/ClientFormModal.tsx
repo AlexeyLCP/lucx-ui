@@ -32,6 +32,7 @@ import { normalizeClientIps, type ClientIpInfo } from '@/lib/clients/ip-log';
 import { ExternalLinksFormSchema, type ExternalLinkRow } from '@/schemas/external-link';
 import ClientExternalLinksFields from './ClientExternalLinksFields';
 import { useDatepicker } from '@/hooks/useDatepicker';
+import { useCoarsePointer } from '@/hooks/useCoarsePointer';
 import { useClientHwids } from '@/hooks/useClientHwids';
 import { useRawHostsQuery } from '@/api/queries/useRawHostsQuery';
 import { parseOutboundLink } from '@/api/outboundLink';
@@ -70,6 +71,22 @@ const MULTI_CLIENT_PROTOCOLS = new Set([
   'amneziawg',
   'tuic',
   'masque',
+  'awg',
+  'naive',
+  'mieru',
+  'trusttunnel',
+  'qwdtt',
+  'csqtt',
+  'mrtt',
+  'masterdns',
+  'aivpn',
+  'openflux',
+  'olcrtc',
+  'anytls',
+  'wgosocks',
+  'tproxy',
+  'cover',
+  'gateway',
 ]);
 
 const CLIENT_FORM_MODAL_Z_INDEX = 1000;
@@ -341,6 +358,7 @@ export default function ClientFormModal({
   const [hwidsModalOpen, setHwidsModalOpen] = useState(false);
   const [usageHistoryOpen, setUsageHistoryOpen] = useState(false);
   const { datepicker } = useDatepicker();
+  const touch = useCoarsePointer(); // LUCX-HOOK: touch screens (lucx.342)
   const hwidDateLabel = (ts: number) =>
     !ts || ts <= 0 ? '-' : IntlUtil.formatDate(ts, datepicker);
   const fail2ban = useFail2banStatusQuery();
@@ -449,6 +467,9 @@ export default function ClientFormModal({
         auth: RandomUtil.randomLowerAndNum(16),
         wgPrivateKey: wgKeypair.privateKey,
         wgPublicKey: wgKeypair.publicKey,
+        wgPreSharedKey: cloneOf
+          ? EMPTY.wgPreSharedKey
+          : Wireguard.keyToBase64(Wireguard.generatePresharedKey()),
         ...policies,
       });
     }
@@ -487,6 +508,16 @@ export default function ClientFormModal({
     }
     return ids;
   }, [inbounds]);
+
+  // LUCX-HOOK: AWG — which inbound ids are AWG (so we can show AWG key fields).
+  const awgIds = useMemo(() => {
+    const ids = new Set<number>();
+    for (const row of inbounds || []) {
+      if (row && row.protocol === 'awg') ids.add(row.id);
+    }
+    return ids;
+  }, [inbounds]);
+  // END LUCX-HOOK
 
   const mtprotoDomain = useMemo(() => {
     for (const id of inboundIds || []) {
@@ -544,6 +575,47 @@ export default function ClientFormModal({
     [inboundIds, mtprotoIds],
   );
 
+  // LUCX-HOOK: AWG — show AWG key fields when at least one selected inbound is AWG.
+  const showAwg = useMemo(
+    () => (inboundIds || []).some((id) => awgIds.has(id)),
+    [inboundIds, awgIds],
+  );
+  const awg3Selected = useMemo(
+    () =>
+      (inboundIds || []).some((id) => {
+        const ib = (inbounds || []).find((row) => row.id === id);
+        return ib?.protocol === 'awg' && (ib.awgVersion === '3' || ib.awgVersion === '3.1');
+      }),
+    [inboundIds, inbounds],
+  );
+  // LUCX-HOOK: AWG — derive the allowedIPs placeholder from the selected
+  // AWG inbound's tunnel subnet (awgServerAddress, e.g. "10.10.0.1/24" →
+  // "10.10.0.2/32"). A stale hardcoded placeholder misled users on non-default
+  // subnets into thinking the client would get an address from a different
+  // pool than the one the server routes (caught by a tester on 10.10.0.1/24).
+  // The backend (defaultAwgClients, lucx.34) already allocates from the
+  // inbound's subnet when the field is left blank — this only fixes the hint.
+  const awgAllowedIPsPlaceholder = useMemo(() => {
+    for (const id of inboundIds || []) {
+      const ib = (inbounds || []).find((row) => row.id === id);
+      if (ib?.protocol !== 'awg') continue;
+      const addr = (ib.awgServerAddress || '').trim();
+      if (!addr) continue;
+      const slash = addr.indexOf('/');
+      const ip = slash >= 0 ? addr.slice(0, slash) : addr;
+      const parts = ip.split('.');
+      if (parts.length !== 4) break;
+      return `${parts[0]}.${parts[1]}.${parts[2]}.2/32`;
+    }
+    return '10.200.0.2/32';
+  }, [inboundIds, inbounds]);
+
+  useEffect(() => {
+    if (!open || isEdit || !showAwg) return;
+    methods.setValue('wgKeepAlive', awg3Selected ? '15-25' : '25');
+  }, [open, isEdit, showAwg, awg3Selected, methods]);
+  // END LUCX-HOOK
+
   function regenerateWireguardKeys() {
     const kp = Wireguard.generateKeypair();
     methods.setValue('wgPrivateKey', kp.privateKey);
@@ -553,6 +625,14 @@ export default function ClientFormModal({
   function regenerateWireguardPresharedKey() {
     methods.setValue('wgPreSharedKey', Wireguard.keyToBase64(Wireguard.generatePresharedKey()));
   }
+
+  // LUCX-HOOK: AWG — regenerate client Curve25519 keypair (AWG uses the same base keypair as WireGuard).
+  function regenerateAwgKeys() {
+    const kp = Wireguard.generateKeypair();
+    methods.setValue('wgPrivateKey', kp.privateKey);
+    methods.setValue('wgPublicKey', kp.publicKey);
+  }
+  // END LUCX-HOOK
 
   function regenerateMtprotoSecret() {
     methods.setValue('secret', generateMtprotoSecret(mtprotoDomain));
@@ -778,7 +858,7 @@ export default function ClientFormModal({
       typeof client?.keepAlive === 'number' &&
       client.keepAlive > 65535 &&
       values.wgKeepAlive === client.keepAlive;
-    if (showAmneziawg && !unchangedLegacyKeepAlive) {
+    if ((showAmneziawg || showAwg) && !unchangedLegacyKeepAlive) {
       const keepAliveSchema = showWireguard
         ? OptionalNumericKeepAliveInputSchema
         : OptionalAmneziaWGKeepAliveInputSchema;
@@ -866,7 +946,8 @@ export default function ClientFormModal({
     const reverseTagValue = showReverseTag ? (values.reverseTag || '').trim() : '';
     clientPayload.reverse = reverseTagValue ? { tag: reverseTagValue } : null;
 
-    if (showWireguard || showAmneziawg) {
+    if (showWireguard || showAmneziawg || showAwg) {
+      // LUCX-HOOK: AWG reuses the WireGuard client payload
       // AmneziaWG peers are wire-identical to WireGuard peers (same
       // privateKey/publicKey/preSharedKey/allowedIPs fields on model.Client),
       // so both protocols share this one field set — see wgPrivateKey etc.
@@ -901,10 +982,10 @@ export default function ClientFormModal({
       }
       // Port-forwarding has no WireGuard equivalent — Xray-native WireGuard
       // has no host-level iptables layer to hang per-client DNAT off of.
-      if (showAmneziawg) {
+      if (showAmneziawg || showAwg) {
         clientPayload.forwardedPorts = values.awgForwardedPorts.trim();
       }
-    }
+    } // END LUCX-HOOK
 
     if (showMtproto) {
       const adTag = values.adTag.trim();
@@ -965,6 +1046,15 @@ export default function ClientFormModal({
         className="client-form-modal"
         width={720}
         zIndex={CLIENT_FORM_MODAL_Z_INDEX}
+        style={{ top: 20 }}
+        styles={{
+          // LUCX-HOOK: dvh — the visible height, so Safari's toolbars can't hide the footer (lucx.342)
+          body: {
+            maxHeight: 'min(calc(100vh - 160px), calc(100dvh - 160px))',
+            overflowY: 'auto',
+            overflowX: 'hidden',
+          },
+        }}
         onCancel={close}
         afterClose={() => setActiveTab('basic')}
         footer={
@@ -1289,12 +1379,17 @@ export default function ClientFormModal({
                               placement="topLeft"
                               listHeight={220}
                               allowClear
-                              showSearch={{
-                                filterOption: (input, option) =>
-                                  ((option?.label as string) || '')
-                                    .toLowerCase()
-                                    .includes(input.toLowerCase()),
-                              }}
+                              // LUCX-HOOK: touch screens — the keyboard would resize the page and hide the list (lucx.342)
+                              showSearch={
+                                touch
+                                  ? false
+                                  : {
+                                      filterOption: (input, option) =>
+                                        ((option?.label as string) || '')
+                                          .toLowerCase()
+                                          .includes(input.toLowerCase()),
+                                    }
+                              }
                             />
                           </Form.Item>
                         </Col>
@@ -1343,12 +1438,17 @@ export default function ClientFormModal({
                           placeholder={t('pages.clients.selectInbound')}
                           placement="topLeft"
                           listHeight={220}
-                          showSearch={{
-                            filterOption: (input, option) =>
-                              ((option?.label as string) || '')
-                                .toLowerCase()
-                                .includes(input.toLowerCase()),
-                          }}
+                          // LUCX-HOOK: touch screens — the keyboard would resize the page and hide the list (lucx.342)
+                          showSearch={
+                            touch
+                              ? false
+                              : {
+                                  filterOption: (input, option) =>
+                                    ((option?.label as string) || '')
+                                      .toLowerCase()
+                                      .includes(input.toLowerCase()),
+                                }
+                          }
                         />
                       </Form.Item>
 
@@ -1477,7 +1577,7 @@ export default function ClientFormModal({
                           />
                         </FormField>
                       )}
-                      {(showWireguard || showAmneziawg) && (
+                      {(showWireguard || showAmneziawg || showAwg) && (
                         <>
                           <Form.Item
                             htmlFor={`${uid}-wg-private-key`}
@@ -1501,7 +1601,7 @@ export default function ClientFormModal({
                               <Button
                                 aria-label={t('regenerate')}
                                 icon={<ReloadOutlined aria-hidden />}
-                                onClick={regenerateWireguardKeys}
+                                onClick={showAwg ? regenerateAwgKeys : regenerateWireguardKeys}
                               />
                             </Space.Compact>
                           </Form.Item>
@@ -1541,7 +1641,9 @@ export default function ClientFormModal({
                                 label={t('pages.clients.wireguardAllowedIPs')}
                                 extra={t('pages.clients.wireguardAllowedIPsHint')}
                               >
-                                <Input placeholder="10.0.0.2/32" />
+                                <Input
+                                  placeholder={showAwg ? awgAllowedIPsPlaceholder : '10.0.0.2/32'}
+                                />
                               </FormField>
                               <FormField
                                 name="awgAllowedIPs"
@@ -1565,25 +1667,27 @@ export default function ClientFormModal({
                                   : 'pages.clients.wireguardAllowedIPsHint',
                               )}
                             >
-                              <Input placeholder="10.8.1.2/32" />
+                              <Input
+                                placeholder={showAwg ? awgAllowedIPsPlaceholder : '10.8.1.2/32'}
+                              />
                             </FormField>
                           )}
                           <FormField
                             name="wgKeepAlive"
                             label={t('pages.clients.tunnelKeepAlive')}
                             extra={t(
-                              showAmneziawg && !showWireguard
+                              (showAmneziawg || showAwg) && !showWireguard
                                 ? 'pages.clients.amneziaWgKeepAliveHint'
                                 : 'pages.clients.tunnelKeepAliveHint',
                             )}
                             transform={{
                               output:
-                                showAmneziawg && !showWireguard
+                                (showAmneziawg || showAwg) && !showWireguard
                                   ? keepAliveInputValue
                                   : (value) => Number(value) || 0,
                             }}
                             rules={
-                              showAmneziawg
+                              showAmneziawg || showAwg
                                 ? {
                                     validate: rhfZodValidate(
                                       showWireguard
@@ -1594,13 +1698,13 @@ export default function ClientFormModal({
                                 : undefined
                             }
                           >
-                            {showAmneziawg && !showWireguard ? (
-                              <Input placeholder="25" />
+                            {(showAmneziawg || showAwg) && !showWireguard ? (
+                              <Input placeholder={showAwg ? '0 or 15-25' : '25'} />
                             ) : (
                               <InputNumber min={0} max={65535} style={{ width: '100%' }} />
                             )}
                           </FormField>
-                          {showAmneziawg && (
+                          {(showAmneziawg || showAwg) && (
                             <FormField
                               name="awgForwardedPorts"
                               label={t('pages.clients.amneziaWgForwardedPorts')}

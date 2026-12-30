@@ -733,7 +733,9 @@ update_x-ui() {
     fi
     # The unit files are only fetched when the release tarball lacks them, so
     # they are checked at that point instead of here.
-    [[ $release == "alpine" ]] && require_repo_files "${script_ref}" "x-ui.rc"
+    local required_files=("x-ui.sh") # LUCX-HOOK: fork URLs + tarball source
+    [[ $release == "alpine" ]] && required_files+=("x-ui.rc")
+    require_repo_files "${script_ref}" "${required_files[@]}"
     stage_dir="$(mktemp -d "${parent_dir}/.x-ui-update-stage.XXXXXX")" || _fail "ERROR: Failed to create staging directory in ${parent_dir}"
     archive="${stage_dir}/x-ui-linux-$(arch).tar.gz"
     "${curl_cmd[@]}" -fLRo "${archive}" "https://github.com/AlexeyLCP/lucx-ui/releases/download/${tag_version}/x-ui-linux-$(arch).tar.gz" 2> /dev/null

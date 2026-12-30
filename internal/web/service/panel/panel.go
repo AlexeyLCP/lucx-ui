@@ -94,7 +94,7 @@ func isDockerImage() bool {
 }
 
 var (
-	githubReleaseBaseURL   = "https://api.github.com/repos/MHSanaei/3x-ui/releases"
+	githubReleaseBaseURL   = "https://api.github.com/repos/AlexeyLCP/lucx-ui/releases"
 	downloadPanelUpdaterFn = downloadPanelUpdater
 )
 
@@ -165,11 +165,13 @@ func (s *PanelService) RestartPanel(delay time.Duration) error {
 	return nil
 }
 
-// GetUpdateInfo checks GitHub for the latest stable LucX-UI release.
-// The panel UI has no dev-channel switch; always track releases/latest.
-// LUCX-HOOK: the LucX panel exposes only the stable channel; ReleaseNotes
-// carries the GitHub release body for the update dialog.
+// GetUpdateInfo checks GitHub for the latest LucX-UI release on the active
+// update channel. LUCX-HOOK: stable releases also carry ReleaseNotes (GitHub
+// release body) for the update dialog.
 func (s *PanelService) GetUpdateInfo() (*PanelUpdateInfo, error) {
+	if devChannelActive() {
+		return getDevUpdateInfo(context.Background())
+	}
 	release, err := fetchPanelRelease(nil, "")
 	if err != nil {
 		return nil, err
@@ -459,14 +461,14 @@ func fetchPanelReleasesPage(page, perPage int) ([]githubRelease, error) {
 // Returns the run ID to pass to GetUpdateStatus so the caller can tell this
 // run's result apart from a stale one.
 func (s *PanelService) StartUpdate() (int64, error) {
-	return s.startUpdate(false)
+	return s.startUpdate(devChannelActive())
 }
 
-// StartUpdateChannel runs the updater. LucX-UI only ships stable releases in
-// the panel UI; the dev flag is ignored (kept for API back-compat with nodes).
+// StartUpdateChannel runs the updater against an explicitly chosen channel,
+// overriding the local dev-channel setting. Used by the master node updater so
+// a node can be moved to the dev channel from the central panel.
 func (s *PanelService) StartUpdateChannel(dev bool) (int64, error) {
-	_ = dev
-	return s.startUpdate(false)
+	return s.startUpdate(dev)
 }
 
 // GetUpdateStatus reports the outcome of the most recently launched panel

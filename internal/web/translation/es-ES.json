@@ -144,6 +144,7 @@
   },
   "pages": {
     "login": {
+      "hello": "Hola",
       "title": "Bienvenido",
       "loginAgain": "El límite de tiempo de inicio de sesión ha expirado. Por favor, inicia sesión nuevamente.",
       "toasts": {
@@ -171,6 +172,9 @@
       "xrayUpdates": "Actualizaciones de Xray",
       "xraySwitchClickDesk": "Elige sabiamente, ya que las versiones anteriores pueden no ser compatibles con las configuraciones actuales.",
       "updatePanel": "Actualizar panel",
+      "releaseNotesMore": "Show more",
+      "releaseNotesLoadMore": "Load older releases",
+      "releaseNotes": "What's new",
       "panelUpdateDesc": "Esto actualizará 3X-UI a la última versión y reiniciará el servicio del panel.",
       "panelUpdateDockerNotice": "Este panel se ejecuta desde una imagen de Docker y no puede actualizarse en el lugar. Descargue la imagen y etiqueta configuradas y vuelva a crear el contenedor en el host, o actualice el código fuente y reconstruya en instalaciones de Compose basadas en compilación.",
       "currentPanelVersion": "Versión actual del panel",
@@ -1376,6 +1380,7 @@
         }
       },
       "awgImport": {
+        "existing": "Import existing AWG",
         "bannerTitle": "Existing AWG interfaces found",
         "bannerBody": "This host has {count} AmneziaWG interface(s) not managed by the panel ({peers} peers). Review before importing — issued client configs will not change.",
         "review": "Review",
@@ -3014,6 +3019,9 @@
         "userPlaceholder": "Seleccionar usuarios",
         "userEmpty": "No hay usuarios disponibles",
         "userLoadError": "No se pudieron cargar los usuarios",
+        "clientPickHint": "Pick clients from the list (search works). AWG/WireGuard map to Source IP (tunnel /32); VLESS/VMess/… map to Xray user email. You can still type free values.",
+        "clientPickPlaceholder": "Search client email…",
+        "clientPickAwgNote": "AWG (routeThroughXray) has no Xray email — selected AWG clients are written as Source IPs automatically.",
         "inboundTags": "Etiquetas de entradas",
         "outboundTag": "Etiqueta de salida",
         "balancerTag": "Etiqueta de balanceador",
@@ -3029,6 +3037,9 @@
         "localOS": "Sistema operativo",
         "localOSDesc": "El sistema en el que se ejecuta Xray. Útil para reglas compartidas con varios nodos.",
         "targetRequired": "Elige una etiqueta de salida o de balanceador",
+        "matchAllPreset": "Match all traffic",
+        "matchAllApplied": "Preset applied: rule now matches all domains (domain: wildcard). Pick an outbound tag below and save.",
+        "sourceAndUserWarning": "sourceIP y user se combinan con AND - una conexion nunca lleva ambos: el trafico de tunel (AWG/WG/qWDTT) tiene la IP del tunel y sin usuario, el trafico proxy (VLESS/...) tiene usuario y su propia IP de origen. Para enrutar un cliente por varios protocolos, crea una regla por protocolo.",
         "conditionRequired": "Añade al menos una condición, como un dominio, una IP o un puerto",
         "portInvalid": "Usa puertos y rangos de 0 a 65535, como 53,443,1000-2000",
         "webhookUrl": "URL del webhook",
@@ -3535,6 +3546,7 @@
         "xrayOutbounds": "Xray outbounds"
       },
       "routeTesterSourceIP": "IP de origen",
+      "routeTesterUser": "Usuario (correo electrónico)",
       "routeTesterAndNote": "El nucleo combina ambos campos con AND y ninguna conexion real lleva ambos: el lado del tunel no tiene usuario y el lado proxy no conecta desde la IP del tunel. Probalos por separado y usa una regla por protocolo."
     },
     "hosts": {
@@ -3669,12 +3681,12 @@
     },
     "sponsors": {
       "title": "Patrocinadores",
-      "intro": "Empresas que apoyan el desarrollo de 3X-UI. Los enlaces patrocinados se abren en una pestaña nueva.",
+      "intro": "People and projects that support LucX-UI development. Links open in a new tab.",
       "become": "Hazte patrocinador",
       "tag": "Patrocinador",
       "visit": "Visitar",
       "yourBrand": "Tu marca aquí",
-      "yourBrandText": "Muestra tu empresa a miles de administradores de servidores que abren 3X-UI cada día."
+      "yourBrandText": "Put your name in front of thousands of server admins who open LucX-UI every day."
     },
     "plugins": {
       "title": "Plugin Manager",

@@ -91,7 +91,21 @@ export default function SubscriptionGeneralTab({
                   onChange={(v) => updateSetting({ subPageEnable: v })}
                 />
               </SettingListItem>
-              {(allSetting.subJsonEnable || allSetting.subClashEnable) && (
+              {/* LUCX-HOOK: AmneziaWG subscription toggle */}
+              <SettingListItem
+                paddings="small"
+                title={t('pages.settings.subAwgEnableTitle')}
+                description={t('pages.settings.subAwgEnableDesc')}
+              >
+                <Switch
+                  checked={allSetting.subAwgEnable}
+                  onChange={(v) => updateSetting({ subAwgEnable: v })}
+                />
+              </SettingListItem>
+              {/* END LUCX-HOOK */}
+              {(allSetting.subJsonEnable ||
+                allSetting.subClashEnable ||
+                allSetting.subAwgEnable) && (
                 <Alert
                   type="info"
                   showIcon

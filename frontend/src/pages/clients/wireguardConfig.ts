@@ -1,3 +1,9 @@
+// Copyright (c) 2025 LucX-UI Project.
+// Licensed under the PolyForm Noncommercial License 1.0.0.
+// LucX-UI Component. Free for personal and educational use.
+// Commercial use (including VPN resale) requires explicit written permission from the author.
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 import { tunnelConfigEndpoints, tunnelEndpointLabel } from './tunnelEndpoints';
 import type { HostEndpoint } from '@/lib/hosts/host-link';
 import { formatInboundLabel } from '@/lib/inbounds/label';
@@ -16,7 +22,9 @@ export function isWireguardClient(client: ClientRecord | null | undefined): bool
     client.publicKey ||
     client.allowedIPs ||
     client.preSharedKey ||
-    typeof client.keepAlive === 'number'
+    // LUCX-HOOK: a numeric keepalive is WireGuard-family evidence; an AWG3
+    // range string is not (it belongs to the AmneziaWG profile only).
+    (typeof client.keepAlive === 'string' ? !client.keepAlive.includes('-') : !!client.keepAlive)
   );
 }
 
@@ -27,6 +35,13 @@ export function findWireguardInbounds(
   return (client?.inboundIds || [])
     .map((id) => inboundsById?.[id])
     .filter((ib): ib is InboundOption => ib?.protocol === 'wireguard');
+}
+
+export function findWireguardInbound(
+  client: ClientRecord | null | undefined,
+  inboundsById: Record<number, InboundOption>,
+): InboundOption | undefined {
+  return findWireguardInbounds(client, inboundsById)[0];
 }
 
 export function buildWireguardClientConfig(

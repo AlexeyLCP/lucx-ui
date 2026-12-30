@@ -25,10 +25,6 @@ concurrency:
 permissions:
   contents: read
 
-concurrency:
-  group: mutation
-  cancel-in-progress: false
-
 jobs:
   mutation-packages:
     runs-on: ubuntu-latest

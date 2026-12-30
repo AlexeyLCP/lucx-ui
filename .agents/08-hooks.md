@@ -223,7 +223,6 @@ Tests on origin twins (no HOOK): `internal/sub/forwarded_trust_test.go`, `servic
 | `frontend/src/pages/clients/ClientBulkAddModal.tsx` `FilterDrawer.tsx` `SubLinksModal.tsx` | lucx client UI |
 | `frontend/src/pages/inbounds/list/InboundStatsModal.tsx` `types.ts` `useInboundColumns.tsx` | lucx columns |
 | `frontend/src/pages/index/IndexPage.tsx` `OverviewActionBar.tsx` `PanelUpdateModal.tsx` `PanelUpdateModal.css` | lucx update UI |
-| `frontend/src/pages/nodes/NodesPage.tsx` | lucx node capability |
 | `frontend/src/layouts/PanelLayout.tsx` `AppSidebar.css` | lucx chrome |
 | `frontend/src/main.tsx` | lucx boot |
 | `frontend/src/components/command-palette/CommandPalette.tsx` | lucx palette entries (scanner-guard + clean-ip entries are HOOK blocks, lucx.346/347) |
@@ -232,7 +231,7 @@ Tests on origin twins (no HOOK): `internal/sub/forwarded_trust_test.go`, `servic
 
 ### i18n
 
-All 13 `internal/web/translation/*.json` — LucX keys in every locale. No HOOK. Copy new keys from `en-US.json` into the other 12.
+All 14 `internal/web/translation/*.json` - LucX keys in every locale. No HOOK. Copy new keys from `en-US.json` into the other 13.
 
 ---
 

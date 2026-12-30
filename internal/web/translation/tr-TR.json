@@ -144,6 +144,7 @@
   },
   "pages": {
     "login": {
+      "hello": "Merhaba",
       "title": "Hoş Geldiniz",
       "loginAgain": "Oturum süreniz doldu, lütfen tekrar giriş yapın.",
       "toasts": {
@@ -171,6 +172,9 @@
       "xrayUpdates": "Xray Güncellemeleri",
       "xraySwitchClickDesk": "Dikkatli seçin, eski sürümler mevcut yapılandırmalarla uyumlu olmayabilir.",
       "updatePanel": "Paneli Güncelle",
+      "releaseNotesMore": "Show more",
+      "releaseNotesLoadMore": "Load older releases",
+      "releaseNotes": "What's new",
       "panelUpdateDesc": "Bu işlem 3X-UI'yi en son sürüme güncelleyecek ve panel servisini yeniden başlatacaktır.",
       "panelUpdateDockerNotice": "Bu panel bir Docker imajından çalışıyor ve yerinde kendini güncelleyemez. Ana makinede yapılandırılan imaj ve etiketi çekip konteyneri yeniden oluşturun ya da derleme tabanlı Compose için kaynak kodu güncelleyip yeniden derleyin.",
       "currentPanelVersion": "Mevcut panel sürümü",
@@ -1376,6 +1380,7 @@
         }
       },
       "awgImport": {
+        "existing": "Import existing AWG",
         "bannerTitle": "Existing AWG interfaces found",
         "bannerBody": "This host has {count} AmneziaWG interface(s) not managed by the panel ({peers} peers). Review before importing — issued client configs will not change.",
         "review": "Review",
@@ -3014,6 +3019,9 @@
         "userPlaceholder": "Kullanıcıları seçin",
         "userEmpty": "Kullanılabilir kullanıcı yok",
         "userLoadError": "Kullanıcılar yüklenemedi",
+        "clientPickHint": "Pick clients from the list (search works). AWG/WireGuard map to Source IP (tunnel /32); VLESS/VMess/… map to Xray user email. You can still type free values.",
+        "clientPickPlaceholder": "Search client email…",
+        "clientPickAwgNote": "AWG (routeThroughXray) has no Xray email — selected AWG clients are written as Source IPs automatically.",
         "inboundTags": "Gelen Bağlantı Etiketleri",
         "outboundTag": "Giden Bağlantı Etiketi",
         "balancerTag": "Dengeleyici Etiketi",
@@ -3029,6 +3037,9 @@
         "localOS": "İşletim Sistemi",
         "localOSDesc": "Xray'in çalıştığı sistem. Birden fazla düğümle paylaşılan kurallar için kullanışlıdır.",
         "targetRequired": "Bir giden bağlantı etiketi veya dengeleyici etiketi seçin",
+        "matchAllPreset": "Match all traffic",
+        "matchAllApplied": "Preset applied: rule now matches all domains (domain: wildcard). Pick an outbound tag below and save.",
+        "sourceAndUserWarning": "sourceIP ve user birlikte (AND) eslesir - tek bir baglanti ikisini birden tasimaz: tunel trafiginde (AWG/WG/qWDTT) tunel IPsi vardir ve user yoktur, proxy trafiginde (VLESS/...) user ve kendi kaynak IPsi vardir. Bir istembcii birden cok protokolle yonlendirmek icin her protokole bir kural olusturun.",
         "conditionRequired": "Alan adı, IP veya port gibi en az bir koşul ekleyin",
         "portInvalid": "0 ile 65535 arasında port ve aralıklar kullanın, örneğin 53,443,1000-2000",
         "webhookUrl": "Webhook URL'si",
@@ -3535,6 +3546,7 @@
         "xrayOutbounds": "Xray outbounds"
       },
       "routeTesterSourceIP": "Kaynak IP",
+      "routeTesterUser": "Kullanıcı (e-posta)",
       "routeTesterAndNote": "Core her iki alani AND ile birlestirir ve gercek bir baglanti ikisini birden tasimaz: tunel tarafinda user yoktur, proxy tarafi tunel IPsiyle dial yapmaz. Ayri ayri test edin ve her protokol icin ayri kural kullanin."
     },
     "hosts": {
@@ -3669,12 +3681,12 @@
     },
     "sponsors": {
       "title": "Sponsorlar",
-      "intro": "3X-UI geliştirmesini destekleyen şirketler. Sponsor bağlantıları yeni sekmede açılır.",
+      "intro": "People and projects that support LucX-UI development. Links open in a new tab.",
       "become": "Sponsor ol",
       "tag": "Sponsor",
       "visit": "Ziyaret et",
       "yourBrand": "Markanız burada",
-      "yourBrandText": "Şirketinizi her gün 3X-UI açan binlerce sunucu yöneticisinin önüne çıkarın."
+      "yourBrandText": "Put your name in front of thousands of server admins who open LucX-UI every day."
     },
     "plugins": {
       "title": "Plugin Manager",

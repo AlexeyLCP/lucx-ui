@@ -144,6 +144,7 @@
   },
   "pages": {
     "login": {
+      "hello": "Hello",
       "title": "Welcome",
       "loginAgain": "Your session has expired, please log in again",
       "toasts": {
@@ -171,6 +172,9 @@
       "xrayUpdates": "Xray Updates",
       "xraySwitchClickDesk": "Choose carefully, as older versions may not be compatible with current configurations.",
       "updatePanel": "Update Panel",
+      "releaseNotesMore": "Show more",
+      "releaseNotesLoadMore": "Load older releases",
+      "releaseNotes": "What's new",
       "panelUpdateDesc": "This will update 3X-UI itself to the latest release and restart the panel service.",
       "panelUpdateDockerNotice": "This panel runs from a Docker image and cannot update itself in place. Pull your configured image and tag and recreate the container on the host, or update your source checkout and rebuild for build-based Compose.",
       "currentPanelVersion": "Current panel version",
@@ -1376,6 +1380,7 @@
         }
       },
       "awgImport": {
+        "existing": "Import existing AWG",
         "bannerTitle": "Existing AWG / tproxy found",
         "bannerBody": "This host has {count} unmanaged AmneziaWG or Telegram WEB proxy item(s) ({peers} peers). Review before importing — issued client configs will not change.",
         "review": "Review",
@@ -3144,6 +3149,9 @@
         "userPlaceholder": "Select users",
         "userEmpty": "No users available",
         "userLoadError": "Could not load users",
+        "clientPickHint": "Pick clients from the list (search works). AWG/WireGuard map to Source IP (tunnel /32); VLESS/VMess/… map to Xray user email. You can still type free values.",
+        "clientPickPlaceholder": "Search client email…",
+        "clientPickAwgNote": "AWG (routeThroughXray) has no Xray email — selected AWG clients are written as Source IPs automatically.",
         "inboundTags": "Inbound tags",
         "outboundTag": "Outbound tag",
         "balancerTag": "Balancer tag",
@@ -3159,6 +3167,9 @@
         "localOS": "Operating system",
         "localOSDesc": "The system Xray runs on. Useful for rules shared with several nodes.",
         "targetRequired": "Pick an outbound tag or a balancer tag",
+        "matchAllPreset": "Match all traffic",
+        "matchAllApplied": "Preset applied: rule now matches all domains (domain: wildcard). Pick an outbound tag below and save.",
+        "sourceAndUserWarning": "sourceIP and user are matched together (AND) - one connection never carries both: tunnel traffic (AWG/WG/qWDTT) has the tunnel IP and no user, proxied traffic (VLESS/...) has the user and its own source. To route one client over several protocols, create one rule per protocol.",
         "conditionRequired": "Add at least one condition, such as a domain, an IP or a port",
         "portInvalid": "Use ports and ranges from 0 to 65535, such as 53,443,1000-2000",
         "webhookUrl": "Webhook URL",
@@ -3665,16 +3676,17 @@
         "xrayOutbounds": "Xray outbounds"
       },
       "routeTesterSourceIP": "Source IP",
+      "routeTesterUser": "User (email)",
       "routeTesterAndNote": "Both fields are AND-ed by the core, and no real connection carries both: a tunnel leg has no user, a proxied leg does not dial from the tunnel IP. Test them separately, and use one rule per protocol."
     },
     "sponsors": {
       "title": "Sponsors",
-      "intro": "Companies that support 3X-UI development. Sponsored links open in a new tab.",
+      "intro": "People and projects that support LucX-UI development. Links open in a new tab.",
       "become": "Become a sponsor",
       "tag": "Sponsor",
       "visit": "Visit",
       "yourBrand": "Your brand here",
-      "yourBrandText": "Put your company in front of thousands of server admins who open 3X-UI every day."
+      "yourBrandText": "Put your name in front of thousands of server admins who open LucX-UI every day."
     },
     "plugins": {
       "title": "Plugin Manager",

@@ -70,6 +70,9 @@ export const NodeRecordSchema = z
     // Unique in the tree, where copies of a server share a GUID.
     key: z.string().optional(),
     parentKey: z.string().optional(),
+    // LUCX-HOOK: LucX capability from /panel/api/lucx/hello (heartbeat).
+    nodeType: z.string().optional(),
+    nodeFeatures: z.array(z.string()).optional(),
   })
   .loose();
 

@@ -144,6 +144,7 @@
   },
   "pages": {
     "login": {
+      "hello": "سلام",
       "title": "خوش‌آمدید",
       "loginAgain": "مدت زمان استفاده به‌اتمام‌رسیده، لطفا دوباره وارد شوید",
       "toasts": {
@@ -171,6 +172,9 @@
       "xrayUpdates": "به‌روزرسانی‌های Xray",
       "xraySwitchClickDesk": "لطفا بادقت انتخاب کنید. درصورت انتخاب نسخه قدیمی‌تر، امکان ناهماهنگی با پیکربندی فعلی وجود دارد",
       "updatePanel": "به‌روزرسانی پنل",
+      "releaseNotesMore": "Show more",
+      "releaseNotesLoadMore": "Load older releases",
+      "releaseNotes": "What's new",
       "panelUpdateDesc": "این عملیات 3X-UI را به آخرین نسخه به‌روزرسانی می‌کند و سرویس پنل را مجدداً راه‌اندازی می‌کند.",
       "panelUpdateDockerNotice": "این پنل از یک ایمیج Docker اجرا می‌شود و نمی‌تواند خودش را درجا به‌روزرسانی کند. ایمیج و تگ پیکربندی‌شده را روی میزبان دریافت (pull) و کانتینر را بازسازی کنید، یا برای Compose مبتنی بر ساخت، سورس را به‌روزرسانی و دوباره بیلد کنید.",
       "currentPanelVersion": "نسخه فعلی پنل",
@@ -1376,6 +1380,7 @@
         }
       },
       "awgImport": {
+        "existing": "Import existing AWG",
         "bannerTitle": "Existing AWG interfaces found",
         "bannerBody": "This host has {count} AmneziaWG interface(s) not managed by the panel ({peers} peers). Review before importing — issued client configs will not change.",
         "review": "Review",
@@ -3014,6 +3019,9 @@
         "userPlaceholder": "انتخاب کاربران",
         "userEmpty": "هیچ کاربری موجود نیست",
         "userLoadError": "بارگیری کاربران ناموفق بود",
+        "clientPickHint": "Pick clients from the list (search works). AWG/WireGuard map to Source IP (tunnel /32); VLESS/VMess/… map to Xray user email. You can still type free values.",
+        "clientPickPlaceholder": "Search client email…",
+        "clientPickAwgNote": "AWG (routeThroughXray) has no Xray email — selected AWG clients are written as Source IPs automatically.",
         "inboundTags": "تگ‌های ورودی",
         "outboundTag": "تگ خروجی",
         "balancerTag": "تگ بالانسر",
@@ -3029,6 +3037,9 @@
         "localOS": "سیستم‌عامل",
         "localOSDesc": "سیستمی که Xray روی آن اجرا می‌شود. برای قوانینی که بین چند نود مشترک‌اند مفید است.",
         "targetRequired": "یک تگ خروجی یا تگ بالانسر انتخاب کنید",
+        "matchAllPreset": "Match all traffic",
+        "matchAllApplied": "Preset applied: rule now matches all domains (domain: wildcard). Pick an outbound tag below and save.",
+        "sourceAndUserWarning": "sourceIP و user با هم (AND) ارزیابی می‌شوند - هیچ اتصالی هر دو را با هم ندارد: ترافیک تونل (AWG/WG/qWDTT) IP تونل دارد و user ندارد، ترافیک پروکسی (VLESS/…) user و IP مبدأ خودش را دارد. برای مسیریابی یک کلاینت از چند پروتکل، برای هر پروتکل یک قانون بسازید.",
         "conditionRequired": "حداقل یک شرط اضافه کنید، مثلاً دامنه، IP یا پورت",
         "portInvalid": "از پورت‌ها و بازه‌های ۰ تا ۶۵۵۳۵ استفاده کنید، مثل 53,443,1000-2000",
         "webhookUrl": "آدرس وب‌هوک",
@@ -3535,6 +3546,7 @@
         "xrayOutbounds": "Xray outbounds"
       },
       "routeTesterSourceIP": "IP مبدأ",
+      "routeTesterUser": "کاربر (ایمیل)",
       "routeTesterAndNote": "هر دو فیلد با AND ترکیب می‌شوند و هیچ اتصال واقعی هر دو را ندارد: پای تونل user ندارد و پای پروکسی از IP تونل شماره‌گیری نمی‌کند. آن‌ها را جداگانه آزموده کنید و برای هر پروتکل یک قانون بگذارید."
     },
     "hosts": {
@@ -3669,12 +3681,12 @@
     },
     "sponsors": {
       "title": "اسپانسرها",
-      "intro": "شرکت‌هایی که از توسعه‌ی 3X-UI حمایت می‌کنند. لینک‌های اسپانسر در تب جدید باز می‌شوند.",
+      "intro": "People and projects that support LucX-UI development. Links open in a new tab.",
       "become": "اسپانسر شوید",
       "tag": "اسپانسر",
       "visit": "مشاهده",
       "yourBrand": "جای برند شما",
-      "yourBrandText": "شرکت خود را جلوی چشم هزاران ادمین سروری بگذارید که هر روز 3X-UI را باز می‌کنند."
+      "yourBrandText": "Put your name in front of thousands of server admins who open LucX-UI every day."
     },
     "plugins": {
       "title": "Plugin Manager",

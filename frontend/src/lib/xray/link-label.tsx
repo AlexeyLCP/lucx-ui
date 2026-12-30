@@ -1,5 +1,8 @@
 import { Tag } from 'antd';
 import { Base64 } from '@/utils';
+// LUCX-HOOK: stored-block inflate for panel-minted vpn:// envelopes
+import { inflateStored } from '@/lib/awg/vpnuri';
+// END LUCX-HOOK
 
 /* Shared parsing + rendering for the "protocol / transport / security"
    labels shown above share links in the QR modal, the client info modal
@@ -27,8 +30,25 @@ const PROTOCOL_LABELS: Record<string, string> = {
   wg: 'WireGuard',
   tg: 'MTProto',
   vpn: 'AmneziaWG',
+  amneziawg: 'AmneziaWG',
+  awg: 'AmneziaWG (LucX)',
   tuic: 'TUIC',
   masque: 'MASQUE',
+  // LUCX-HOOK: tunnel / AWG share schemes
+  naive: 'Naive',
+  olcrtc: 'olcRTC',
+  qwdtt: 'qWDTT',
+  csqtt: 'CSQTT',
+  mrtt: 'MRTT',
+  masterdns: 'MasterDnsVPN',
+  aivpn: 'AIVPN',
+  openflux: 'OpenFlux',
+  wdtt: 'qWDTT',
+  mieru: 'mieru',
+  mierus: 'mieru',
+  tt: 'TrustTunnel',
+  anytls: 'AnyTLS',
+  webproxy: 'Telegram WEB',
 };
 
 const PROTOCOL_COLORS: Record<string, string> = {
@@ -41,8 +61,21 @@ const PROTOCOL_COLORS: Record<string, string> = {
   WireGuard: 'cyan',
   MTProto: 'blue',
   AmneziaWG: 'yellow',
+  'AmneziaWG (LucX)': 'yellow',
   TUIC: 'orange',
   MASQUE: 'red',
+  Naive: 'orange',
+  olcRTC: 'cyan',
+  qWDTT: 'gold',
+  CSQTT: 'gold',
+  MRTT: 'gold',
+  MasterDnsVPN: 'green',
+  OpenFlux: 'geekblue',
+  AIVPN: 'cyan',
+  mieru: 'geekblue',
+  TrustTunnel: 'purple',
+  AnyTLS: 'gold',
+  'Telegram WEB': 'blue',
 };
 
 const SECURITY_COLORS: Record<string, string> = {
@@ -59,13 +92,44 @@ const TAG_STYLE = { marginInlineEnd: 0, fontWeight: 600, letterSpacing: '0.3px' 
 // Reverse of inbound-link.ts's own toBase64Url — base64url (RFC 4648 §5, no
 // padding) back to the original unicode text, needed to read the remark/
 // endpoint back out of a vpn:// link's opaque payload below.
-function fromBase64Url(value: string): string {
+function bytesFromBase64Url(value: string): Uint8Array {
   const b64 = value.replace(/-/g, '+').replace(/_/g, '/');
   const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
   const binary = atob(padded);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return new TextDecoder().decode(bytes);
+  return bytes;
+}
+
+function isQCompress(bytes: Uint8Array): boolean {
+  if (bytes.length < 6) return false;
+  return bytes[4] === 0x78 && [0x01, 0x5e, 0x9c, 0xda].includes(bytes[5]);
+}
+
+// LucX vpn:// is qCompress(JSON); upstream amneziawg is plain .conf text.
+// Never TextDecoder the compressed envelope - that is the client-card mojibake.
+function vpnLinkPlaintext(payload: string): string {
+  const bytes = bytesFromBase64Url(payload);
+  if (isQCompress(bytes)) {
+    // LUCX-HOOK: panel-minted envelopes use stored-block zlib - inflate them
+    // synchronously so labels keep the remark/port; Go-side envelopes degrade.
+    const inflated = inflateStored(bytes);
+    if (!inflated) return '';
+    const text = new TextDecoder().decode(inflated);
+    if (text.includes('\uFFFD')) return '';
+    return text.trimStart().startsWith('{') ? text : '';
+    // END LUCX-HOOK
+  }
+  const text = new TextDecoder().decode(bytes);
+  if (text.includes('\uFFFD')) return '';
+  if (
+    !text.includes('[Interface]') &&
+    !text.includes('[Peer]') &&
+    !text.trimStart().startsWith('{')
+  ) {
+    return '';
+  }
+  return text;
 }
 
 // Hysteria2 lets the authority carry a hop list ("host:123,5000-6000"), which URL refuses as a port.
@@ -82,9 +146,18 @@ const HOP_PORT_AUTHORITY = /^([a-z0-9]+:\/\/[^/?#]*:)(\d+(?:[,-]\d+)+)(?=[/?#]|$
    into the body a client app imports, so there is nothing to strip here. */
 export function parseLinkParts(link: string): LinkParts | null {
   const trimmed = link.trim();
-  const scheme = /^([a-z0-9]+):\/\//i.exec(trimmed)?.[1]?.toLowerCase() ?? '';
+  const scheme = /^([a-z0-9+.-]+):\/\//i.exec(trimmed)?.[1]?.toLowerCase() ?? '';
   if (!scheme) return null;
-  const protocol = PROTOCOL_LABELS[scheme] ?? scheme.charAt(0).toUpperCase() + scheme.slice(1);
+  // LUCX-HOOK: naive+https://user:pass@host:port#email
+  if (scheme === 'naive+https' || scheme === 'naive+http') {
+    return parseNaiveLink(trimmed, scheme.endsWith('https') ? 'HTTPS' : 'HTTP');
+  }
+  const baseScheme = scheme.includes('+') ? scheme.split('+')[0] : scheme;
+  const protocol =
+    (/^https:\/\/t\.me\/webproxy\?/i.test(trimmed) ? PROTOCOL_LABELS.webproxy : undefined) ??
+    PROTOCOL_LABELS[baseScheme] ??
+    PROTOCOL_LABELS[scheme] ??
+    scheme.charAt(0).toUpperCase() + scheme.slice(1);
   let network = '';
   let security = '';
   let remark = '';
@@ -105,18 +178,67 @@ export function parseLinkParts(link: string): LinkParts | null {
       /* unparseable payload, fall back to protocol only */
     }
   } else if (scheme === 'vpn') {
-    /* AmneziaWG's vpn:// links are base64url of a plain .conf text (matching
-       the real AmneziaVPN app's own share-link scheme), not a structured URL
-       — there's no query string or #hash to read a remark/port from without
-       corrupting the payload the app itself needs to decode. The remark and
-       endpoint are still in there as plain .conf lines, though, so pull them
-       back out directly. */
     try {
-      const cfgText = fromBase64Url(trimmed.slice('vpn://'.length));
-      remark = /^#\s?(.*)$/m.exec(cfgText)?.[1]?.trim() ?? '';
-      port = /^Endpoint\s*=\s*.+:(\d+)\s*$/m.exec(cfgText)?.[1] ?? '';
+      const cfgText = vpnLinkPlaintext(trimmed.slice('vpn://'.length));
+      if (cfgText.trimStart().startsWith('{')) {
+        const env = JSON.parse(cfgText) as {
+          description?: string;
+          containers?: { awg?: { port?: string | number } }[];
+        };
+        remark = typeof env.description === 'string' ? env.description : '';
+        // LUCX-HOOK: the JSON container carries the endpoint port in
+        // containers[0].awg.port - surface it like the raw .conf branch does.
+        const envPort = env.containers?.[0]?.awg?.port;
+        if (envPort != null && String(envPort) !== '') port = String(envPort);
+        // END LUCX-HOOK
+      } else if (cfgText) {
+        remark = /^#\s?(.*)$/m.exec(cfgText)?.[1]?.trim() ?? '';
+        port = /^Endpoint\s*=\s*.+:(\d+)\s*$/m.exec(cfgText)?.[1] ?? '';
+      }
     } catch {
       /* unparseable payload, fall back to protocol only */
+    }
+  } else if (scheme === 'olcrtc') {
+    const body = trimmed.slice('olcrtc://'.length);
+    const hashIdx = body.indexOf('#');
+    const main = hashIdx >= 0 ? body.slice(0, hashIdx) : body;
+    const at = main.lastIndexOf('@');
+    remark = at >= 0 ? main.slice(at + 1) : main;
+  } else if (scheme === 'anytls') {
+    try {
+      const url = new URL(trimmed);
+      port = url.port || '';
+      remark = url.hostname || '';
+    } catch {
+      remark = '';
+    }
+  } else if (scheme === 'qwdtt' || scheme === 'wdtt') {
+    try {
+      const url = new URL(trimmed.replace(/^wdtt:/i, 'qwdtt:'));
+      remark = url.searchParams.get('name') || url.searchParams.get('peer') || '';
+    } catch {
+      remark = '';
+    }
+  } else if (scheme === 'csqtt') {
+    try {
+      const url = new URL(trimmed);
+      remark = url.searchParams.get('host') || '';
+      port = url.searchParams.get('peer') || '';
+    } catch {
+      remark = '';
+    }
+  } else if (scheme === 'amneziawg') {
+    try {
+      const url = new URL(trimmed);
+      port = url.port || '';
+      const hash = url.hash.replace(/^#/, '');
+      try {
+        remark = decodeURIComponent(hash);
+      } catch {
+        remark = hash;
+      }
+    } catch {
+      /* fall back */
     }
   } else {
     let hopPorts = '';
@@ -156,6 +278,41 @@ export function parseLinkParts(link: string): LinkParts | null {
     protocol,
     network: network.toUpperCase(),
     security: security.toUpperCase(),
+    remark: remark.trim(),
+    port,
+  };
+}
+
+/** Parse naive+https://user:pass@host:port#remark into LinkParts. */
+function parseNaiveLink(link: string, security: string): LinkParts {
+  let remark = '';
+  let port = '';
+  // Strip naive+ so URL() can parse https://...
+  const rest = link.replace(/^naive\+/i, '');
+  try {
+    const url = new URL(rest);
+    port = url.port || (security === 'HTTPS' ? '443' : '80');
+    if (port === '443' || port === '80') port = '';
+    const hash = url.hash.replace(/^#/, '');
+    try {
+      remark = decodeURIComponent(hash);
+    } catch {
+      remark = hash;
+    }
+  } catch {
+    const hashIdx = link.indexOf('#');
+    if (hashIdx >= 0) {
+      try {
+        remark = decodeURIComponent(link.slice(hashIdx + 1));
+      } catch {
+        remark = link.slice(hashIdx + 1);
+      }
+    }
+  }
+  return {
+    protocol: 'Naive',
+    network: '',
+    security,
     remark: remark.trim(),
     port,
   };
@@ -209,17 +366,17 @@ const PROTOCOL_RANK: Record<string, number> = {
   AmneziaWG: 11,
   olcRTC: 12,
   qWDTT: 13,
-  csqtt: 14,
+  CSQTT: 14,
   mieru: 15,
   TrustTunnel: 16,
-  openflux: 17,
-  masterdns: 18,
-  mrtt: 19,
-  aivpn: 20,
+  OpenFlux: 17,
+  MasterDnsVPN: 18,
+  MRTT: 19,
+  AIVPN: 20,
   tproxy: 21,
   cover: 22,
   gateway: 23,
-  wgosocks: 24,
+  Wgosocks: 24,
 };
 
 export function displaySubLinks(links: string[]): DisplaySubLink[] {

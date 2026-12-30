@@ -22,7 +22,7 @@ import { HappLinkResultSchema } from '@/generated/zod';
 // LUCX-HOOK: AWG export version select
 import { awgVersionAtLeast, awgVersionCeiling, isPostQuantumLink } from '@/lib/xray/inbound-link';
 import type { AwgVersion } from '@/lib/xray/inbound-link';
-import { LinkTags, linkMetaText, parseLinkParts } from '@/lib/xray/link-label';
+import { LinkTags, linkMetaText, displaySubLinks } from '@/lib/xray/link-label';
 import { QrPanel } from '@/pages/inbounds/qr';
 import { fitsInQrCode } from '@/pages/inbounds/qr/capacity';
 import {
@@ -566,8 +566,7 @@ function ClientQrModalContent({
         children: <QrPanel value={subJsonLink} remark={`${client?.email || ''} — JSON`} />,
       });
     }
-    links.forEach((link, idx) => {
-      const parts = parseLinkParts(link);
+    displaySubLinks(links).forEach(({ link, parts }, idx) => {
       const meta = parts ? linkMetaText(parts) : '';
       const label: React.ReactNode = parts ? (
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -816,6 +815,19 @@ function ClientQrModalContent({
       onCancel={() => onOpenChange(false)}
     >
       <Spin aria-live="off" spinning={loading}>
+        {/* LUCX-HOOK: kernel WG hint - only when no device keys exist either. */}
+        {client &&
+          plainWgInbounds.length > 0 &&
+          !client.privateKey &&
+          !wireguardDevices.data &&
+          !/^[A-Za-z0-9+/]{43}=$/.test(client.password || '') && (
+            <Alert
+              type="info"
+              showIcon
+              style={{ marginBottom: 12 }}
+              title={t('pages.xray.wireguard.kernelPrivateKeyMissing')}
+            />
+          )}
         {!client?.subId && !loading && (
           <div style={{ padding: 24, textAlign: 'center', opacity: 0.6 }}>
             {t('pages.clients.noSubId')}

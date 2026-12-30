@@ -36,14 +36,29 @@ describe('ExternalShareLinkValueSchema', () => {
     expect(ExternalShareLinkValueSchema.safeParse(value).success).toBe(true);
   });
 
-  it.each(['invalid-link', 'https://example.com/sub', 'VLESS://id@example.com:443', 'vless:id'])(
-    'refuses %j',
-    (value) => {
-      expect(ExternalShareLinkValueSchema.safeParse(value).error?.issues[0].message).toBe(
-        'pages.clients.externalLinkInvalid',
-      );
-    },
-  );
+  it.each([
+    'happ://routing/add/x',
+    'incy://subscription/abc',
+    'throne://route/abc',
+    'v2rayng://import/abc',
+    'v2rayn://import/abc',
+    '  HAPP://routing/add/x  ',
+  ])('accepts client directive %j as the server does', (value) => {
+    expect(ExternalShareLinkValueSchema.safeParse(value).success).toBe(true);
+  });
+
+  it.each([
+    'invalid-link',
+    'https://example.com/sub',
+    'VLESS://id@example.com:443',
+    'vless:id',
+    'happ://',
+    'incy://   ',
+  ])('refuses %j', (value) => {
+    expect(ExternalShareLinkValueSchema.safeParse(value).error?.issues[0].message).toBe(
+      'pages.clients.externalLinkInvalid',
+    );
+  });
 
   it('validates a whole form synchronously', () => {
     const row = {

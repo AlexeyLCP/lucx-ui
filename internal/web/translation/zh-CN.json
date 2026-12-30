@@ -144,6 +144,7 @@
   },
   "pages": {
     "login": {
+      "hello": "你好",
       "title": "欢迎",
       "loginAgain": "登录时效已过，请重新登录",
       "toasts": {
@@ -171,6 +172,9 @@
       "xrayUpdates": "Xray 更新",
       "xraySwitchClickDesk": "请谨慎选择，因为较旧版本可能与当前配置不兼容",
       "updatePanel": "更新面板",
+      "releaseNotesMore": "Show more",
+      "releaseNotesLoadMore": "Load older releases",
+      "releaseNotes": "What's new",
       "panelUpdateDesc": "这将把 3X-UI 更新到最新版本并重启面板服务。",
       "panelUpdateDockerNotice": "此面板运行于 Docker 镜像中，无法原地自行更新。请在宿主机上拉取已配置的镜像和标签并重新创建容器，若使用基于构建的 Compose，请更新源码并重新构建。",
       "currentPanelVersion": "当前面板版本",
@@ -1376,6 +1380,7 @@
         }
       },
       "awgImport": {
+        "existing": "Import existing AWG",
         "bannerTitle": "Existing AWG interfaces found",
         "bannerBody": "This host has {count} AmneziaWG interface(s) not managed by the panel ({peers} peers). Review before importing — issued client configs will not change.",
         "review": "Review",
@@ -3014,6 +3019,9 @@
         "userPlaceholder": "选择用户",
         "userEmpty": "暂无可用用户",
         "userLoadError": "无法加载用户",
+        "clientPickHint": "Pick clients from the list (search works). AWG/WireGuard map to Source IP (tunnel /32); VLESS/VMess/… map to Xray user email. You can still type free values.",
+        "clientPickPlaceholder": "Search client email…",
+        "clientPickAwgNote": "AWG (routeThroughXray) has no Xray email — selected AWG clients are written as Source IPs automatically.",
         "inboundTags": "入站标签",
         "outboundTag": "出站标签",
         "balancerTag": "均衡器标签",
@@ -3029,6 +3037,9 @@
         "localOS": "操作系统",
         "localOSDesc": "运行 Xray 的系统。适用于在多个节点间共享的规则。",
         "targetRequired": "请选择出站标签或均衡器标签",
+        "matchAllPreset": "Match all traffic",
+        "matchAllApplied": "Preset applied: rule now matches all domains (domain: wildcard). Pick an outbound tag below and save.",
+        "sourceAndUserWarning": "sourceIP 和 user 是 AND 关系 - 一条连接永远不会同时具有两者：隧道流量（AWG/WG/qWDTT）只有隧道 IP 没有 user，代理流量（VLESS/…）只有 user 和它自己的 source。要让一个客户端走多个协议，请为每个协议建一条规则。",
         "conditionRequired": "请至少添加一个条件，例如域名、IP 或端口",
         "portInvalid": "请使用 0 到 65535 的端口和范围，例如 53,443,1000-2000",
         "webhookUrl": "Webhook URL",
@@ -3535,6 +3546,7 @@
         "xrayOutbounds": "Xray outbounds"
       },
       "routeTesterSourceIP": "源 IP",
+      "routeTesterUser": "用户（邮箱）",
       "routeTesterAndNote": "两个字段按 AND 组合，而真实连接不会同时具备两者：隧道侧没有 user，代理侧也不是从隧道 IP 发起。请分开测试，并为每个协议各建一条规则。"
     },
     "hosts": {
@@ -3669,12 +3681,12 @@
     },
     "sponsors": {
       "title": "赞助商",
-      "intro": "支持 3X-UI 开发的公司。赞助链接将在新标签页中打开。",
+      "intro": "People and projects that support LucX-UI development. Links open in a new tab.",
       "become": "成为赞助商",
       "tag": "赞助",
       "visit": "访问",
       "yourBrand": "您的品牌展示位",
-      "yourBrandText": "让每天打开 3X-UI 的数千名服务器管理员看到您的公司。"
+      "yourBrandText": "Put your name in front of thousands of server admins who open LucX-UI every day."
     },
     "plugins": {
       "title": "Plugin Manager",

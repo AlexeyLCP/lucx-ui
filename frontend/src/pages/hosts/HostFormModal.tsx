@@ -466,6 +466,7 @@ function HostFormSession({
       cancelText={t('cancel')}
       destroyOnHidden
       width={isMobile ? '95vw' : 760}
+      styles={{ body: { maxHeight: 'min(70vh, 70dvh)', overflowY: 'auto', overflowX: 'hidden' } }}
     >
       {messageContextHolder}
       {modalContextHolder}

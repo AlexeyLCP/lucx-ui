@@ -10,10 +10,11 @@ on:
       - ".nvmrc"
       - "Makefile"
       - "install.sh"
-      - "deploy/test/installer-panel-port.sh"
+      - "deploy/test/installer-panel-port.sh" # LUCX-HOOK: keep the trigger
       - "deploy/postgres-maintenance/**"
       - "scripts/install-postgres-maintenance.sh"
       - "scripts/test/postgres-maintenance-systemd.sh"
+      - ".github/workflows/**" # LUCX-HOOK: lucx CI bits
       - ".github/workflows/ci.yml"
       - "x-ui.sh"
       - "scripts/lib/ip-ssl.sh"
@@ -35,10 +36,11 @@ on:
       - ".nvmrc"
       - "Makefile"
       - "install.sh"
-      - "deploy/test/installer-panel-port.sh"
+      - "deploy/test/installer-panel-port.sh" # LUCX-HOOK: keep the trigger
       - "deploy/postgres-maintenance/**"
       - "scripts/install-postgres-maintenance.sh"
       - "scripts/test/postgres-maintenance-systemd.sh"
+      - ".github/workflows/**" # LUCX-HOOK: lucx CI bits
       - ".github/workflows/ci.yml"
       - "x-ui.sh"
       - "scripts/lib/ip-ssl.sh"

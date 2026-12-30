@@ -148,7 +148,38 @@ describe('InboundFormModal', () => {
     // Spot-check a protocol-distinguishing field that must appear after the switch.
     expect(labelsByProto.shadowsocks).toContain('Encryption method');
     expect(labelsByProto.vless).not.toContain('Encryption method');
-  }, 30000); // iterates every protocol, re-rendering a heavy modal each time — slow on CI runners
+  }, 30000); // iterates every protocol, re-rendering a heavy modal each time - slow on CI runners
+
+  // LUCX-HOOK: Telegram WEB backends collapse onto one stored protocol (lucx).
+  it('selects both Telegram WEB backends as one stored protocol', async () => {
+    renderModal();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    chooseProtocol('Telegram WEB proxy Legacy');
+    chooseProtocol('Telegram WEB proxy MTProto Zig');
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    fireEvent.click(screen.getByRole('tab', { name: 'Protocol' }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole('radio', { name: 'MTProto Zig (new WEB relay)' }).closest('label')
+          ?.className,
+      ).toContain('checked'),
+    );
+    fireEvent.change(screen.getByPlaceholderText('proxy.example.com'), {
+      target: { value: 'proxy.example.com' },
+    });
+    const post = vi.mocked(HttpUtil.post);
+    post.mockClear();
+    fireEvent.click(primaryButton());
+    const isAdd = ([url]: unknown[]) => url === '/panel/api/inbounds/add';
+    await waitFor(() => expect(post.mock.calls.some(isAdd)).toBe(true));
+    const payload = post.mock.calls.find(isAdd)![1] as { protocol: string; settings: string };
+    expect(payload.protocol).toBe('tproxy');
+    expect(JSON.parse(payload.settings).backend).toBe('mtproto-zig');
+  });
 
   it('preserves custom share address strategy when editing a local inbound', async () => {
     renderWithProviders(

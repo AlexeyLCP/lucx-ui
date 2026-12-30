@@ -3,6 +3,7 @@ import { ColorUtils, ClipboardManager, FileManager } from '@/utils';
 import { Protocols } from '@/schemas/primitives';
 import { coerceInboundJsonField } from '@/models/dbinbound';
 import { canEnableTlsFlow, isSS2022 as isSS2022Helper } from '@/lib/xray/protocol-capabilities';
+import { fetchSubscriptionBody, isAmneziaVpnUrl } from '@/lib/sub/fetchBody';
 
 import type { ClientSetting, ClientStats, DBInboundLike, InboundInfo } from './types';
 
@@ -15,10 +16,26 @@ const LINK_PROTOCOLS: ReadonlySet<string> = new Set([
   Protocols.MTPROTO,
   Protocols.TUIC,
   Protocols.MASQUE,
+  Protocols.QWDTT, // LUCX-HOOK: single-credential qwdtt://
+  Protocols.CSQTT, // LUCX-HOOK: single-credential csqtt://
+  Protocols.MASTERDNS, // LUCX-HOOK: single masterdns:// (client-config wrapper)
+  Protocols.OPENFLUX, // LUCX-HOOK: single openflux://
+  Protocols.OLCRTC, // LUCX-HOOK: single-credential olcrtc://
 ]);
 
 export function hasShareLink(protocol: string): boolean {
   return LINK_PROTOCOLS.has(protocol);
+}
+
+// Single-credential tunnel sidecars: no clients to attach; one share URI.
+export function isSingleCredTunnel(protocol: string): boolean {
+  return (
+    protocol === Protocols.QWDTT ||
+    protocol === Protocols.CSQTT ||
+    protocol === Protocols.MASTERDNS ||
+    protocol === Protocols.OPENFLUX ||
+    protocol === Protocols.OLCRTC
+  );
 }
 
 function readHeader(headers: unknown, name: string): string {
@@ -145,10 +162,18 @@ export function buildInboundInfo(dbInbound: DBInboundLike): InboundInfo {
   };
 }
 
-export function copyText(value: unknown, t: (k: string) => string) {
-  ClipboardManager.copyText(String(value ?? '')).then((ok) => {
+export async function copyText(value: unknown, t: (k: string) => string) {
+  const raw = String(value ?? '');
+  if (!raw) return;
+  try {
+    // vpn:// row stores the HTTPS subscription URL; copy the response body
+    // (real vpn:// payload) so Amnezia / clipboard match the tag.
+    const text = isAmneziaVpnUrl(raw) ? await fetchSubscriptionBody(raw) : raw;
+    const ok = await ClipboardManager.copyText(text);
     if (ok) getMessage().success(t('copied'));
-  });
+  } catch (e) {
+    getMessage().error(e instanceof Error && e.message ? e.message : t('somethingWentWrong'));
+  }
 }
 
 export function downloadText(content: string, filename: string) {

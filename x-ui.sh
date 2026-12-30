@@ -622,11 +622,14 @@ ip_ssl_transaction() (
     cd -- "$state" || return 1
     if [[ "$action" == issue ]]; then
         [[ -z "$ipv6" ]] || domains+=(-d "$ipv6")
-        if ! "$acme" --issue "${scope[@]}" "${domains[@]}" --keylength ec-256 --standalone "${IP_SSL_LISTEN_ARGS[@]}" \
-            --server letsencrypt --certificate-profile shortlived --days 6 --httpport "$port" --force; then
+        # LUCX-HOOK: ACME listens on a loopback port with :80 forwarded by LucX
+        # (bin/lucx-acme.sh); without it LUCX_ACME_ARGS is empty and this is plain standalone.
+        if ! LUCX_ACME_LISTEN_PORT="$port" "$acme" --issue "${scope[@]}" "${domains[@]}" --keylength ec-256 --standalone "${IP_SSL_LISTEN_ARGS[@]}" \
+            --server letsencrypt --certificate-profile shortlived --days 6 --httpport "$port" ${LUCX_ACME_ARGS[@]+"${LUCX_ACME_ARGS[@]}"} --force; then
             printf 'IP certificate issuance failed. Check external port 80 on each selected address.\n' >&2
             return 1
         fi
+        # END LUCX-HOOK
     else
         rc=0
         local -a force=()

@@ -1,8 +1,10 @@
 import { describe, it, expect } from 'vitest';
 
-import { parseLinkParts, linkMetaText } from '@/lib/xray/link-label';
+import { parseLinkParts, linkMetaText, displaySubLinks } from '@/lib/xray/link-label';
 import { genAmneziaWGLink } from '@/lib/xray/inbound-link';
 import type { AmneziawgInboundSettings } from '@/schemas/protocols/inbound/amneziawg';
+import { OlcrtcConfigSchema } from '@/schemas/tunnel';
+import { OlcrtcInboundSettingsSchema } from '@/schemas/protocols/inbound/olcrtc';
 
 // The panel shows the subscription's remark verbatim. Per-client traffic/expiry
 // info is rendered only into the body a client app imports (backend, first link
@@ -125,4 +127,80 @@ describe('link-label parseLinkParts', () => {
     expect(parts?.port).toBe('8443');
     expect(parts?.remark).toBe('tuic-remark');
   });
+
+  it('labels Telegram WEB proxy links', () => {
+    expect(parseLinkParts('https://t.me/webproxy?server=example.com&secret=abc')?.protocol).toBe(
+      'Telegram WEB',
+    );
+  });
+
+  it('labels a naive+https share link as Naive with HTTPS and remark', () => {
+    const parts = parseLinkParts('naive+https://nxabc:pass@n.example.com:8443#alice@example.com');
+    expect(parts?.protocol).toBe('Naive');
+    expect(parts?.security).toBe('HTTPS');
+    expect(parts?.remark).toBe('alice@example.com');
+    expect(parts?.port).toBe('8443');
+  });
+
+  it('omits the default HTTPS port from naive link meta', () => {
+    const parts = parseLinkParts('naive+https://u:p@n.example.com#client1');
+    expect(parts?.protocol).toBe('Naive');
+    expect(parts?.port).toBe('');
+    expect(parts && linkMetaText(parts)).toBe('client1');
+  });
+
+  it('labels olcrtc, qwdtt and csqtt share URIs', () => {
+    expect(parseLinkParts('olcrtc://jitsi?datachannel@https://meet.jit.si/r#aabb')?.protocol).toBe(
+      'olcRTC',
+    );
+    expect(parseLinkParts('qwdtt://config?name=Home&peer=1.2.3.4%3A56000&pass=x')?.protocol).toBe(
+      'qWDTT',
+    );
+    expect(parseLinkParts('csqtt://connect?v=2&host=1.2.3.4&peer=46000&password=x')?.protocol).toBe(
+      'CSQTT',
+    );
+  });
+
+  it('does not treat a LucX qCompress vpn:// envelope as a .conf remark', () => {
+    const raw = Uint8Array.from([
+      0, 0, 0, 16, 0x78, 0x9c, 0xff, 0x23, 0x20, 0x62, 0x61, 0x64, 0xfe, 0x00,
+    ]);
+    let bin = '';
+    for (const b of raw) bin += String.fromCharCode(b);
+    const link = `vpn://${btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
+    const parts = parseLinkParts(link);
+    expect(parts?.protocol).toBe('AmneziaWG');
+    expect(parts?.remark).toBe('');
+    expect(parts?.port).toBe('');
+    expect(parts?.remark).not.toMatch(/\uFFFD/);
+  });
+
+  it('displaySubLinks labels vpn:// from the preceding amneziawg:// and groups by protocol', () => {
+    const rows = displaySubLinks([
+      'vless://u@h:443?type=tcp&security=reality#DE-satx',
+      'amneziawg://k@10.0.0.1:51820?publickey=x#NL-ams',
+      'vpn://e30',
+      'vless://u@h:443?type=xhttp&security=reality#CH-switz',
+      'amneziawg://k@10.0.0.2:51821#DE-awg',
+      'vpn://e30',
+    ]);
+    expect(rows.map((r) => r.parts?.protocol)).toEqual([
+      'Vless',
+      'Vless',
+      'AmneziaWG',
+      'AmneziaWG',
+    ]);
+    expect(rows.map((r) => r.parts?.remark)).toEqual(['DE-satx', 'CH-switz', 'NL-ams', 'DE-awg']);
+    expect(rows.filter((r) => r.link.startsWith('amneziawg://'))).toHaveLength(0);
+    expect(rows.filter((r) => r.link.startsWith('vpn://'))).toHaveLength(2);
+  });
+});
+
+// LucX regression: every olcRTC room provider the UI offers must parse in both
+// the inbound settings schema and the tunnel core config schema.
+it('accepts all new olcRTC providers in inbound and tunnel settings', () => {
+  for (const provider of ['vkcalls', 'mtslink', 'salutejazz', 'dion', 'ktalk', 'vkteams']) {
+    expect(OlcrtcInboundSettingsSchema.parse({ provider }).provider).toBe(provider);
+    expect(OlcrtcConfigSchema.parse({ provider }).provider).toBe(provider);
+  }
 });

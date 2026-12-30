@@ -10,6 +10,11 @@ import { InfinityIcon } from '@/components/ui';
 import { useDatepicker } from '@/hooks/useDatepicker';
 import { delayedDaysLabel } from '@/lib/clients/delayed-start';
 import { wireguardServerPublicKey } from '@/lib/xray/inbound-link';
+// LUCX-HOOK: lucx protocol labels + sub links + per-inbound links
+import { protocolLabel } from '@/lib/xray/protocol-label';
+import { buildSubLinks } from '@/lib/sub/links';
+import { fetchInboundLinks } from '@/api/shareLinks';
+// END LUCX-HOOK
 import MixedProxyLinks from './MixedProxyLinks';
 import { infoLinkInput, tunnelInfoOutputs } from './peerLinks';
 
@@ -19,6 +24,7 @@ import {
   downloadText,
   formatIpInfo,
   hasShareLink,
+  isSingleCredTunnel,
   peerConfFileName,
   statsColor,
 } from './helpers';
@@ -53,8 +59,12 @@ export default function InboundInfoModal({
   const [clientStats, setClientStats] = useState<ClientStats | null>(null);
   const [peerConfigs, setPeerConfigs] = useState<string[][]>([]);
   const [peerLinks, setPeerLinks] = useState<string[][]>([]);
+  const [linksById, setLinksById] = useState<{ id: number; links: string[] } | null>(null);
   const [subLink, setSubLink] = useState('');
   const [subJsonLink, setSubJsonLink] = useState('');
+  const [subClashLink, setSubClashLink] = useState('');
+  const [subAwgLink, setSubAwgLink] = useState('');
+  const [subAwgVpnLink, setSubAwgVpnLink] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [clientIpsArray, setClientIpsArray] = useState<string[]>([]);
   const [clientIpsText, setClientIpsText] = useState('');
@@ -163,19 +173,36 @@ export default function InboundInfoModal({
     setPeerConfigs(outputs.configs);
     setPeerLinks(outputs.links);
 
-    if (clientSet?.subId) {
-      setSubLink((subSettings?.subURI || '') + clientSet.subId);
-      setSubJsonLink(
-        subSettings?.subJsonEnable ? (subSettings?.subJsonURI || '') + clientSet.subId : '',
-      );
-    } else {
-      setSubLink('');
-      setSubJsonLink('');
+    {
+      const L = buildSubLinks(subSettings, clientSet?.subId);
+      setSubLink(L.sub);
+      setSubJsonLink(L.json);
+      setSubClashLink(L.clash);
+      setSubAwgLink(L.amnezia);
+      setSubAwgVpnLink(L.amneziaVpn);
     }
 
     setClientIpsArray([]);
     setClientIpsText('');
   }
+
+  useEffect(() => {
+    if (!open || !dbInbound || !hasShareLink(dbInbound.protocol)) return;
+    const id = dbInbound.id;
+    let cancelled = false;
+    fetchInboundLinks(id)
+      .then((list) => {
+        if (!cancelled) setLinksById({ id, links: list });
+      })
+      .catch(() => {
+        if (!cancelled) setLinksById({ id, links: [] });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, dbInbound]);
+
+  const links = linksById && linksById.id === dbInbound?.id ? linksById.links : [];
 
   useEffect(() => {
     if (!open || !ipLimitEnable || !(clientSettings?.limitIp && clientSettings.limitIp > 0)) return;
@@ -239,7 +266,10 @@ export default function InboundInfoModal({
   const encryptionLabel = (inbound?.settings?.encryption as string) || '';
   const serverNameLabel = inbound?.serverName || '';
   const showClientTab = !!clientSettings;
-  const showSubscriptionTab = !!(subSettings?.enable && clientSettings?.subId);
+  const showSubscriptionTab = !!(
+    clientSettings?.subId &&
+    (subLink || subJsonLink || subClashLink || subAwgLink || subAwgVpnLink)
+  );
 
   if (!dbInbound || !inbound) {
     return (
@@ -480,6 +510,29 @@ export default function InboundInfoModal({
         </>
       )}
 
+      {/* LUCX-HOOK: per-inbound share links (server-rendered) */}
+      {hasShareLink(dbInbound.protocol) && links.length > 0 && (
+        <>
+          <Divider>{t('pages.inbounds.copyLink')}</Divider>
+          {links.map((link, idx) => (
+            <div key={idx} className="link-panel">
+              <div className="link-panel-header">
+                <Tag color="green">Link {idx + 1}</Tag>
+                <Tooltip title={t('copy')}>
+                  <Button
+                    size="small"
+                    icon={<CopyOutlined aria-hidden />}
+                    aria-label={t('copy')}
+                    onClick={() => copyText(link, t)}
+                  />
+                </Tooltip>
+              </div>
+              <code className="link-panel-text">{link}</code>
+            </div>
+          ))}
+        </>
+      )}
+
       {showSubscriptionTab && (
         <>
           <Divider>{t('subscription.title')}</Divider>
@@ -527,6 +580,75 @@ export default function InboundInfoModal({
               </a>
             </div>
           )}
+          {subClashLink && (
+            <div className="link-panel">
+              <div className="link-panel-header">
+                <Tag color="gold">CLASH</Tag>
+                <Tooltip title={t('copy')}>
+                  <Button
+                    size="small"
+                    icon={<CopyOutlined aria-hidden />}
+                    aria-label={t('copy')}
+                    onClick={() => copyText(subClashLink, t)}
+                  />
+                </Tooltip>
+              </div>
+              <a
+                href={subClashLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="link-panel-anchor"
+              >
+                {subClashLink}
+              </a>
+            </div>
+          )}
+          {subAwgLink && (
+            <div className="link-panel">
+              <div className="link-panel-header">
+                <Tag color="magenta">AMNEZIA</Tag>
+                <Tooltip title={t('copy')}>
+                  <Button
+                    size="small"
+                    icon={<CopyOutlined aria-hidden />}
+                    aria-label={t('copy')}
+                    onClick={() => copyText(subAwgLink, t)}
+                  />
+                </Tooltip>
+              </div>
+              <a
+                href={subAwgLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="link-panel-anchor"
+              >
+                {subAwgLink}
+              </a>
+            </div>
+          )}
+          {subAwgVpnLink && (
+            <div className="link-panel">
+              <div className="link-panel-header">
+                <Tag color="volcano">vpn://</Tag>
+                <Tooltip title={t('copy')}>
+                  <Button
+                    size="small"
+                    icon={<CopyOutlined aria-hidden />}
+                    aria-label={t('copy')}
+                    onClick={() => copyText(subAwgVpnLink, t)}
+                  />
+                </Tooltip>
+              </div>
+              <a
+                href={subAwgVpnLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="link-panel-anchor"
+              >
+                {subAwgVpnLink}
+              </a>
+            </div>
+          )}
         </>
       )}
     </>
@@ -538,7 +660,7 @@ export default function InboundInfoModal({
         <div className="info-row">
           <dt>{t('pages.inbounds.protocol')}</dt>
           <dd>
-            <Tag color="purple">{dbInbound.protocol}</Tag>
+            <Tag color="purple">{protocolLabel(dbInbound.protocol)}</Tag>
           </dd>
         </div>
         <div className="info-row">
@@ -1114,6 +1236,29 @@ export default function InboundInfoModal({
                   ),
               )}
             </Fragment>
+          ))}
+        </>
+      )}
+
+      {/* LUCX-HOOK: qWDTT/CSQTT/MasterDNS/OpenFlux/olcRTC — no clients tab; share URI lives on inbound tab */}
+      {isSingleCredTunnel(dbInbound.protocol) && links.length > 0 && (
+        <>
+          <Divider>{t('pages.inbounds.copyLink')}</Divider>
+          {links.map((link, idx) => (
+            <div key={idx} className="link-panel">
+              <div className="link-panel-header">
+                <Tag color="green">{dbInbound.protocol}</Tag>
+                <Tooltip title={t('copy')}>
+                  <Button
+                    size="small"
+                    icon={<CopyOutlined aria-hidden />}
+                    aria-label={t('copy')}
+                    onClick={() => copyText(link, t)}
+                  />
+                </Tooltip>
+              </div>
+              <code className="link-panel-text">{link}</code>
+            </div>
           ))}
         </>
       )}

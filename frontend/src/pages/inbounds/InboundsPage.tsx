@@ -29,11 +29,14 @@ import { NODE_ELIGIBLE_PROTOCOLS } from '@/lib/xray/node-protocols';
 import {
   genAmneziaWGConfigs,
   genAmneziaWGLinks,
+  genAwgConfigs,
   genWireguardConfigs,
   genWireguardLinks,
   preferPublicHost,
 } from '@/lib/xray/inbound-link';
 import { inboundFromDb } from '@/lib/xray/inbound-from-db';
+import { buildSubLinks } from '@/lib/sub/links';
+import { useStatusQuery } from '@/api/queries/useStatusQuery';
 import { Protocols } from '@/schemas/primitives';
 import { coerceInboundJsonField, type DBInbound } from '@/models/dbinbound';
 import { useTheme } from '@/hooks/useTheme';
@@ -53,6 +56,7 @@ import { useInbounds } from './useInbounds';
 import { summaryTableState } from './summaryQuery';
 import { InboundList } from './list';
 import HeldInboundsNotice from './HeldInboundsNotice';
+import AwgImportBanner from './AwgImportBanner';
 import { LazyMount } from '@/components/utility';
 const InboundFormModal = lazy(() => import('./form/InboundFormModal'));
 const CloneInboundModal = lazy(() => import('./CloneInboundModal'));
@@ -120,6 +124,7 @@ function InboundsPageView({
   const { t } = useTranslation();
   const { isDark, isUltra, antdThemeConfig } = useTheme();
   const { isMobile } = useMediaQuery();
+  const { status, fetched: statusFetched } = useStatusQuery();
 
   const {
     fetched,
@@ -228,6 +233,7 @@ function InboundsPageView({
 
   const [cloneOpen, setCloneOpen] = useState(false);
   const [cloneSource, setCloneSource] = useState<DBInbound | null>(null);
+  const [awgImportMenu, setAwgImportMenu] = useState(0);
 
   const [textOpen, setTextOpen] = useState(false);
   const [textTitle, setTextTitle] = useState('');
@@ -367,7 +373,8 @@ function InboundsPageView({
       const title = t('pages.inbounds.exportLinksTitle');
       const fileName = dbInbound.remark || 'inbound';
       const isAmneziaWG = dbInbound.protocol === Protocols.AMNEZIAWG;
-      if (!dbInbound.isWireguard && !isAmneziaWG) {
+      const isAwg = dbInbound.protocol === Protocols.AWG;
+      if (!dbInbound.isWireguard && !isAmneziaWG && !isAwg) {
         let links: string[];
         try {
           links = await fetchInboundLinks(dbInbound.id);
@@ -397,19 +404,29 @@ function InboundsPageView({
         remark: dbInbound.remark,
         hostOverride,
         fallbackHostname,
+        // Before the status poll resolves, module flags default to false and
+        // would silently strip fields the host actually supports.
+        nodeId: statusFetched ? dbInbound.nodeId : undefined,
+        hostAwgSupport: { moduleAwg3: status.awg.moduleAwg3, moduleAwg31: status.awg.moduleAwg31 },
       };
-      const content = isAmneziaWG ? genAmneziaWGConfigs(genInput) : genWireguardConfigs(genInput);
-      const tabs: TextModalTab[] = [
-        { key: 'config', label: t('pages.clients.config'), content },
-        {
-          key: 'links',
-          label: t('pages.clients.tabLinks'),
-          content: isAmneziaWG ? genAmneziaWGLinks(genInput) : genWireguardLinks(genInput),
-        },
-      ];
+      const content = isAmneziaWG
+        ? genAmneziaWGConfigs(genInput)
+        : isAwg
+          ? genAwgConfigs(genInput)
+          : genWireguardConfigs(genInput);
+      const tabs: TextModalTab[] | undefined = isAwg
+        ? undefined
+        : [
+            { key: 'config', label: t('pages.clients.config'), content },
+            {
+              key: 'links',
+              label: t('pages.clients.tabLinks'),
+              content: isAmneziaWG ? genAmneziaWGLinks(genInput) : genWireguardLinks(genInput),
+            },
+          ];
       openText({ title, content, fileName, tabs });
     },
-    [hostOverrideFor, hosts, subSettings.publicHost, openText, t],
+    [hostOverrideFor, hosts, subSettings.publicHost, status, statusFetched, openText, t],
   );
 
   const exportInboundClipboard = useCallback(
@@ -431,8 +448,10 @@ function InboundsPageView({
       const clients = settings.clients || [];
       const subLinks: string[] = [];
       for (const c of clients) {
-        if (c.subId && subSettings.subURI) {
-          subLinks.push(subSettings.subURI + c.subId);
+        if (!c.subId) continue;
+        const L = buildSubLinks(subSettings, c.subId);
+        for (const u of [L.sub, L.json, L.clash, L.amnezia, L.amneziaVpn]) {
+          if (u) subLinks.push(u);
         }
       }
       openText({
@@ -481,8 +500,11 @@ function InboundsPageView({
           const { clients } = coerceInboundJsonField(result.value.settings);
           if (!Array.isArray(clients)) continue;
           for (const client of clients) {
-            if (typeof client?.subId === 'string' && client.subId && subSettings.subURI)
-              links.add(subSettings.subURI + client.subId);
+            if (typeof client?.subId !== 'string' || !client.subId) continue;
+            const L = buildSubLinks(subSettings, client.subId);
+            for (const u of [L.sub, L.json, L.clash, L.amnezia, L.amneziaVpn]) {
+              if (u) links.add(u);
+            }
           }
         }
       }
@@ -494,7 +516,7 @@ function InboundsPageView({
     } finally {
       exportingAllSubs.current = false;
     }
-  }, [dbInbounds, subSettings.subURI, openText, messageApi, t]);
+  }, [dbInbounds, subSettings, openText, messageApi, t]);
 
   const importInbound = useCallback(() => {
     openPrompt({
@@ -675,6 +697,9 @@ function InboundsPageView({
           if (defaultsReady) void exportAllSubs();
           else messageApi.warning(defaultsError || t('loading'));
           break;
+        case 'awgImport':
+          setAwgImportMenu((n) => n + 1);
+          break;
         case 'resetInbounds':
           modal.confirm({
             title: t('pages.inbounds.resetAllTrafficTitle'),
@@ -708,7 +733,10 @@ function InboundsPageView({
       if (!isCurrentView()) return;
       // The backend renders a non-tunnel export from the inbound id alone.
       const backendExport =
-        key === 'export' && !dbInbound.isWireguard && dbInbound.protocol !== Protocols.AMNEZIAWG;
+        key === 'export' &&
+        !dbInbound.isWireguard &&
+        dbInbound.protocol !== Protocols.AMNEZIAWG &&
+        dbInbound.protocol !== Protocols.AWG;
       const needsHosts = (key === 'export' && !backendExport) || key === 'showInfo';
       const needsNodes =
         (needsHosts && dbInbound.nodeId != null) ||
@@ -889,6 +917,9 @@ function InboundsPageView({
                       </Col>
                     ) : null,
                   )}
+                  <Col span={24}>
+                    <AwgImportBanner openMenu={awgImportMenu} onImported={refresh} />
+                  </Col>
                   <Col span={24}>
                     <Card size="small" hoverable className="summary-card">
                       <Row gutter={[16, 12]}>

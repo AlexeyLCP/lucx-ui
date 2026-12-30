@@ -5,6 +5,8 @@ import {
   amneziawgConfigFromLink,
   genAmneziaWGConfig,
   genAmneziaWGLink,
+  genAwgConfig,
+  genAwgLink,
   genWireguardConfig,
   genWireguardLink,
   isPostQuantumLink,
@@ -14,6 +16,7 @@ import {
 } from '@/lib/xray/inbound-link';
 import { InboundSchema } from '@/schemas/api/inbound';
 import type { AmneziawgInboundSettings } from '@/schemas/protocols/inbound/amneziawg';
+import type { AwgInboundSettings } from '@/schemas/protocols/inbound/awg';
 import type { WireguardInboundSettings } from '@/schemas/protocols/inbound/wireguard';
 
 // reverse of inbound-link.ts's own toBase64Url, for asserting on the
@@ -556,5 +559,277 @@ describe('isPostQuantumLink', () => {
 
   it('hides the QR for a REALITY link carrying an ML-DSA-65 verify key', () => {
     expect(isPostQuantumLink(realityLink({ pqv: 'B'.repeat(2603) }))).toBe(true);
+  });
+});
+
+function awgSettings(version: '1.5' | '2' | '3' | '3.1'): AwgInboundSettings {
+  return {
+    privateKey: 'serverPrivKeyBase64',
+    publicKey: '',
+    address: '10.8.0.1/24',
+    mtu: 1320,
+    obfLevel: 3,
+    mimicryProfile: 'quic',
+    browserProfile: 'chrome',
+    region: 'world',
+    jc: 5,
+    jmin: 50,
+    jmax: 200,
+    s1: 30,
+    s2: 60,
+    s3: 20,
+    s4: 25,
+    h1: '100000-500000',
+    h2: '600000-900000',
+    h3: '1000000-1500000',
+    h4: '1600000-2000000',
+    i1: '<b 0xaa>',
+    i2: '<b 0xbb>',
+    i3: '<b 0xcc>',
+    i4: '<b 0xdd>',
+    i5: '<b 0xee>',
+    headerProtectionKey: 'aBcD...base64hpk==',
+    awgVersion: version,
+    contentPaddingAddition: '0',
+    rekeyAfterTime: '0',
+    rekeyTimeout: '0',
+    rejectAfterTime: '0',
+    keepaliveTimeout: '0',
+    maxHandshakeAttempts: '0',
+    randomTrailers: version === '3.1',
+    disableCookies: false,
+    routeThroughXray: true,
+    outboundTag: '',
+    p2p: false,
+    clients: [
+      {
+        privateKey: 'clientPrivKeyBase64',
+        publicKey: 'peerPub',
+        preSharedKey: 'psk',
+        allowedIPs: ['10.8.0.2/32'],
+        keepAlive: '25',
+        email: 'u',
+        limitIp: 0,
+        totalGB: 0,
+        expiryTime: 0,
+        enable: true,
+        tgId: 0,
+        subId: '',
+        comment: '',
+        reset: 0,
+      },
+    ] as AwgInboundSettings['clients'],
+  };
+}
+
+// LucX AWG sidecar share artifacts: version gating decides which obfuscation
+// lines a .conf / link may carry (client app support + this host's module).
+describe('genAwgLink + genAwgConfig version gating', () => {
+  it('encodes spaces in i1-i5 as %20, never + (#315 - Throne tag grammar)', () => {
+    const link = genAwgLink({
+      settings: awgSettings('2'),
+      address: 'wg.example.test',
+      port: 51820,
+      peerIndex: 0,
+    });
+    expect(link).toContain('i1=%3Cb%200xaa%3E');
+    expect(link).toMatch(/i1=%3Cb%200xaa%3E/);
+    expect(link).not.toMatch(/i1=[^&]*\+/);
+    expect(new URL(link).searchParams.get('i1')).toBe('<b 0xaa>');
+  });
+
+  it('v3 emits S3/S4, I1-I5, and headerprotectionkey', () => {
+    const link = genAwgLink({
+      settings: awgSettings('3'),
+      address: 'wg.example.test',
+      port: 51820,
+      peerIndex: 0,
+    });
+    const config = genAwgConfig({
+      settings: awgSettings('3'),
+      address: 'wg.example.test',
+      port: 51820,
+      peerIndex: 0,
+    });
+    const u = new URL(link);
+    expect(u.searchParams.get('s3')).toBe('20');
+    expect(u.searchParams.get('s4')).toBe('25');
+    expect(u.searchParams.get('i5')).toBe('<b 0xee>');
+    expect(u.searchParams.get('headerprotectionkey')).toBe('aBcD...base64hpk==');
+    expect(config).toContain('S3 = 20');
+    expect(config).toContain('HeaderProtectionKey = aBcD...base64hpk==');
+  });
+
+  it('v2 emits S3/S4 and I1-I5 but NOT headerprotectionkey', () => {
+    const link = genAwgLink({
+      settings: awgSettings('2'),
+      address: 'wg.example.test',
+      port: 51820,
+      peerIndex: 0,
+    });
+    const config = genAwgConfig({
+      settings: awgSettings('2'),
+      address: 'wg.example.test',
+      port: 51820,
+      peerIndex: 0,
+    });
+    const u = new URL(link);
+    expect(u.searchParams.get('s3')).toBe('20');
+    expect(u.searchParams.get('headerprotectionkey')).toBeNull();
+    expect(config).toContain('S3 = 20');
+    expect(config).not.toContain('HeaderProtectionKey');
+  });
+
+  it('v1.5 omits S3/S4, I1-I5, and headerprotectionkey', () => {
+    const link = genAwgLink({
+      settings: awgSettings('1.5'),
+      address: 'wg.example.test',
+      port: 51820,
+      peerIndex: 0,
+    });
+    const config = genAwgConfig({
+      settings: awgSettings('1.5'),
+      address: 'wg.example.test',
+      port: 51820,
+      peerIndex: 0,
+    });
+    const u = new URL(link);
+    expect(u.searchParams.get('s3')).toBeNull();
+    expect(u.searchParams.get('i1')).toBeNull();
+    expect(u.searchParams.get('headerprotectionkey')).toBeNull();
+    expect(config).not.toContain('S3 =');
+    expect(config).toContain('S1 = 30');
+  });
+
+  it('genAwgConfig clamps an override below the ceiling', () => {
+    const config = genAwgConfig({
+      settings: awgSettings('3'),
+      address: 'wg.example.test',
+      port: 51820,
+      peerIndex: 0,
+      awgVersionOverride: '1.5',
+    });
+    expect(config).not.toContain('S3 =');
+    expect(config).not.toContain('HeaderProtectionKey');
+    expect(config).toContain('Jc = 5');
+  });
+
+  it('does not treat form password as PresharedKey', () => {
+    const settings = awgSettings('2');
+    settings.clients[0] = {
+      ...settings.clients[0],
+      preSharedKey: '',
+      password: 'vgmg2ms952ceemgc',
+    } as (typeof settings.clients)[number];
+    const config = genAwgConfig({
+      settings,
+      address: 'wg.example.test',
+      port: 51820,
+      peerIndex: 0,
+    });
+    const link = genAwgLink({
+      settings,
+      address: 'wg.example.test',
+      port: 51820,
+      peerIndex: 0,
+    });
+    expect(config).not.toContain('PresharedKey');
+    expect(new URL(link).searchParams.get('presharedkey')).toBeNull();
+  });
+
+  it('v3.1 emits RandomTrailers and keeps HPK', () => {
+    const settings = awgSettings('3.1');
+    const link = genAwgLink({ settings, address: 'wg.example.test', port: 51820, peerIndex: 0 });
+    const config = genAwgConfig({
+      settings,
+      address: 'wg.example.test',
+      port: 51820,
+      peerIndex: 0,
+    });
+    const u = new URL(link);
+    expect(u.searchParams.get('headerprotectionkey')).toBe('aBcD...base64hpk==');
+    expect(u.searchParams.get('randomtrailers')).toBe('true');
+    expect(u.searchParams.get('disablecookies')).toBeNull();
+    expect(config).toContain('HeaderProtectionKey = aBcD...base64hpk==');
+    expect(config).toContain('RandomTrailers = on');
+    expect(config).not.toContain('DisableCookies');
+  });
+
+  it('v3 does NOT emit AdvancedSecurity (kernel ignores it, risks parse errors)', () => {
+    const config = genAwgConfig({
+      settings: awgSettings('3'),
+      address: 'wg.example.test',
+      port: 51820,
+      peerIndex: 0,
+    });
+    expect(config).not.toContain('AdvancedSecurity');
+  });
+
+  it('v2 does NOT emit AdvancedSecurity', () => {
+    const config = genAwgConfig({
+      settings: awgSettings('2'),
+      address: 'wg.example.test',
+      port: 51820,
+      peerIndex: 0,
+    });
+    expect(config).not.toContain('AdvancedSecurity');
+  });
+
+  it('v1.5 does NOT emit AdvancedSecurity', () => {
+    const config = genAwgConfig({
+      settings: awgSettings('1.5'),
+      address: 'wg.example.test',
+      port: 51820,
+      peerIndex: 0,
+    });
+    expect(config).not.toContain('AdvancedSecurity');
+  });
+
+  it('local inbound + unsupported host strips RandomTrailers from genAwgConfig', () => {
+    const config = genAwgConfig({
+      settings: awgSettings('3.1'),
+      address: 'wg.example.test',
+      port: 51820,
+      peerIndex: 0,
+      nodeId: null,
+      hostAwgSupport: { moduleAwg3: false, moduleAwg31: false },
+    });
+    expect(config).not.toContain('RandomTrailers');
+  });
+
+  it('node-hosted inbound keeps RandomTrailers in genAwgConfig regardless of this host', () => {
+    const config = genAwgConfig({
+      settings: awgSettings('3.1'),
+      address: 'wg.example.test',
+      port: 51820,
+      peerIndex: 0,
+      nodeId: 7,
+      hostAwgSupport: { moduleAwg3: false, moduleAwg31: false },
+    });
+    expect(config).toContain('RandomTrailers = on');
+  });
+
+  it('local inbound + unsupported host strips randomtrailers from genAwgLink', () => {
+    const link = genAwgLink({
+      settings: awgSettings('3.1'),
+      address: 'wg.example.test',
+      port: 51820,
+      peerIndex: 0,
+      nodeId: null,
+      hostAwgSupport: { moduleAwg3: false, moduleAwg31: false },
+    });
+    expect(new URL(link).searchParams.get('randomtrailers')).toBeNull();
+  });
+
+  it('node-hosted inbound keeps randomtrailers in genAwgLink regardless of this host', () => {
+    const link = genAwgLink({
+      settings: awgSettings('3.1'),
+      address: 'wg.example.test',
+      port: 51820,
+      peerIndex: 0,
+      nodeId: 7,
+      hostAwgSupport: { moduleAwg3: false, moduleAwg31: false },
+    });
+    expect(new URL(link).searchParams.get('randomtrailers')).toBe('true');
   });
 });

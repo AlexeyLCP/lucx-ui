@@ -144,6 +144,7 @@
   },
   "pages": {
     "login": {
+      "hello": "أهلا",
       "title": "أهلاً وسهلاً",
       "loginAgain": "انتهت صلاحية الجلسة، سجل دخول تاني",
       "toasts": {
@@ -171,6 +172,9 @@
       "xrayUpdates": "تحديثات Xray",
       "xraySwitchClickDesk": "اختار بحذر، النسخ القديمة ممكن ما تتوافقش مع الإعدادات الحالية.",
       "updatePanel": "تحديث البانل",
+      "releaseNotesMore": "Show more",
+      "releaseNotesLoadMore": "Load older releases",
+      "releaseNotes": "What's new",
       "panelUpdateDesc": "ده هيحدث 3X-UI لآخر إصدار وهيعيد تشغيل خدمة البانل.",
       "panelUpdateDockerNotice": "تعمل هذه اللوحة من صورة Docker ولا يمكنها تحديث نفسها في مكانها. اسحب الصورة والوسم المُعدَّين وأعد إنشاء الحاوية على المضيف، أو حدّث الشيفرة المصدرية وأعد البناء عند استخدام Compose القائم على البناء.",
       "currentPanelVersion": "إصدار البانل الحالي",
@@ -1376,6 +1380,7 @@
         }
       },
       "awgImport": {
+        "existing": "Import existing AWG",
         "bannerTitle": "Existing AWG interfaces found",
         "bannerBody": "This host has {count} AmneziaWG interface(s) not managed by the panel ({peers} peers). Review before importing — issued client configs will not change.",
         "review": "Review",
@@ -3014,6 +3019,9 @@
         "userPlaceholder": "اختر المستخدمين",
         "userEmpty": "لا يوجد مستخدمون متاحون",
         "userLoadError": "تعذر تحميل المستخدمين",
+        "clientPickHint": "Pick clients from the list (search works). AWG/WireGuard map to Source IP (tunnel /32); VLESS/VMess/… map to Xray user email. You can still type free values.",
+        "clientPickPlaceholder": "Search client email…",
+        "clientPickAwgNote": "AWG (routeThroughXray) has no Xray email — selected AWG clients are written as Source IPs automatically.",
         "inboundTags": "وسوم الواردات",
         "outboundTag": "وسم الصادر",
         "balancerTag": "وسم الموازن",
@@ -3029,6 +3037,9 @@
         "localOS": "نظام التشغيل",
         "localOSDesc": "النظام الذي يعمل عليه Xray. مفيد للقواعد المشتركة بين عدة نودات.",
         "targetRequired": "اختر وسم صادر أو وسم موازن",
+        "matchAllPreset": "Match all traffic",
+        "matchAllApplied": "Preset applied: rule now matches all domains (domain: wildcard). Pick an outbound tag below and save.",
+        "sourceAndUserWarning": "يتم مطابقة sourceIP و user معًا (AND) — لا يحمل اتصال واحد الاثنين أبدًا: حركة النفق (AWG/WG/qWDTT) لها عنوان النفق وليس لها مستخدم، وحركة البروكسي (VLESS/…) لها مستخدم وعنوانها الخاص. لتوجيه عميل عبر عدة بروتوكولات، أنشئ قاعدة لكل بروتوكول.",
         "conditionRequired": "أضف شرطًا واحدًا على الأقل، مثل نطاق أو IP أو منفذ",
         "portInvalid": "استخدم منافذ ونطاقات من 0 إلى 65535، مثل 53,443,1000-2000",
         "webhookUrl": "رابط Webhook",
@@ -3535,6 +3546,7 @@
         "xrayOutbounds": "Xray outbounds"
       },
       "routeTesterSourceIP": "IP المصدر",
+      "routeTesterUser": "المستخدم (البريد الإلكتروني)",
       "routeTesterAndNote": "تُجمع الحقلان معًا عبر AND، ولا يوجد اتصال حقيقي يحتويهما معًا: لطرف النفق لا مستخدم، ولطرف البروكسي المصدر ليس عنوان النفق. اختبرهما كلًا على حدة واجعل قاعدة لكل بروتوكول."
     },
     "hosts": {
@@ -3669,12 +3681,12 @@
     },
     "sponsors": {
       "title": "الرعاة",
-      "intro": "شركات تدعم تطوير 3X-UI. تُفتح روابط الرعاة في علامة تبويب جديدة.",
+      "intro": "People and projects that support LucX-UI development. Links open in a new tab.",
       "become": "كن راعيًا",
       "tag": "راعٍ",
       "visit": "زيارة",
       "yourBrand": "علامتك التجارية هنا",
-      "yourBrandText": "ضع شركتك أمام آلاف مسؤولي الخوادم الذين يفتحون 3X-UI كل يوم."
+      "yourBrandText": "Put your name in front of thousands of server admins who open LucX-UI every day."
     },
     "plugins": {
       "title": "Plugin Manager",

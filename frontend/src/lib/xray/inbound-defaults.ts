@@ -163,6 +163,7 @@ export function createDefaultTunInboundSettings(): TunInboundSettings {
 export interface WireguardInboundSeed {
   mtu?: number;
   secretKey?: string;
+  noKernelTun?: boolean;
   subnetIp?: string;
   subnetCidr?: number;
 }
@@ -186,7 +187,7 @@ export function createDefaultWireguardInboundSettings(
     peers: [],
     clients: [],
     // LUCX-HOOK: kernel backend is opt-in and off by default.
-    noKernelTun: false,
+    noKernelTun: seed.noKernelTun ?? false,
     subnetIp: seed.subnetIp ?? '10.0.0.0',
     subnetCidr: seed.subnetCidr ?? 24,
   };

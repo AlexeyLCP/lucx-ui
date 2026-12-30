@@ -386,6 +386,9 @@ describe('Clients page dialog order', () => {
         const row = await screen.findByRole('row', { name: new RegExp(rows[0]!.email) });
         const toggle = within(row).getByRole('switch');
         fireEvent.click(toggle);
+        fireEvent.click(
+          within(await screen.findByRole('dialog')).getByRole('button', { name: 'Disable' }),
+        );
         await waitFor(() => expect(saved()).toBe(true));
         await waitFor(() => expect(toggle.className).not.toMatch(/ant-switch-loading/));
       }
@@ -452,6 +455,9 @@ describe('Clients page dialog order', () => {
     fireEvent.click(await rowAction(0, 'Client Information'));
     const row = await screen.findByRole('row', { name: new RegExp(rows[0]!.email) });
     fireEvent.click(within(row).getByRole('switch'));
+    fireEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Disable' }),
+    );
     await waitFor(() => expect(readClient).toHaveBeenCalledTimes(2));
     await waitFor(() =>
       expect(post.mock.calls.some(([url]) => url.startsWith(API + '/update/'))).toBe(true),

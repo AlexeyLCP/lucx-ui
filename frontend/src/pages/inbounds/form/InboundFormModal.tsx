@@ -1,6 +1,6 @@
 import { NativeSelect } from '@/components/form/NativeSelect';
 import { useEffect, useMemo, useRef, useState, useId } from 'react';
-import type { KeyboardEvent } from 'react';
+import type { ComponentPropsWithRef, KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import dayjs from 'dayjs';
@@ -17,7 +17,7 @@ import {
   Tabs,
   message,
 } from 'antd';
-import { Controller, FormProvider, useForm, useWatch } from 'react-hook-form';
+import { FormProvider, useForm, useWatch } from 'react-hook-form';
 
 import {
   deriveWireguardPublicKey,
@@ -91,6 +91,12 @@ import { AwgInboundIdProvider } from './awg-inbound-id-context';
 import InboundTagPreview from './InboundTagPreview';
 import { formatInboundIssue, formatInboundValidation } from './formatValidationError';
 import {
+  awgIFieldGrammarRefused,
+  awgIFieldSetFrom,
+  awgIFieldSetRefused,
+  awgSavedIFieldSet,
+} from './awgIFieldBudget';
+import {
   AmneziawgFields,
   HttpFields,
   HysteriaFields,
@@ -145,6 +151,50 @@ import type { NodeRecord } from '@/api/queries/useNodesQuery';
 
 const PROTOCOL_OPTIONS = Object.values(Protocols).map((p) => ({ value: p, label: p }));
 const SHARE_ADDR_STRATEGIES = ['node', 'listen', 'custom'] as const;
+
+type ProtocolSelectProps = {
+  id?: string;
+  value?: unknown;
+  onChange?: (value: string) => void;
+  disabled?: boolean;
+  tproxyBackend?: string;
+  onBackendChange?: (backend: 'mtproto-zig' | 'legacy') => void;
+} & Omit<ComponentPropsWithRef<'select'>, 'id' | 'value' | 'onChange' | 'disabled' | 'size'>;
+
+// LUCX-HOOK: expose WEB backends as adjacent choices without changing stored protocol IDs.
+function ProtocolSelect({
+  id,
+  value,
+  onChange,
+  disabled,
+  tproxyBackend,
+  onBackendChange,
+  ...rest
+}: ProtocolSelectProps) {
+  const current = typeof value === 'string' ? value : '';
+  return (
+    <NativeSelect
+      {...rest}
+      id={id}
+      disabled={disabled}
+      value={current === 'tproxy' && tproxyBackend === 'mtproto-zig' ? 'tproxy-zig' : current}
+      onChange={(next) => {
+        onChange?.(next === 'tproxy-zig' ? 'tproxy' : next);
+        if (next === 'tproxy' || next === 'tproxy-zig') {
+          onBackendChange?.(next === 'tproxy-zig' ? 'mtproto-zig' : 'legacy');
+        }
+      }}
+      options={PROTOCOL_OPTIONS.flatMap((p) =>
+        p.value === 'tproxy'
+          ? [
+              { value: 'tproxy', label: 'Telegram WEB proxy Legacy' },
+              { value: 'tproxy-zig', label: 'Telegram WEB proxy MTProto Zig' },
+            ]
+          : [{ value: p.value, label: protocolLabel(p.value) }],
+      )}
+    />
+  );
+}
 const SHARE_ADDR_HOSTNAME_RE =
   /^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$/;
 
@@ -638,8 +688,21 @@ export default function InboundFormModal({
     /* eslint-disable-next-line react-hooks/exhaustive-deps */
   }, [open, availableNodesFetched, protocol, nodeShareOptionAvailable, shareAddrStrategy]);
 
+  // LUCX-HOOK: drop a nodeId that the current protocol cannot deploy to
+  // (e.g. AWG selected after nodes loaded and only vanilla remotes exist).
+  useEffect(() => {
+    if (!open || mode === 'edit') return;
+    if (!availableNodesFetched || !protocol) return;
+    const cur = getV('nodeId') as number | null | undefined;
+    if (typeof cur !== 'number') return;
+    if (!selectableNodes.some((n) => n.id === cur)) {
+      setV('nodeId', null);
+    }
+    /* eslint-disable-next-line react-hooks/exhaustive-deps */
+  }, [open, mode, availableNodesFetched, protocol, selectableNodes]);
+
   /*
-   * Protocol picker reset cascades through the form — clearing the settings DU
+   * Protocol picker reset cascades through the form - clearing the settings DU
    * branch and dropping a nodeId that no longer applies. Only a real user
    * change (type === 'change') triggers it; programmatic setValue (advanced
    * JSON edits, open reset) must not, matching the legacy onValuesChange.
@@ -770,6 +833,30 @@ export default function InboundFormModal({
       );
       return;
     }
+    // Only the form knows both the new I-set and the stored one, so only it can
+    // refuse the operator's own over-budget set while sparing an inherited one.
+    if (
+      values.protocol === Protocols.AWG &&
+      awgIFieldSetRefused(
+        awgIFieldSetFrom(values.settings),
+        awgSavedIFieldSet(mode === 'edit' ? dbInbound : null),
+      )
+    ) {
+      setActiveTab('protocol');
+      messageApi.error(t('pages.inbounds.form.awgIFieldBudget'));
+      return;
+    }
+    if (values.protocol === Protocols.AWG) {
+      const refused = awgIFieldGrammarRefused(
+        awgIFieldSetFrom(values.settings),
+        awgSavedIFieldSet(mode === 'edit' ? dbInbound : null),
+      );
+      if (refused.length > 0) {
+        setActiveTab('protocol');
+        messageApi.error(`${t('pages.inbounds.form.awgIFieldGrammar')} (${refused.join(', ')})`);
+        return;
+      }
+    }
     if (saving) return;
     if (!fallbacksLoaded) {
       messageApi.error(t('pages.inbounds.fallbacks.saveFailed'));
@@ -886,35 +973,11 @@ export default function InboundFormModal({
       )}
 
       <FormField name="protocol" label={t('pages.inbounds.protocol')}>
-        {/* LUCX-HOOK: WEB backends as adjacent choices + LucX marks, without changing stored IDs. */}
-        <Controller
-          control={control}
-          name="protocol"
-          render={({ field }) => (
-            <NativeSelect
-              id="protocol"
-              disabled={mode === 'edit'}
-              value={
-                field.value === 'tproxy' && tproxyBackend === 'mtproto-zig'
-                  ? 'tproxy-zig'
-                  : field.value
-              }
-              onChange={(value) => {
-                field.onChange(value === 'tproxy-zig' ? 'tproxy' : value);
-                if (value === 'tproxy' || value === 'tproxy-zig') {
-                  setV('settings.backend', value === 'tproxy-zig' ? 'mtproto-zig' : 'legacy');
-                }
-              }}
-              options={PROTOCOL_OPTIONS.flatMap((p) =>
-                p.value === 'tproxy'
-                  ? [
-                      { value: 'tproxy', label: 'Telegram WEB proxy Legacy' },
-                      { value: 'tproxy-zig', label: 'Telegram WEB proxy MTProto Zig' },
-                    ]
-                  : [{ value: p.value, label: protocolLabel(p.value) }],
-              )}
-            />
-          )}
+        <ProtocolSelect
+          id="protocol"
+          disabled={mode === 'edit'}
+          tproxyBackend={tproxyBackend}
+          onBackendChange={(backend) => setV('settings.backend', backend)}
         />
       </FormField>
 
@@ -943,7 +1006,7 @@ export default function InboundFormModal({
         label={t('pages.inbounds.address')}
         tooltip={t('pages.inbounds.form.listenHelp')}
       >
-        <Input placeholder={t('pages.inbounds.monitorDesc')} />
+        <Input placeholder={t('pages.inbounds.monitorDesc')} disabled={maskedByGateway} />
       </FormField>
 
       {protocol !== Protocols.MTPROTO && (
@@ -997,6 +1060,15 @@ export default function InboundFormModal({
         <Switch />
       </FormField>
 
+      <FormField
+        name="balancerOnly"
+        valueProp="checked"
+        label={t('pages.inbounds.form.balancerOnly')}
+        tooltip={t('pages.inbounds.form.balancerOnlyHelp')}
+      >
+        <Switch />
+      </FormField>
+
       {protocol === Protocols.VLESS && (
         <FormField
           name="disableFlow"
@@ -1013,7 +1085,7 @@ export default function InboundFormModal({
         label={t('pages.inbounds.port')}
         rules={{ validate: rhfZodValidate(InboundFormBaseSchema.shape.port) }}
       >
-        <InputNumber min={isUdsListen ? 0 : 1} max={65535} />
+        <InputNumber min={isUdsListen ? 0 : 1} max={65535} disabled={maskedByGateway} />
       </FormField>
 
       <Form.Item
@@ -1568,9 +1640,26 @@ export default function InboundFormModal({
                       Protocols.TUN,
                       Protocols.WIREGUARD,
                       Protocols.MTPROTO,
+                      Protocols.TELEMT,
                       Protocols.AMNEZIAWG,
                       Protocols.TUIC,
                       Protocols.MASQUE,
+                      Protocols.AWG,
+                      Protocols.NAIVE,
+                      Protocols.OLCRTC,
+                      Protocols.QWDTT,
+                      Protocols.CSQTT,
+                      Protocols.MRTT,
+                      Protocols.MASTERDNS,
+                      Protocols.AIVPN,
+                      Protocols.OPENFLUX,
+                      Protocols.MIERU,
+                      Protocols.TRUSTTUNNEL,
+                      Protocols.ANYTLS,
+                      Protocols.Wgosocks,
+                      Protocols.TPROXY,
+                      Protocols.COVER,
+                      Protocols.GATEWAY,
                     ] as string[]
                   ).includes(protocol) ||
                   isFallbackHost ||

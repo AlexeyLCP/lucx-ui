@@ -34,7 +34,7 @@ it('defers requests until the picker opens, debounces, and discards a late respo
     if (search === 'old') return new Promise((resolve) => (respondToOldSearch = resolve));
     return new Msg(true, '', { emails: search === 'new' ? ['new-user@test'] : [] });
   });
-  const requests = () => get.mock.calls.filter(([url]) => url.startsWith('/panel/api/clients/'));
+  const requests = () => get.mock.calls.filter(([url]) => url === suggestionsURL);
 
   const { input } = renderRule();
   expect(requests()).toEqual([]);

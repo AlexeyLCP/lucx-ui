@@ -144,6 +144,7 @@
   },
   "pages": {
     "login": {
+      "hello": "こんにちは",
       "title": "ようこそ",
       "loginAgain": "ログインセッションが切れました。再度ログインしてください。",
       "toasts": {
@@ -171,6 +172,9 @@
       "xrayUpdates": "Xrayの更新",
       "xraySwitchClickDesk": "慎重に選択してください。古いバージョンは現在の設定と互換性がない可能性があります。",
       "updatePanel": "パネルを更新",
+      "releaseNotesMore": "Show more",
+      "releaseNotesLoadMore": "Load older releases",
+      "releaseNotes": "What's new",
       "panelUpdateDesc": "これにより3X-UIが最新リリースに更新され、パネルサービスが再起動されます。",
       "panelUpdateDockerNotice": "このパネルは Docker イメージで動作しているため、その場で自己更新できません。ホスト側で設定済みのイメージとタグを pull してコンテナを再作成するか、ビルド型 Compose の場合はソースコードを更新して再ビルドしてください。",
       "currentPanelVersion": "現在のパネルバージョン",
@@ -1376,6 +1380,7 @@
         }
       },
       "awgImport": {
+        "existing": "Import existing AWG",
         "bannerTitle": "Existing AWG interfaces found",
         "bannerBody": "This host has {count} AmneziaWG interface(s) not managed by the panel ({peers} peers). Review before importing — issued client configs will not change.",
         "review": "Review",
@@ -3014,6 +3019,9 @@
         "userPlaceholder": "ユーザーを選択",
         "userEmpty": "利用可能なユーザーがいません",
         "userLoadError": "ユーザーを読み込めませんでした",
+        "clientPickHint": "Pick clients from the list (search works). AWG/WireGuard map to Source IP (tunnel /32); VLESS/VMess/… map to Xray user email. You can still type free values.",
+        "clientPickPlaceholder": "Search client email…",
+        "clientPickAwgNote": "AWG (routeThroughXray) has no Xray email — selected AWG clients are written as Source IPs automatically.",
         "inboundTags": "インバウンドタグ",
         "outboundTag": "アウトバウンドタグ",
         "balancerTag": "バランサータグ",
@@ -3029,6 +3037,9 @@
         "localOS": "オペレーティングシステム",
         "localOSDesc": "Xray が動作しているシステムです。複数のノードで共有するルールに便利です。",
         "targetRequired": "アウトバウンドタグまたはバランサータグを選択してください",
+        "matchAllPreset": "Match all traffic",
+        "matchAllApplied": "Preset applied: rule now matches all domains (domain: wildcard). Pick an outbound tag below and save.",
+        "sourceAndUserWarning": "sourceIP と user は AND で組み合わされます - 1 つの接続が両方を持つことはありません: トンネル通信 (AWG/WG/qWDTT) はトンネル IP のみ、プロキシ通信 (VLESS/…) は user と独自の送信元を持ちます。1 つのクライアントを複数プロトコルで振り分けるには、プロトコルごとにルールを作ってください。",
         "conditionRequired": "ドメイン、IP、ポートなどの条件を 1 つ以上追加してください",
         "portInvalid": "53,443,1000-2000 のように 0 から 65535 までのポートと範囲を指定してください",
         "webhookUrl": "Webhook URL",
@@ -3535,6 +3546,7 @@
         "xrayOutbounds": "Xray outbounds"
       },
       "routeTesterSourceIP": "送信元 IP",
+      "routeTesterUser": "ユーザー (メールアドレス)",
       "routeTesterAndNote": "両方の入力は AND で評価され、実際の接続で両方を満たすことはありません: トンネル側に user はなく、プロキシ側の送信元はトンネル IP ではありません。別々にテストし、プロトコルごとにルールを分けてください。"
     },
     "hosts": {
@@ -3669,12 +3681,12 @@
     },
     "sponsors": {
       "title": "スポンサー",
-      "intro": "3X-UI の開発を支援している企業です。スポンサーリンクは新しいタブで開きます。",
+      "intro": "People and projects that support LucX-UI development. Links open in a new tab.",
       "become": "スポンサーになる",
       "tag": "スポンサー",
       "visit": "訪問",
       "yourBrand": "ここにあなたのブランドを",
-      "yourBrandText": "毎日 3X-UI を開く何千人ものサーバー管理者に御社をアピールできます。"
+      "yourBrandText": "Put your name in front of thousands of server admins who open LucX-UI every day."
     },
     "plugins": {
       "title": "Plugin Manager",

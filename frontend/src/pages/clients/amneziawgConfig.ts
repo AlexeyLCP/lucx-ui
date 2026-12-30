@@ -1,5 +1,12 @@
+// Copyright (c) 2025 LucX-UI Project.
+// Licensed under the PolyForm Noncommercial License 1.0.0.
+// LucX-UI Component. Free for personal and educational use.
+// Commercial use (including VPN resale) requires explicit written permission from the author.
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 import type { HostEndpoint } from '@/lib/hosts/host-link';
 import { formatInboundLabel } from '@/lib/inbounds/label';
+import { awgPortableIField } from '@/lib/xray/awg-descriptor';
 import { formatUrlHost, preferPublicHost, resolveShareHost } from '@/lib/xray/inbound-link';
 import { effectiveMtu } from '@/lib/xray/amneziawg-obfuscation';
 import { joinConfLines, peerAllowedIPsLine } from '@/lib/xray/conf-lines';
@@ -78,11 +85,17 @@ export function buildAmneziaWGClientConfig(
   lines.push(hLine('H2', server?.h2, '2'));
   lines.push(hLine('H3', server?.h3, '3'));
   lines.push(hLine('H4', server?.h4, '4'));
-  if (server?.i1) lines.push(`I1 = ${server.i1}`);
-  if (server?.i2) lines.push(`I2 = ${server.i2}`);
-  if (server?.i3) lines.push(`I3 = ${server.i3}`);
-  if (server?.i4) lines.push(`I4 = ${server.i4}`);
-  if (server?.i5) lines.push(`I5 = ${server.i5}`);
+  // Per field: a descriptor this client's engine cannot parse would cost it the
+  // whole file, and one blank value used to be enough to do that.
+  for (const [key, value] of [
+    ['I1', server?.i1],
+    ['I2', server?.i2],
+    ['I3', server?.i3],
+    ['I4', server?.i4],
+    ['I5', server?.i5],
+  ] as Array<[string, string | undefined]>) {
+    if (awgPortableIField(value)) lines.push(`${key} = ${(value ?? '').trim()}`);
+  }
   const optional31: Array<[string, string | undefined]> = [
     ['HeaderProtectionKey', server?.headerProtectionKey],
     ['ContentPaddingAddition', server?.contentPaddingAddition],

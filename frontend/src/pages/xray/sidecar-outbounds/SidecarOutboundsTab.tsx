@@ -29,7 +29,7 @@ export function SidecarOutboundsTab() {
     setLoading(true);
     try {
       const res = await sidecarOutboundsApi.list();
-      if (res.success) setRows(res.obj ?? []);
+      if (res.success) setRows(Array.isArray(res.obj) ? res.obj : []);
     } finally {
       setLoading(false);
     }

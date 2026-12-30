@@ -409,6 +409,8 @@ describe('audit hardening — #42.4 sanitizeSupportUrl', () => {
     expect(sanitizeSupportUrl('https://example.com/\nfoo')).toBe('');
     expect(sanitizeSupportUrl('foo:bar://baz')).toBe('');
     expect(sanitizeSupportUrl('not-a-url')).toBe('');
+    expect(sanitizeSupportUrl('http:example.com')).toBe('');
+    expect(sanitizeSupportUrl('https:/example.com')).toBe('');
     expect(sanitizeSupportUrl('   ')).toBe('');
   });
 });

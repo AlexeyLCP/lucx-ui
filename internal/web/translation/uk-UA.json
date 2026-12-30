@@ -144,6 +144,7 @@
   },
   "pages": {
     "login": {
+      "hello": "Привіт",
       "title": "Привітання!",
       "loginAgain": "Ваш сеанс закінчився, увійдіть знову",
       "toasts": {
@@ -171,6 +172,9 @@
       "xrayUpdates": "Оновлення Xray",
       "xraySwitchClickDesk": "Вибирайте уважно, оскільки старіші версії можуть бути несумісними з поточними конфігураціями.",
       "updatePanel": "Оновити панель",
+      "releaseNotesMore": "Show more",
+      "releaseNotesLoadMore": "Load older releases",
+      "releaseNotes": "What's new",
       "panelUpdateDesc": "Це оновить 3X-UI до останнього релізу та перезапустить сервіс панелі.",
       "panelUpdateDockerNotice": "Ця панель запущена з Docker-образу і не може оновлюватися на місці. Завантажте налаштований образ із потрібним тегом і перестворіть контейнер на хості або оновіть вихідний код і перезберіть образ для Compose на основі збірки.",
       "currentPanelVersion": "Поточна версія панелі",
@@ -1376,6 +1380,7 @@
         }
       },
       "awgImport": {
+        "existing": "Import existing AWG",
         "bannerTitle": "Existing AWG interfaces found",
         "bannerBody": "This host has {count} AmneziaWG interface(s) not managed by the panel ({peers} peers). Review before importing — issued client configs will not change.",
         "review": "Review",
@@ -3014,6 +3019,9 @@
         "userPlaceholder": "Виберіть користувачів",
         "userEmpty": "Немає доступних користувачів",
         "userLoadError": "Не вдалося завантажити користувачів",
+        "clientPickHint": "Pick clients from the list (search works). AWG/WireGuard map to Source IP (tunnel /32); VLESS/VMess/… map to Xray user email. You can still type free values.",
+        "clientPickPlaceholder": "Search client email…",
+        "clientPickAwgNote": "AWG (routeThroughXray) has no Xray email — selected AWG clients are written as Source IPs automatically.",
         "inboundTags": "Теги вхідних",
         "outboundTag": "Тег вихідного",
         "balancerTag": "Тег балансувальника",
@@ -3029,6 +3037,9 @@
         "localOS": "Операційна система",
         "localOSDesc": "Система, на якій працює Xray. Корисно для правил, спільних для кількох вузлів.",
         "targetRequired": "Виберіть тег вихідного або тег балансувальника",
+        "matchAllPreset": "Match all traffic",
+        "matchAllApplied": "Preset applied: rule now matches all domains (domain: wildcard). Pick an outbound tag below and save.",
+        "sourceAndUserWarning": "sourceIP та user поєднуються через AND — одне з'єднання ніколи не містить обидва: у тунельного трафіку (AWG/WG/qWDTT) є IP тунеля, але немає user, у проксі-трафіку (VLESS/…) є user і власний source. Щоб спрямувати одного клієнта через кілька протоколів, створіть правило на кожен протокол.",
         "conditionRequired": "Додайте хоча б одну умову, наприклад домен, IP або порт",
         "portInvalid": "Вкажіть порти та діапазони від 0 до 65535, наприклад 53,443,1000-2000",
         "webhookUrl": "URL вебхука",
@@ -3535,6 +3546,7 @@
         "xrayOutbounds": "Xray outbounds"
       },
       "routeTesterSourceIP": "IP джерела",
+      "routeTesterUser": "Користувач (email)",
       "routeTesterAndNote": "Обидва поля ядро поєднує через AND, а в реальному з'єднанні не буває обидвох: у тунельній нозі немає user, а проксі-нога не дзвонить з IP тунеля. Перевіряйте окремо та робіть правило на кожен протокол."
     },
     "hosts": {
@@ -3669,12 +3681,12 @@
     },
     "sponsors": {
       "title": "Спонсори",
-      "intro": "Компанії, що підтримують розробку 3X-UI. Спонсорські посилання відкриваються в новій вкладці.",
+      "intro": "People and projects that support LucX-UI development. Links open in a new tab.",
       "become": "Стати спонсором",
       "tag": "Спонсор",
       "visit": "Перейти",
       "yourBrand": "Тут може бути ваш бренд",
-      "yourBrandText": "Покажіть свою компанію тисячам адміністраторів серверів, які щодня відкривають 3X-UI."
+      "yourBrandText": "Put your name in front of thousands of server admins who open LucX-UI every day."
     },
     "plugins": {
       "title": "Plugin Manager",

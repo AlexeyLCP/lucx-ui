@@ -72,13 +72,14 @@ describe('LoginPage', () => {
       });
 
       const title = i18next.t('pages.login.title');
+      const hello = i18next.t('pages.login.hello');
       const heading = screen.getByRole('heading', { level: 2 });
-      const headingBold = heading.querySelector('b');
       const usernameInput = screen.getByPlaceholderText(enUS.username) as HTMLInputElement;
       const passwordInput = screen.getByPlaceholderText(enUS.password) as HTMLInputElement;
 
-      expect(heading.textContent).toBe(title);
-      expect(headingBold).not.toBeNull();
+      expect([title, hello]).toContain(heading.textContent);
+      expect(heading.querySelector('b')).not.toBeNull();
+      const seenHeadings = new Set<string>([heading.textContent ?? '']);
 
       fireEvent.change(usernameInput, { target: { value: 'admin-user' } });
       fireEvent.change(passwordInput, { target: { value: 's3cret-pass' } });
@@ -97,15 +98,17 @@ describe('LoginPage', () => {
         const currentUsername = screen.getByPlaceholderText(enUS.username) as HTMLInputElement;
         const currentPassword = screen.getByPlaceholderText(enUS.password) as HTMLInputElement;
 
-        expect(currentHeading.textContent).toBe(title);
+        expect([title, hello]).toContain(currentHeading.textContent);
         expect(currentHeading).toBe(heading);
-        expect(currentHeading.querySelector('b')).toBe(headingBold);
+        expect(currentHeading.querySelector('b')).not.toBeNull();
+        seenHeadings.add(currentHeading.textContent ?? '');
         expect(currentUsername).toBe(usernameInput);
         expect(currentPassword).toBe(passwordInput);
         expect(currentUsername.value).toBe('admin-user');
         expect(currentPassword.value).toBe('s3cret-pass');
         expect(document.activeElement).toBe(currentPassword);
       }
+      expect(seenHeadings).toEqual(new Set([title, hello]));
     } finally {
       try {
         view?.unmount();
@@ -211,17 +214,17 @@ describe('LoginPage', () => {
     await renderLoginPage(false);
 
     const heading = screen.getByRole('heading', { level: 2 });
-    expect(heading.textContent).toBe(enUS.pages.login.title);
+    expect([enUS.pages.login.hello, enUS.pages.login.title]).toContain(heading.textContent);
 
     await act(async () => {
       await i18next.changeLanguage('ru-RU');
     });
-    expect(heading.textContent).toBe(ruRU.pages.login.title);
+    expect([ruRU.pages.login.hello, ruRU.pages.login.title]).toContain(heading.textContent);
 
     await act(async () => {
       await i18next.changeLanguage('fa-IR');
     });
-    expect(heading.textContent).toBe(faIR.pages.login.title);
+    expect([faIR.pages.login.hello, faIR.pages.login.title]).toContain(heading.textContent);
   });
 
   it('switches themes via the existing ThemeProvider controls', async () => {
