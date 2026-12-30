@@ -11,7 +11,6 @@ import (
 
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
 
-	"github.com/mymmrac/telego"
 	tu "github.com/mymmrac/telego/telegoutil"
 	"github.com/nicksnyder/go-i18n/v2/i18n"
 )
@@ -55,13 +54,7 @@ func TestEditMessageTgBotSkipsNotModified(t *testing.T) {
 	defer mock.Close()
 
 	// Point the package-level bot at the mock.
-	origBot := liveBot()
-	t.Cleanup(func() { setTestBot(origBot) })
-	var err error
-	bot, err = telego.NewBot(testBotToken, telego.WithAPIServer(mock.URL))
-	if err != nil {
-		t.Fatalf("NewBot: %v", err)
-	}
+	swapTestBot(t, mock.URL)
 
 	// Snapshot warning count before the edit call.
 	before := logger.GetLogs(100, "warning")
@@ -87,13 +80,7 @@ func TestEditMessageCallbackTgBotSkipsNotModified(t *testing.T) {
 	}))
 	defer mock.Close()
 
-	origBot := liveBot()
-	t.Cleanup(func() { setTestBot(origBot) })
-	var err error
-	bot, err = telego.NewBot(testBotToken, telego.WithAPIServer(mock.URL))
-	if err != nil {
-		t.Fatalf("NewBot: %v", err)
-	}
+	swapTestBot(t, mock.URL)
 
 	before := logger.GetLogs(100, "warning")
 
@@ -166,9 +153,14 @@ func TestCallbackAnswerIsPlainText(t *testing.T) {
 	tb := &Tgbot{}
 	tb.sendCallbackAnswerTgBot("q1", tb.I18nBot("tgbot.answers.canceled", "Email==a&b<c>"))
 
+	tb.sendCallbackAnswerTgBot("q2", strings.Repeat("x", 250))
+
 	mu.Lock()
 	defer mu.Unlock()
-	if len(texts) != 1 || texts[0] != "❌ a&b<c>: Operation canceled." {
+	if len(texts) != 2 || texts[0] != "❌ a&b<c>: Operation canceled." {
 		t.Errorf("answerCallbackQuery texts = %q, want the e-mail shown verbatim", texts)
+	}
+	if len([]rune(texts[1])) != 200 || !strings.HasSuffix(texts[1], "…") {
+		t.Errorf("long answer length = %d (suffix %q), want 200 runes ending in ellipsis", len([]rune(texts[1])), texts[1][len(texts[1])-3:])
 	}
 }

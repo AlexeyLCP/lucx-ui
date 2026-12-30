@@ -26,7 +26,6 @@ describe('client config IPv6 endpoint bracketing', () => {
       dest: host,
       port: 51820,
       remark: '',
-      forceTls: 'same',
     });
     expect(conf).toContain('Endpoint = [2001:db8::10]:51820');
   });
@@ -44,7 +43,6 @@ describe('client config IPv6 endpoint bracketing', () => {
       dest: '2001:db8::20',
       port: 51821,
       remark: '',
-      forceTls: 'same',
     });
     expect(conf).toContain('Endpoint = [2001:db8::20]:51821');
   });
@@ -65,7 +63,6 @@ describe('client config IPv6 endpoint bracketing', () => {
       dest: '2001:db8::30',
       port: 51822,
       remark: '',
-      forceTls: 'same',
     });
     expect(conf).toContain('Endpoint = [2001:db8::30]:51822');
   });

@@ -14,11 +14,13 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/eventbus"
+	"github.com/mhsanaei/3x-ui/v3/internal/web/locale"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
 	"github.com/mhsanaei/3x-ui/v3/internal/xray"
 
 	"github.com/mymmrac/telego"
 	"github.com/nicksnyder/go-i18n/v2/i18n"
+	"golang.org/x/text/language"
 	"gorm.io/gorm"
 )
 
@@ -366,6 +368,88 @@ func TestLoginAlertKeepsUsernameOnOneLine(t *testing.T) {
 				t.Errorf("login %s, line break %q: message = %q, want it to contain %q", status, lineBreak, got, want)
 			}
 		}
+	}
+}
+
+// shippedBotLocalizer renders with the en-US file the panel ships, so a
+// placeholder the code and the translation spell differently shows up.
+func shippedBotLocalizer(t *testing.T) {
+	t.Helper()
+	bundle := i18n.NewBundle(language.MustParse("en-US"))
+	bundle.RegisterUnmarshalFunc("json", json.Unmarshal)
+	if _, err := bundle.LoadMessageFile(filepath.Join(repoRootForTest(t), "internal", "web", "translation", "en-US.json")); err != nil {
+		t.Fatal(err)
+	}
+	orig := locale.SwapBotLocalizer(i18n.NewLocalizer(bundle, "en-US"))
+	t.Cleanup(func() { locale.SwapBotLocalizer(orig) })
+}
+
+// A client email is operator text inside an HTML card: it must not open a tag.
+func TestClientTrafficAlertListsEachClientAsPlainText(t *testing.T) {
+	shippedBotLocalizer(t)
+	host := cachedHostname
+	cachedHostname = "panel"
+	t.Cleanup(func() { cachedHostname = host })
+
+	clients := []eventbus.ClientTrafficUsage{
+		{Email: "a<b>", Bytes: 7 << 30},
+		{Email: "bob", Bytes: 5<<30 + 512<<20},
+	}
+	const listed = "<b>📡 panel</b>\n🚦 Client traffic over 5000 MB within 30 minutes\na&lt;b&gt; — 7.00GB\nbob — 5.50GB"
+	for name, tc := range map[string]struct {
+		more int
+		want string
+	}{
+		"every client listed": {more: 0, want: listed},
+		"more than the list":  {more: 3, want: listed + "\n…and 3 more"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := (&Tgbot{}).formatEventMessage(eventbus.Event{
+				Type:   eventbus.EventClientTrafficHigh,
+				Source: clients[0].Email,
+				Data:   &eventbus.ClientTrafficData{Clients: clients, More: tc.more, LimitMB: 5000, Minutes: 30},
+			})
+			if got != tc.want {
+				t.Errorf("message = %q\nwant      %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestFormatEventMessage_SubLeakDetected(t *testing.T) {
+	shippedBotLocalizer(t)
+	long := strings.Repeat("z", 300)
+	got := (&Tgbot{}).formatEventMessage(eventbus.Event{
+		Type:   eventbus.EventSubLeakDetected,
+		Source: "0123456789abcdef",
+		Data: &eventbus.SubLeakData{
+			LimitIPs:    5,
+			WindowHours: 24,
+			Subscriptions: []eventbus.SubLeak{
+				{
+					Label:                 "0123456789abcdef",
+					Emails:                []string{"a<b>", " evil\n\tperson ", long},
+					MoreEmails:            1,
+					MoreEmailsApprox:      true,
+					DistinctIPs:           6,
+					DistinctIPsLowerBound: true,
+					SampleIPs:             []string{"198.51.100.1", "198.51.100.2"},
+				},
+				{Label: "fedcba9876543210", Emails: []string{"carol"}, DistinctIPs: 7, SampleIPs: []string{"203.0.113.9"}},
+			},
+		},
+	})
+	for _, want := range []string{
+		"⚠️ Suspected subscription sharing: 6+ distinct addresses (limit 5) within 24 hours\n🔖 <code>0123456789abcdef</code> 👤 a&lt;b&gt;, evil person, zzz",
+		"(+1 approx)\n🌐 198.51.100.1, 198.51.100.2\n",
+		"⚠️ Suspected subscription sharing: 7 distinct addresses (limit 5) within 24 hours\n🔖 <code>fedcba9876543210</code> 👤 carol\n🌐 203.0.113.9",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("message missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "\n\t") || strings.Count(got, strings.Repeat("z", 128)) != 1 || strings.Contains(got, strings.Repeat("z", 129)) {
+		t.Errorf("long/control label was not cleaned or capped:\n%s", got)
 	}
 }
 

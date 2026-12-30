@@ -1,6 +1,6 @@
 import ClientWireguardDevices from './ClientWireguardDevices';
 import { useClientWireguardDevices } from '@/hooks/useClientWireguardDevices';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Alert,
@@ -29,17 +29,18 @@ import { tunnelsApi } from '@/api/tunnels';
 
 import { ClipboardManager, FileManager, HttpUtil, IntlUtil, SizeFormatter } from '@/utils';
 import { formatInboundLabel, formatTunnelConfigMeta } from '@/lib/inbounds/label';
+import { delayedStartText } from '@/lib/clients/delayed-start';
 import { normalizeClientIps, type ClientIpInfo } from '@/lib/clients/ip-log';
 import { useDatepicker } from '@/hooks/useDatepicker';
 import { useClientHwids } from '@/hooks/useClientHwids';
 import type { ClientRecord, InboundOption } from '@/hooks/useClients';
+// LUCX-HOOK: AWG export version select
 import { awgVersionAtLeast, awgVersionCeiling, isPostQuantumLink } from '@/lib/xray/inbound-link';
 import type { AwgVersion } from '@/lib/xray/inbound-link';
-import { LinkTags, linkMetaText, displaySubLinks } from '@/lib/xray/link-label';
+import { LinkTags, linkMetaText, parseLinkParts } from '@/lib/xray/link-label';
 import { QrPanel } from '@/pages/inbounds/qr';
 import ClientHwidListModal from '@/components/clients/ClientHwidList';
 import ConfigBlock from '@/components/clients/ConfigBlock';
-import { buildSubLinks, withAwgInboundId } from '@/lib/sub/links';
 import {
   // LUCX-HOOK: AWG .conf / multi-inbound helpers
   buildAwgClientConfig,
@@ -56,6 +57,8 @@ import {
   isAmneziaWGClient,
 } from './amneziawgConfig';
 import { tunnelConfigEndpoints, tunnelEndpointLabel } from './tunnelEndpoints';
+// LUCX-HOOK: vpn:// copy is per-inbound
+import { buildSubLinks, withAwgInboundId } from '@/lib/sub/links';
 import type { HostRecord } from '@/schemas/api/host';
 import './ClientInfoModal.css';
 
@@ -68,7 +71,7 @@ const INBOUND_PROTOCOL_COLORS: Record<string, string> = {
   hysteria2: 'green',
   wireguard: 'gold',
   amneziawg: 'yellow',
-  awg: 'purple',
+  awg: 'purple', // LUCX-HOOK: AmneziaWG sidecar
   http: 'purple',
   mixed: 'lime',
   tunnel: 'orange',
@@ -84,8 +87,6 @@ interface SubSettings {
   subJsonEnable: boolean;
   subClashURI: string;
   subClashEnable: boolean;
-  subAwgURI?: string;
-  subAwgEnable?: boolean;
   publicHost?: string;
 }
 
@@ -114,8 +115,6 @@ const DEFAULT_SUB: SubSettings = {
   subJsonEnable: false,
   subClashURI: '',
   subClashEnable: false,
-  subAwgURI: '',
-  subAwgEnable: false,
   publicHost: '',
 };
 
@@ -139,10 +138,7 @@ export default function ClientInfoModal({
   const { t } = useTranslation();
   const expiryLabel = (ts?: number) => {
     if (!ts) return '∞';
-    if (ts < 0) {
-      const days = Math.round(ts / -86400000);
-      return `${t('pages.clients.delayedStart')}: ${days}d`;
-    }
+    if (ts < 0) return delayedStartText(t('pages.clients.delayedStart'), ts);
     return IntlUtil.formatDate(ts, datepicker);
   };
   const dateLabel = (ts?: number) => (!ts || ts <= 0 ? '-' : IntlUtil.formatDate(ts, datepicker));
@@ -165,10 +161,11 @@ export default function ClientInfoModal({
     resetHwids,
   } = useClientHwids(client?.email);
   const [hwidsModalOpen, setHwidsModalOpen] = useState(false);
+  const openSubId = open ? (client?.subId ?? '') : null;
   const [downloadingFormat, setDownloadingFormat] = useState<
     keyof typeof SUBSCRIPTION_DOWNLOAD_NAMES | null
   >(null);
-  // NaiveProxy per-client credential rotation (#272): naive inbounds only.
+  // LUCX-HOOK: NaiveProxy per-client credential rotation (#272): naive inbounds only.
   const naiveInbounds = useMemo(
     () =>
       (client?.inboundIds ?? [])
@@ -191,12 +188,18 @@ export default function ClientInfoModal({
       setRotatingNaiveInbound(null);
     }
   };
+  // END LUCX-HOOK
+  const downloadScopeRef = useRef<{ subId: string | null; generation: number }>({
+    subId: openSubId,
+    generation: 0,
+  });
+  const activeDownloadRef = useRef<AbortController | null>(null);
 
   // Clearing on close happens during render; the effect owns only the fetch.
-  const openSubId = open ? (client?.subId ?? '') : null;
   const [syncedSubId, setSyncedSubId] = useState(openSubId);
   if (openSubId !== syncedSubId) {
     setSyncedSubId(openSubId);
+    setDownloadingFormat(null);
     if (openSubId === null) {
       setLinks([]);
       setClientIps([]);
@@ -205,6 +208,17 @@ export default function ClientInfoModal({
       setHwidsModalOpen(false);
     }
   }
+
+  useLayoutEffect(() => {
+    downloadScopeRef.current = {
+      subId: openSubId,
+      generation: downloadScopeRef.current.generation + 1,
+    };
+    return () => {
+      activeDownloadRef.current?.abort();
+      activeDownloadRef.current = null;
+    };
+  }, [openSubId]);
 
   useEffect(() => {
     if (!open || !client?.subId) return;
@@ -242,6 +256,18 @@ export default function ClientInfoModal({
       : '';
 
   const showSubscription = !!(subSettings?.enable && client?.subId);
+  // Same rule as the client editor's Flow field, so the tag never asks for a flow
+  // that no attached inbound can take.
+  const showFlow =
+    !!client?.flow || (client?.inboundIds ?? []).some((id) => inboundsById[id]?.tlsFlowCapable);
+  const identifiers = (
+    [
+      ['subId', t('pages.clients.subId'), client?.subId],
+      ['uuid', t('pages.clients.uuid'), client?.uuid],
+      ['password', t('password'), client?.password],
+      ['auth', t('pages.clients.auth'), client?.auth],
+    ] as const
+  ).filter(([key, , value]) => key === 'subId' || !!value);
   const wgInbounds = useMemo(
     () => findWireguardInbounds(client, inboundsById),
     [client, inboundsById],
@@ -291,7 +317,7 @@ export default function ClientInfoModal({
     setAwgExportById((prev) => {
       const next: Record<number, AwgVersion> = {};
       for (const ib of kernelAwgInbounds) {
-        const ceiling = awgVersionCeiling(ib.awgVersion);
+        const ceiling = awgVersionCeiling(String(ib.awgVersion ?? ''));
         next[ib.id] =
           prev[ib.id] && awgVersionAtLeast(ceiling, prev[ib.id]) ? prev[ib.id] : ceiling;
       }
@@ -303,7 +329,7 @@ export default function ClientInfoModal({
     const host = window.location.hostname;
     const pub = subSettings?.publicHost ?? '';
     return kernelAwgInbounds.flatMap((ib) => {
-      const ceiling = awgVersionCeiling(ib.awgVersion);
+      const ceiling = awgVersionCeiling(String(ib.awgVersion ?? ''));
       const version = awgExportById[ib.id] ?? ceiling;
       return tunnelConfigEndpoints(ib, hosts, host, pub).map((ep) => ({
         ib,
@@ -330,7 +356,6 @@ export default function ClientInfoModal({
       // config body, not a download link (tester feedback, lucx.135).
       const payload =
         isAmneziaVpnUrl(text) || isAmneziaConfUrl(text) ? await fetchSubscriptionBody(text) : text;
-      // END LUCX-HOOK
       const ok = await ClipboardManager.copyText(String(payload));
       if (ok) messageApi.success(t('copied'));
     } catch {
@@ -339,21 +364,41 @@ export default function ClientInfoModal({
     }
   }
 
-  async function downloadSubscription(
-    url: string,
-    format: keyof typeof SUBSCRIPTION_DOWNLOAD_NAMES,
-  ) {
-    if (!url || downloadingFormat) return;
+  async function downloadSubscription(format: keyof typeof SUBSCRIPTION_DOWNLOAD_NAMES) {
+    if (!subId || downloadingFormat) return;
+    const scope = downloadScopeRef.current;
+    const controller = new AbortController();
+    activeDownloadRef.current?.abort();
+    activeDownloadRef.current = controller;
     setDownloadingFormat(format);
     try {
-      const response = await fetch(url);
-      if (!response.ok) throw new Error('Subscription download failed');
-      const content = await response.text();
-      FileManager.downloadTextFile(content, SUBSCRIPTION_DOWNLOAD_NAMES[format]);
-    } catch (_) {
+      // Render through the panel origin to avoid cross-origin and mixed-content blocks.
+      const msg = await HttpUtil.get<{ content?: string }>(
+        `/panel/api/clients/subscription/download/${encodeURIComponent(subId)}`,
+        { format },
+        { silent: true, signal: controller.signal },
+      );
+      if (controller.signal.aborted || downloadScopeRef.current !== scope) return;
+      if (!msg.success || typeof msg.obj?.content !== 'string' || !msg.obj.content) {
+        const statusMatch = /^Request failed with status (\d{3})$/.exec(msg.msg ?? '');
+        if (statusMatch) {
+          messageApi.error(`${t('somethingWentWrong')} (HTTP ${statusMatch[1]})`);
+        } else {
+          messageApi.error(msg.msg || t('somethingWentWrong'));
+        }
+        return;
+      }
+      FileManager.downloadTextFile(msg.obj.content, SUBSCRIPTION_DOWNLOAD_NAMES[format]);
+    } catch {
+      if (controller.signal.aborted || downloadScopeRef.current !== scope) return;
       messageApi.error(t('somethingWentWrong'));
     } finally {
-      setDownloadingFormat(null);
+      if (activeDownloadRef.current === controller) {
+        activeDownloadRef.current = null;
+      }
+      if (downloadScopeRef.current === scope) {
+        setDownloadingFormat(null);
+      }
     }
   }
 
@@ -409,168 +454,123 @@ export default function ClientInfoModal({
         }
         footer={null}
         width={640}
+        classNames={{ body: 'client-info-body' }}
         onCancel={() => onOpenChange(false)}
       >
         {client && (
           <>
-            <table className="info-table block">
-              <tbody>
-                <tr>
-                  <td>{t('pages.clients.online')}</td>
-                  <td>
-                    {client.enable && isOnline ? (
-                      <Tag color="green">{t('pages.clients.online')}</Tag>
-                    ) : (
-                      <Tag>{t('pages.clients.offline')}</Tag>
-                    )}
-                    <span className="hint">
-                      {t('lastOnline')}: {dateLabel(traffic?.lastOnline)}
-                      {' · '}
-                      {t('lastSubFetch')}: {dateLabel(traffic?.lastSubFetch)}
-                    </span>
-                  </td>
-                </tr>
-                <tr>
-                  <td>{t('status')}</td>
-                  <td>
-                    <Tag color={client.enable ? 'green' : 'default'}>
-                      {client.enable ? t('enabled') : t('disabled')}
-                    </Tag>
-                  </td>
-                </tr>
-                <tr>
-                  <td>{t('pages.clients.email')}</td>
-                  <td>
-                    {client.email ? (
-                      <Tag color="green">{client.email}</Tag>
-                    ) : (
-                      <Tag color="red">{t('none')}</Tag>
-                    )}
-                  </td>
-                </tr>
-                <tr>
-                  <td>{t('pages.clients.subId')}</td>
-                  <td>
-                    <Tag className="info-large-tag">{client.subId || '-'}</Tag>
-                    {client.subId && (
-                      <Button
-                        size="small"
-                        type="text"
-                        icon={<CopyOutlined aria-hidden />}
-                        aria-label={t('copy')}
-                        onClick={() => copyValue(client.subId!)}
-                      />
-                    )}
-                  </td>
-                </tr>
-                {client.uuid && (
-                  <tr>
-                    <td>{t('pages.clients.uuid')}</td>
-                    <td>
-                      <Tag className="info-large-tag">{client.uuid}</Tag>
-                      <Button
-                        size="small"
-                        type="text"
-                        icon={<CopyOutlined aria-hidden />}
-                        aria-label={t('copy')}
-                        onClick={() => copyValue(client.uuid!)}
-                      />
-                    </td>
-                  </tr>
+            <div className="client-info-header">
+              <div className="client-info-tags">
+                <Tag color={client.enable ? 'green' : 'default'}>
+                  {client.enable ? t('enabled') : t('disabled')}
+                </Tag>
+                {client.enable && isOnline ? (
+                  <Tag color="green">{t('pages.clients.online')}</Tag>
+                ) : (
+                  <Tag>{t('pages.clients.offline')}</Tag>
                 )}
-                {client.password && (
-                  <tr>
-                    <td>{t('password')}</td>
-                    <td>
-                      <Tag className="info-large-tag">{client.password}</Tag>
-                      <Button
-                        size="small"
-                        type="text"
-                        icon={<CopyOutlined aria-hidden />}
-                        aria-label={t('copy')}
-                        onClick={() => copyValue(client.password!)}
-                      />
-                    </td>
-                  </tr>
+                {showFlow && (
+                  <Tag color={client.flow ? 'default' : 'orange'}>
+                    {`${t('pages.clients.flow')}: ${client.flow || t('none')}`}
+                  </Tag>
                 )}
-                {client.auth && (
-                  <tr>
-                    <td>{t('pages.clients.auth')}</td>
-                    <td>
-                      <Tag className="info-large-tag">{client.auth}</Tag>
-                      <Button
-                        size="small"
-                        type="text"
-                        icon={<CopyOutlined aria-hidden />}
-                        aria-label={t('copy')}
-                        onClick={() => copyValue(client.auth!)}
-                      />
-                    </td>
-                  </tr>
-                )}
-                <tr>
-                  <td>{t('pages.clients.flow')}</td>
-                  <td>
-                    {client.flow ? <Tag>{client.flow}</Tag> : <Tag color="orange">{t('none')}</Tag>}
-                  </td>
-                </tr>
-                <tr>
-                  <td>{t('pages.inbounds.traffic')}</td>
-                  <td>
-                    <Tag>
-                      ↑ {SizeFormatter.sizeFormat(traffic?.up || 0)} / ↓{' '}
-                      {SizeFormatter.sizeFormat(traffic?.down || 0)}
-                    </Tag>
-                    <span className="hint">
-                      {SizeFormatter.sizeFormat(used)} /{' '}
-                      {totalBytes > 0 ? SizeFormatter.sizeFormat(totalBytes) : '∞'}
-                    </span>
-                  </td>
-                </tr>
-                <tr>
-                  <td>{t('remained')}</td>
-                  <td>
-                    {remaining < 0 ? (
-                      <Tag color="purple">∞</Tag>
-                    ) : (
-                      <Tag color={remaining > 0 ? '' : 'red'}>
+                {client.group && <Tag color="geekblue">{client.group}</Tag>}
+              </div>
+              {client.comment && <div className="client-info-comment">{client.comment}</div>}
+              <span className="hint last-seen">
+                <span className="last-seen-item">
+                  {t('lastOnline')}:{' '}
+                  <span className="last-seen-date">{dateLabel(traffic?.lastOnline)}</span>
+                </span>
+                <span className="last-seen-separator"> · </span>
+                <span className="last-seen-item">
+                  {t('lastSubFetch')}:{' '}
+                  <span className="last-seen-date">{dateLabel(traffic?.lastSubFetch)}</span>
+                </span>
+              </span>
+            </div>
+
+            <Divider titlePlacement="start" plain className="client-info-section">
+              {t('usage')}
+            </Divider>
+            <div className="client-info-grid client-info-usage">
+              <div className="client-info-box">
+                <div className="client-info-line">
+                  <span className="client-info-label">{t('pages.inbounds.traffic')}</span>
+                  <Tag>
+                    ↑ {SizeFormatter.sizeFormat(traffic?.up || 0)} / ↓{' '}
+                    {SizeFormatter.sizeFormat(traffic?.down || 0)}
+                  </Tag>
+                </div>
+                <div className="client-info-line">
+                  <span className="hint">
+                    {SizeFormatter.sizeFormat(used)} /{' '}
+                    {totalBytes > 0 ? SizeFormatter.sizeFormat(totalBytes) : '∞'}
+                  </span>
+                  {remaining >= 0 && (
+                    <span className="client-info-pair">
+                      <span className="hint">{t('remained')}:</span>
+                      <Tag color={remaining > 0 ? undefined : 'red'}>
                         {SizeFormatter.sizeFormat(remaining)}
                       </Tag>
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="client-info-box">
+                <div className="client-info-line">
+                  <span className="client-info-label">{t('pages.inbounds.expireDate')}</span>
+                  {!client.expiryTime ? (
+                    <Tag color="purple">∞</Tag>
+                  ) : (
+                    <Tag color={client.expiryTime < 0 ? 'blue' : undefined}>
+                      {expiryLabel(client.expiryTime)}
+                    </Tag>
+                  )}
+                </div>
+                {((client.expiryTime ?? 0) > 0 || (traffic?.resetMax ?? 0) > 0) && (
+                  <div className="client-info-line">
+                    <span className="hint">
+                      {(client.expiryTime ?? 0) > 0 &&
+                        IntlUtil.formatRelativeTime(client.expiryTime)}
+                    </span>
+                    {(traffic?.resetMax ?? 0) > 0 && (
+                      <span className="client-info-pair">
+                        <span className="hint">{t('pages.clients.renewsUsed')}:</span>
+                        <Tag
+                          color={
+                            (traffic?.resetCount ?? 0) >= (traffic?.resetMax ?? 0) ? 'red' : 'blue'
+                          }
+                        >
+                          {traffic?.resetCount ?? 0} / {traffic?.resetMax}
+                        </Tag>
+                      </span>
                     )}
-                  </td>
-                </tr>
-                <tr>
-                  <td>{t('pages.inbounds.expireDate')}</td>
-                  <td>
-                    {!client.expiryTime ? (
-                      <Tag color="purple">∞</Tag>
-                    ) : (
-                      <Tag color={client.expiryTime < 0 ? 'blue' : undefined}>
-                        {expiryLabel(client.expiryTime)}
-                      </Tag>
-                    )}
-                    {(client.expiryTime ?? 0) > 0 && (
-                      <span className="hint">{IntlUtil.formatRelativeTime(client.expiryTime)}</span>
-                    )}
-                  </td>
-                </tr>
-                <tr>
-                  <td>{t('pages.clients.ipLimit')}</td>
-                  <td>{!client.limitIp ? <Tag>∞</Tag> : <Tag>{client.limitIp}</Tag>}</td>
-                </tr>
-                {/* LUCX-HOOK: "Never log IPs" (lucx.342) */}
-                {client.neverLogIps && (
-                  <tr>
-                    <td>{t('pages.clients.neverLogIps')}</td>
-                    <td>
-                      <Tag color="purple">{t('enabled')}</Tag>
-                    </td>
-                  </tr>
+                  </div>
                 )}
-                {/* END LUCX-HOOK */}
-                <tr>
-                  <td>{t('pages.inbounds.IPLimitlog')}</td>
-                  <td>
+              </div>
+            </div>
+
+            <Divider titlePlacement="start" plain className="client-info-section">
+              {t('pages.clients.infoLimits')}
+            </Divider>
+            <div className="client-info-grid">
+              <div className="client-info-box">
+                <div className="client-info-line">
+                  <span className="client-info-pair">
+                    <span className="client-info-label">{t('pages.clients.ipLimit')}:</span>
+                    <Tag>{client.limitIp || '∞'}</Tag>
+                  </span>
+                  {/* LUCX-HOOK: "Never log IPs" (lucx.342) */}
+                  {client.neverLogIps && (
+                    <span className="client-info-pair">
+                      <span className="client-info-label">{t('pages.clients.neverLogIps')}:</span>
+                      <Tag color="purple">{t('enabled')}</Tag>
+                    </span>
+                  )}
+                  {/* END LUCX-HOOK */}
+                  <span className="client-info-pair">
+                    <span className="hint">{t('pages.inbounds.IPLimitlog')}</span>
                     <Button
                       size="small"
                       icon={<EyeOutlined aria-hidden />}
@@ -580,29 +580,17 @@ export default function ClientInfoModal({
                     >
                       {clientIps.length > 0 ? clientIps.length : ''}
                     </Button>
-                  </td>
-                </tr>
-                {(traffic?.resetMax ?? 0) > 0 && (
-                  <tr>
-                    <td>{t('pages.clients.renewsUsed')}</td>
-                    <td>
-                      <Tag
-                        color={
-                          (traffic?.resetCount ?? 0) >= (traffic?.resetMax ?? 0) ? 'red' : 'blue'
-                        }
-                      >
-                        {traffic?.resetCount ?? 0} / {traffic?.resetMax}
-                      </Tag>
-                    </td>
-                  </tr>
-                )}
-                <tr>
-                  <td>{t('pages.clients.limitHwid')}</td>
-                  <td>{!client.limitHwid ? <Tag>∞</Tag> : <Tag>{client.limitHwid}</Tag>}</td>
-                </tr>
-                <tr>
-                  <td>{t('pages.clients.hwidLog')}</td>
-                  <td>
+                  </span>
+                </div>
+              </div>
+              <div className="client-info-box">
+                <div className="client-info-line">
+                  <span className="client-info-pair">
+                    <span className="client-info-label">{t('pages.clients.limitHwid')}:</span>
+                    <Tag>{client.limitHwid || '∞'}</Tag>
+                  </span>
+                  <span className="client-info-pair">
+                    <span className="hint">{t('pages.clients.hwidLog')}</span>
                     <Button
                       size="small"
                       icon={<EyeOutlined aria-hidden />}
@@ -612,80 +600,87 @@ export default function ClientInfoModal({
                     >
                       {clientHwids.length > 0 ? clientHwids.length : ''}
                     </Button>
-                  </td>
-                </tr>
-                <tr>
-                  <td>{t('pages.inbounds.createdAt')}</td>
-                  <td>
-                    <Tag>{dateLabel(client.createdAt)}</Tag>
-                  </td>
-                </tr>
-                <tr>
-                  <td>{t('pages.inbounds.updatedAt')}</td>
-                  <td>
-                    <Tag>{dateLabel(client.updatedAt)}</Tag>
-                  </td>
-                </tr>
-                {client.group && (
-                  <tr>
-                    <td>{t('pages.clients.group')}</td>
-                    <td>
-                      <Tag color="geekblue">{client.group}</Tag>
-                    </td>
-                  </tr>
-                )}
-                {client.comment && (
-                  <tr>
-                    <td>{t('pages.clients.comment')}</td>
-                    <td>
-                      <Tag className="info-large-tag">{client.comment}</Tag>
-                    </td>
-                  </tr>
-                )}
-                <tr>
-                  <td>{t('pages.clients.attachedInbounds')}</td>
-                  <td>
-                    {(() => {
-                      const ids = client.inboundIds || [];
-                      if (ids.length === 0) return <span className="hint">—</span>;
-                      const visible = ids.slice(0, INBOUND_CHIP_LIMIT);
-                      const overflow = ids.slice(INBOUND_CHIP_LIMIT);
-                      const inboundChip = (id: number) => {
-                        const ib = inboundsById[id];
-                        const proto = (ib?.protocol || '').toLowerCase();
-                        const color = INBOUND_PROTOCOL_COLORS[proto] ?? 'default';
-                        const label = formatInboundLabel(ib?.tag, ib?.remark);
-                        return (
-                          <Tooltip key={id} title={label}>
-                            <Tag color={color}>{label}</Tag>
-                          </Tooltip>
-                        );
-                      };
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <Divider titlePlacement="start" plain className="client-info-section">
+              {t('pages.clients.infoIdentifiers')}
+            </Divider>
+            <dl className="client-info-ids">
+              {identifiers.map(([key, label, value]) => (
+                <div key={key}>
+                  <dt>{label}</dt>
+                  <dd>
+                    <span className="info-copy-value">
+                      <Tag className="client-info-id" title={value || undefined}>
+                        {value || '-'}
+                      </Tag>
+                      {value && (
+                        <Button
+                          size="small"
+                          type="text"
+                          icon={<CopyOutlined aria-hidden />}
+                          aria-label={t('copy')}
+                          onClick={() => copyValue(value)}
+                        />
+                      )}
+                    </span>
+                  </dd>
+                </div>
+              ))}
+              <div>
+                <dt>{t('pages.clients.attachedInbounds')}</dt>
+                <dd>
+                  {(() => {
+                    const ids = client.inboundIds || [];
+                    if (ids.length === 0) return <span className="hint">—</span>;
+                    const visible = ids.slice(0, INBOUND_CHIP_LIMIT);
+                    const overflow = ids.slice(INBOUND_CHIP_LIMIT);
+                    const inboundChip = (id: number) => {
+                      const ib = inboundsById[id];
+                      const proto = (ib?.protocol || '').toLowerCase();
+                      const color = INBOUND_PROTOCOL_COLORS[proto] ?? 'default';
+                      const label = formatInboundLabel(ib?.tag, ib?.remark);
                       return (
-                        <div className="chips">
-                          {visible.map((id) => inboundChip(id))}
-                          {overflow.length > 0 && (
-                            <Popover
-                              trigger="click"
-                              placement="bottomRight"
-                              content={
-                                <div className="chips chips-stack">
-                                  {overflow.map((id) => inboundChip(id))}
-                                </div>
-                              }
-                            >
-                              <Tag color="default" className="chip-more">
-                                +{overflow.length} {t('more') !== 'more' ? t('more') : 'more'}
-                              </Tag>
-                            </Popover>
-                          )}
-                        </div>
+                        <Tooltip key={id} title={label}>
+                          <Tag color={color}>{label}</Tag>
+                        </Tooltip>
                       );
-                    })()}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+                    };
+                    return (
+                      <div className="chips">
+                        {visible.map((id) => inboundChip(id))}
+                        {overflow.length > 0 && (
+                          <Popover
+                            trigger="click"
+                            placement="bottomRight"
+                            content={
+                              <div className="chips chips-stack">
+                                {overflow.map((id) => inboundChip(id))}
+                              </div>
+                            }
+                          >
+                            <Tag color="default" className="chip-more">
+                              +{overflow.length} {t('more') !== 'more' ? t('more') : 'more'}
+                            </Tag>
+                          </Popover>
+                        )}
+                      </div>
+                    );
+                  })()}
+                </dd>
+              </div>
+              <div>
+                <dt>{t('pages.inbounds.createdAt')}</dt>
+                <dd>{dateLabel(client.createdAt)}</dd>
+              </div>
+              <div>
+                <dt>{t('pages.inbounds.updatedAt')}</dt>
+                <dd>{dateLabel(client.updatedAt)}</dd>
+              </div>
+            </dl>
 
             {showSubscription && subLink && (
               <>
@@ -719,7 +714,7 @@ export default function ClientInfoModal({
                         aria-label={t('download')}
                         loading={downloadingFormat === 'standard'}
                         disabled={downloadingFormat !== null}
-                        onClick={() => void downloadSubscription(subLink, 'standard')}
+                        onClick={() => void downloadSubscription('standard')}
                       />
                     </Tooltip>
                     <Popover
@@ -774,7 +769,7 @@ export default function ClientInfoModal({
                           aria-label={t('download')}
                           loading={downloadingFormat === 'json'}
                           disabled={downloadingFormat !== null}
-                          onClick={() => void downloadSubscription(subJsonLink, 'json')}
+                          onClick={() => void downloadSubscription('json')}
                         />
                       </Tooltip>
                       <Popover
@@ -832,7 +827,7 @@ export default function ClientInfoModal({
                           aria-label={t('download')}
                           loading={downloadingFormat === 'clash'}
                           disabled={downloadingFormat !== null}
-                          onClick={() => void downloadSubscription(subClashLink, 'clash')}
+                          onClick={() => void downloadSubscription('clash')}
                         />
                       </Tooltip>
                       <Popover
@@ -864,8 +859,8 @@ export default function ClientInfoModal({
             {links.length > 0 && (
               <>
                 <Divider>{t('pages.inbounds.copyLink')}</Divider>
-                {displaySubLinks(links).map((row, idx) => {
-                  const { link, parts } = row;
+                {links.map((link, idx) => {
+                  const parts = parseLinkParts(link);
                   const fallback = `${t('pages.clients.link')} ${idx + 1}`;
                   const rowTitle = (parts && linkMetaText(parts)) || fallback;
                   const qrRemark = parts?.remark || rowTitle;

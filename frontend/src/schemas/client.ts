@@ -80,6 +80,7 @@ export const AwgServerOptionSchema = z
     mtu: z.number().optional(),
     primaryDns: z.string().optional(),
     secondaryDns: z.string().optional(),
+    clientAllowedIPs: z.string().optional(),
     jc: z.number().optional(),
     jmin: z.number().optional(),
     jmax: z.number().optional(),
@@ -134,27 +135,14 @@ export const InboundOptionSchema = z
     port: z.number().optional(),
     network: z.string().optional(),
     security: z.string().optional(),
-    enable: z.boolean().optional(),
     tlsFlowCapable: z.boolean().optional(),
     ssMethod: z.string().optional(),
     wgPublicKey: z.string().optional(),
     wgMtu: z.number().optional(),
     wgDns: z.string().optional(),
-    // LUCX-HOOK: wgobfs — kernel-WG obfuscation presets (JSON) and wgosocks
-    // inbound settings (JSON) for phobos:// exports.
-    wgObfuscation: z.string().optional(),
-    wgosocksConfig: z.string().optional(),
+    wgClientAllowedIPs: z.string().optional(),
     awgServer: AwgServerOptionSchema.nullable().optional(),
     tuicServer: TuicServerOptionSchema.nullable().optional(),
-    // LUCX-HOOK: AWG — server public key is reused via wgPublicKey (Curve25519);
-    // awgObfuscation is the pre-rendered Jc/S1-S4/H1-H4/I1-I5/HPK block (the
-    // inbound ceiling), awgServerAddress the server tunnel address, awgVersion
-    // the AWG protocol version ('1.5'/'2'/'3'). All fed by the backend
-    // inboundAwgHints so the clients page can gate the export-version selector.
-    awgServerAddress: z.string().optional(),
-    awgObfuscation: z.string().optional(),
-    awgVersion: z.string().optional(),
-    awgPeerAddresses: z.record(z.string(), z.string()).optional(),
     mtprotoDomain: z.string().optional(),
     // Hosting node id; absent/null for this panel's own inbounds (#4997).
     nodeId: z.number().nullable().optional(),
@@ -165,6 +153,8 @@ export const InboundOptionSchema = z
     listen: z.string().optional(),
     shareAddr: z.string().optional(),
     shareAddrStrategy: z.string().optional(),
+    // A TLS inbound's serverName, the SNI its share links carry unless a host replaces it.
+    tlsServerName: z.string().optional(),
   })
   .loose();
 
@@ -235,6 +225,7 @@ export const ClientHydrateSchema = z.object({
 });
 
 export const BulkAdjustResultSchema = z.object({
+  skippedCount: z.number().optional(),
   adjusted: z.number(),
   skipped: z.array(z.object({ email: z.string(), reason: z.string() })).optional(),
   externalLinks: z
@@ -243,6 +234,7 @@ export const BulkAdjustResultSchema = z.object({
 });
 
 export const BulkDeleteResultSchema = z.object({
+  skippedCount: z.number().optional(),
   deleted: z.number(),
   skipped: z.array(z.object({ email: z.string(), reason: z.string() })).optional(),
 });
@@ -299,7 +291,7 @@ export const OnlineByNodeSchema = z
   .transform((v) => v ?? {});
 
 export const ActiveInboundsByNodeSchema = z
-  .record(z.string(), nullableStringArray)
+  .record(z.string(), z.array(z.string()).nullable())
   .nullable()
   .transform((v) => v ?? {});
 
@@ -357,7 +349,7 @@ export const ClientFormSchema = z.object({
   reverseTag: z.string(),
   totalGB: z.number().min(0),
   delayedStart: z.boolean(),
-  delayedDays: z.number().int().min(0),
+  delayedDays: z.number().min(0),
   reset: z.number().int().min(0),
   resetDay: z.number().int().min(0).max(31),
   resetWeekday: z.number().int().min(0).max(7),

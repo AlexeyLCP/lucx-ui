@@ -28,10 +28,11 @@ i18n: extra keys in all 14 `internal/web/translation/*.json` have **no** HOOK. D
 | `internal/sub/service.go` `getInboundsBySubId` | lucx protocols in the SQL `IN` list (now inside a LUCX-HOOK marker; `openflux` included, lucx.313) |
 | `internal/sub/service.go` `ResolveRequest` | never use `X-Real-IP` as share host |
 | `internal/sub/controller.go` `enforceHwid` | device IP = `subscriptionClientIP` (peer + forwarded only from a trustedProxyCIDRs peer, lucx.344); X-Real-IP stays forbidden as a host |
-| `internal/sub/service.go` `amneziaWGConfigText` | always emit `S3`/`S4` (zero is real); drop unportable I-fields |
+| `internal/sub/service.go` `amneziaWGConfigText` | upstream v3.13 semantics adopted: S3/S4 only when >0, I-fields without portable filter (lucx tests updated; kernel `awg` path keeps its own Jc-gated zeros in `internal/awg/client_conf.go`) |
 | `internal/web/service/inbound.go` UpdateInbound | sidecar in-place `Update`, snapshot **old** protocol on del |
 | `internal/web/service/inbound_settings_commit.go` | kernel peer structural validation after rebase |
-| `frontend/src/pages/inbounds/form/protocols/wireguard.tsx` | kernel selector, import and transport mark |
+| `frontend/src/pages/inbounds/form/protocols/wireguard.tsx` | kernel selector, kernel backend fields, import preview, wgobfs presets, noKernelTun |
+| `frontend/src/pages/inbounds/form/protocols/index.ts` | export all LucX protocol field components |
 | `internal/web/service/client_inbound_apply.go` | share-only: no `clients[]`, no `MarshalIndent` of settings |
 | `internal/web/service/client_crud.go` Update | do not broadcast keys/AllowedIPs across tunnel inbounds |
 | `internal/web/service/inbound_node.go` | auto-tag port change → same row + new tag |
@@ -45,6 +46,24 @@ i18n: extra keys in all 14 `internal/web/translation/*.json` have **no** HOOK. D
 | `frontend/src/pages/api-docs/endpoints.ts` | `neverLogIps` / `lastIp` doc strings edited in place (lucx.342) |
 | `frontend/src/styles/page-shell.css` `AppSidebar.css` | `100dvh` fallbacks added after `100vh` (lucx.342, unmarked) |
 | `x-ui.sh` / `install.sh` acme `--issue` | `LUCX_ACME_LISTEN_PORT=` prefix + `"${LUCX_ACME_ARGS[@]}"` after `--httpport`; upstream port prompt stays as the `else` branch |
+
+## Traps (v3.13.5)
+
+| Where | Must keep |
+|---|---|
+| `internal/web/service/inbound_core_build.go` `inboundCoreBuildError` | skip `lucxRuntimeSidecar(protocol)` — the new save-time Xray-core check refuses `awg` and the tunnel sidecars as unknown protocols |
+| `internal/web/service/node.go` `askNode` | capability from `panelVersion` only (heartbeat = one request per tick); network `/lucx/hello` lives in `ProbeNodeCapability`, called by controller add/refresh |
+| `internal/web/controller/node.go` `add` | `refreshNodeCapability` only for enabled nodes — probing a disabled entry stamps its guid and later blocks setEnable on a dead address |
+| `internal/database/db.go` sqlite driver | connect hook must register `xui_ordered_text_digest` aggregator — our `sqlite3_xui_pragmas` replaces upstream's `panelSQLiteDriver` |
+| `internal/web/runtime/remote.go` `updateInboundAt` + `remote_config_error.go` | stale-id retry: legacy `record not found` refusal → forget id, refetch, retry once, else AddInbound |
+| `frontend/src/pages/inbounds/form/protocols/wireguard.tsx` | kernel backend block (kernel/address/tproxyPort/fwMark), wgobfs presets, kernel import preview — upstream's new field set dropped them |
+| `frontend/src/pages/inbounds/form/InboundFormModal.tsx` | render all LucX protocol fields (upstream split them into `protocols/*`, the merge dropped the imports); `AwgInboundIdProvider`; `otherAwgSubnets`; sidecar stream/port defaults on protocol switch; WEB tproxy-zig select; masked-by-gateway hint; `filterNodesForProtocol` |
+| `frontend/src/pages/clients/ClientInfoModal.tsx` `ClientQrModal.tsx` `ClientsPage.tsx` `ClientFormModal.tsx` `useClients.ts` `wireguardConfig.ts` | kernel AWG panels + kernel WG hint, wgobfs/wgosocks panels, naive rotate, neverLogIps switch/row, devices column (lucx.342), `keepAlive` numeric-string parsing, public-only WG guard |
+| `frontend/src/pages/xray/XrayPage.tsx` `hooks/useXraySetting.ts` | `AwgOutboundsTab` + `SidecarOutboundsTab` rendered under the outbound section; `awgOutboundTags` exposed on the hook and passed to `BalancersTab` |
+| `frontend/src/lib/hosts/host-link.ts` | `HOST_LINK_PROTOCOLS` includes `awg`; `:0` suffix → inboundPort (upstream resolution) |
+| `frontend/src/pages/api-docs/endpoints.ts` | `id: 'lucx'` section at the tail with the 168 sidecar routes (`TestRouteRegistryContract`) |
+| `frontend/src/pages/inbounds/qr/QrPanel.tsx` | Happ QR cutoff **2953** + vpn:// resolve; upstream deleted `QrCodeModal` (per-client QR lives in `ClientQrModal` → `QrPanel`) |
+| `frontend/src/styles/page-shell.css` | masking/scanguard/cleanip page shells + warm palette blocks (survive in `useTheme.tsx`) |
 
 ---
 
@@ -185,7 +204,6 @@ Tests on origin twins (no HOOK): `internal/sub/forwarded_trust_test.go`, `servic
 | File | Why |
 |---|---|
 | `frontend/src/pages/inbounds/qr/QrPanel.tsx` | Happ QR 2953 + vpn:// resolve |
-| `frontend/src/pages/inbounds/qr/QrCodeModal.tsx` | lucx QR variants |
 | `frontend/src/pages/settings/HappSettingsContent.tsx` | ROSCOM Happ source |
 | `frontend/src/pages/settings/SettingsPage.tsx` | Cores tab |
 | `frontend/src/pages/settings/SubscriptionFormatsTab.tsx` `SubscriptionGeneralTab.tsx` | AWG sub URI |

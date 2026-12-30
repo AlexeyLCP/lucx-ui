@@ -38,6 +38,7 @@ export default function SubscriptionGeneralTab({
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { isMobile } = useMediaQuery();
+  // Keep the URL semantic while mapping to the legacy numeric key used by these inner tabs.
   const initialTab =
     searchParams.get('subscriptionTab') === 'happ' ? HAPP_SETTINGS_TAB : PANEL_SETTINGS_TAB;
 
@@ -82,17 +83,15 @@ export default function SubscriptionGeneralTab({
               </SettingListItem>
               <SettingListItem
                 paddings="small"
-                title={t('pages.settings.subAwgEnableTitle')}
-                description={t('pages.settings.subAwgEnableDesc')}
+                title={t('pages.settings.subPageEnable')}
+                description={t('pages.settings.subPageEnableDesc')}
               >
                 <Switch
-                  checked={allSetting.subAwgEnable}
-                  onChange={(v) => updateSetting({ subAwgEnable: v })}
+                  checked={allSetting.subPageEnable}
+                  onChange={(v) => updateSetting({ subPageEnable: v })}
                 />
               </SettingListItem>
-              {(allSetting.subJsonEnable ||
-                allSetting.subClashEnable ||
-                allSetting.subAwgEnable) && (
+              {(allSetting.subJsonEnable || allSetting.subClashEnable) && (
                 <Alert
                   type="info"
                   showIcon
@@ -115,6 +114,17 @@ export default function SubscriptionGeneralTab({
                   aria-label={t('pages.settings.subHwidRejectWithConfig')}
                   checked={allSetting.subHwidRejectWithConfig}
                   onChange={(v) => updateSetting({ subHwidRejectWithConfig: v })}
+                />
+              </SettingListItem>
+              <SettingListItem
+                paddings="small"
+                title={t('pages.settings.subHwidManualImportOnPage')}
+                description={t('pages.settings.subHwidManualImportOnPageDesc')}
+              >
+                <Switch
+                  aria-label={t('pages.settings.subHwidManualImportOnPage')}
+                  checked={allSetting.subHwidManualImportOnPage}
+                  onChange={(v) => updateSetting({ subHwidManualImportOnPage: v })}
                 />
               </SettingListItem>
               <SettingListItem
@@ -233,6 +243,18 @@ export default function SubscriptionGeneralTab({
                   onChange={(v) => updateSetting({ subShowIdentityOnAllLinks: v })}
                 />
               </SettingListItem>
+
+              <SettingListItem
+                paddings="small"
+                title={t('pages.settings.subInfoNodeEnable')}
+                description={t('pages.settings.subInfoNodeEnableDesc')}
+              >
+                <Switch
+                  checked={allSetting.subInfoNodeEnable}
+                  onChange={(v) => updateSetting({ subInfoNodeEnable: v })}
+                />
+              </SettingListItem>
+
               <SettingListItem
                 paddings="small"
                 title={t('pages.settings.subCalendarExpireInclusive')}
@@ -241,6 +263,30 @@ export default function SubscriptionGeneralTab({
                 <Switch
                   checked={allSetting.subCalendarExpireInclusive}
                   onChange={(v) => updateSetting({ subCalendarExpireInclusive: v })}
+                />
+              </SettingListItem>
+
+              <SettingListItem
+                paddings="small"
+                title={t('pages.settings.subExpiredTemplate')}
+                description={t('pages.settings.subExpiredTemplateDesc')}
+              >
+                <RemarkTemplateField
+                  value={allSetting.subExpiredTemplate}
+                  onChange={(v) => updateSetting({ subExpiredTemplate: v })}
+                  maxLength={256}
+                />
+              </SettingListItem>
+
+              <SettingListItem
+                paddings="small"
+                title={t('pages.settings.subTrafficDepletedTemplate')}
+                description={t('pages.settings.subTrafficDepletedTemplateDesc')}
+              >
+                <RemarkTemplateField
+                  value={allSetting.subTrafficDepletedTemplate}
+                  onChange={(v) => updateSetting({ subTrafficDepletedTemplate: v })}
+                  maxLength={256}
                 />
               </SettingListItem>
 
@@ -286,6 +332,61 @@ export default function SubscriptionGeneralTab({
                   onChange={onNumber((v) => updateSetting({ subRateLimit: v }))}
                 />
               </SettingListItem>
+
+              <SettingListItem
+                paddings="small"
+                title={t('pages.settings.subLeakAlertEnable')}
+                description={t('pages.settings.subLeakAlertEnableDesc')}
+              >
+                <Switch
+                  checked={allSetting.subLeakAlertEnable ?? false}
+                  onChange={(v) => updateSetting({ subLeakAlertEnable: v })}
+                />
+              </SettingListItem>
+
+              {allSetting.subLeakAlertEnable && (
+                <>
+                  <SettingListItem
+                    paddings="small"
+                    title={t('pages.settings.subLeakAlertMaxIPs')}
+                    badge={
+                      <DefaultSettingTag
+                        settingKey="subLeakAlertMaxIPs"
+                        value={allSetting.subLeakAlertMaxIPs}
+                      />
+                    }
+                    description={t('pages.settings.subLeakAlertMaxIPsDesc')}
+                  >
+                    <InputNumber
+                      value={allSetting.subLeakAlertMaxIPs}
+                      min={2}
+                      max={100}
+                      style={{ width: '100%' }}
+                      onChange={onNumber((v) => updateSetting({ subLeakAlertMaxIPs: v }))}
+                    />
+                  </SettingListItem>
+
+                  <SettingListItem
+                    paddings="small"
+                    title={t('pages.settings.subLeakAlertWindowHours')}
+                    badge={
+                      <DefaultSettingTag
+                        settingKey="subLeakAlertWindowHours"
+                        value={allSetting.subLeakAlertWindowHours}
+                      />
+                    }
+                    description={t('pages.settings.subLeakAlertWindowHoursDesc')}
+                  >
+                    <InputNumber
+                      value={allSetting.subLeakAlertWindowHours}
+                      min={1}
+                      max={168}
+                      style={{ width: '100%' }}
+                      onChange={onNumber((v) => updateSetting({ subLeakAlertWindowHours: v }))}
+                    />
+                  </SettingListItem>
+                </>
+              )}
 
               <SettingListItem
                 paddings="small"

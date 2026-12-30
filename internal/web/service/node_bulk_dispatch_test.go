@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -57,33 +58,30 @@ func (f *fakeNodeRuntime) AddUser(context.Context, *model.Inbound, map[string]an
 
 func (f *fakeNodeRuntime) RemoveUser(context.Context, *model.Inbound, string) error { return nil }
 
-func (f *fakeNodeRuntime) UpdateUser(_ context.Context, _ *model.Inbound, _ string, c model.Client) error {
+func (f *fakeNodeRuntime) UpdateUser(context.Context, *model.Inbound, string, model.Client) (runtime.ClientApplyResult, error) {
 	f.updateUser.Add(1)
-	cc := c
-	f.lastClient.Store(&cc)
-	return nil
+	return runtime.ClientApplyResult{}, nil
 }
 
-func (f *fakeNodeRuntime) DeleteUser(context.Context, *model.Inbound, string) error {
+func (f *fakeNodeRuntime) DeleteUser(context.Context, *model.Inbound, string) (runtime.ClientApplyResult, error) {
 	f.deleteUser.Add(1)
-	return nil
+	return runtime.ClientApplyResult{}, nil
 }
 
-func (f *fakeNodeRuntime) DeleteClient(context.Context, string) error {
+func (f *fakeNodeRuntime) DeleteClient(context.Context, string) (runtime.ClientApplyResult, error) {
 	f.deleteClient.Add(1)
-	return nil
+	return runtime.ClientApplyResult{}, nil
 }
 
-func (f *fakeNodeRuntime) AddClient(context.Context, *model.Inbound, model.Client) error {
+func (f *fakeNodeRuntime) AddClient(context.Context, *model.Inbound, model.Client) (runtime.ClientApplyResult, error) {
 	f.addClient.Add(1)
-	return nil
+	return runtime.ClientApplyResult{}, nil
 }
 func (f *fakeNodeRuntime) RestartXray(context.Context) error { return nil }
 func (f *fakeNodeRuntime) ResetClientTraffic(context.Context, *model.Inbound, string) error {
 	return nil
 }
 func (f *fakeNodeRuntime) ResetInboundTraffic(context.Context, *model.Inbound) error { return nil }
-func (f *fakeNodeRuntime) ResetAllTraffics(context.Context) error                    { return nil }
 
 // startSerializedWriter runs the single traffic-writer goroutine for the test, so
 // concurrent service writes take the serialized path production uses.
@@ -108,7 +106,7 @@ func useTestRuntimeManager(t *testing.T) *runtime.Manager {
 // apply path that would otherwise unwind straight out of a fanout goroutine.
 type panicNodeRuntime struct{ fakeNodeRuntime }
 
-func (p *panicNodeRuntime) AddClient(context.Context, *model.Inbound, model.Client) error {
+func (p *panicNodeRuntime) AddClient(context.Context, *model.Inbound, model.Client) (runtime.ClientApplyResult, error) {
 	panic("boom from node runtime")
 }
 
@@ -123,6 +121,12 @@ func setupNodeRuntime(t *testing.T) (int, *fakeNodeRuntime) {
 		t.Fatalf("create node: %v", err)
 	}
 	t.Cleanup(func() {
+		// Traffic of a depleted client is delivered in the background, and writes to the database of the test.
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := WaitRemoteDepletionDispatch(ctx); err != nil {
+			t.Errorf("join remote depletion dispatch: %v", err)
+		}
 		_ = database.GetDB().Where("id = ?", node.Id).Delete(&model.Node{}).Error
 	})
 	fake := &fakeNodeRuntime{}
@@ -136,7 +140,7 @@ func nodeInbound(t *testing.T, nodeID, port int, clients []model.Client) *model.
 		clients = []model.Client{}
 	}
 	ib := &model.Inbound{
-		UserId: 1, NodeID: &nodeID, Tag: fmt.Sprintf("in-%d", port), Enable: true,
+		UserId: 1, OriginNodeGuid: model.SyntheticNodeGuid(nodeID), NodeID: &nodeID, Tag: fmt.Sprintf("in-%d", port), Enable: true,
 		Port: port, Protocol: model.VLESS, Settings: clientsSettings(t, clients),
 	}
 	if err := database.GetDB().Create(ib).Error; err != nil {
@@ -360,8 +364,8 @@ func TestNodeBulkDeleteCompletesAcrossPresentAndMissingSettings(t *testing.T) {
 	if result.Deleted != 1 || len(result.Skipped) != 0 {
 		t.Fatalf("BulkDelete result = %+v, want one deleted client", result)
 	}
-	if got := fake.deleteClient.Load(); got != 2 {
-		t.Fatalf("remote DeleteClient calls = %d, want one per node inbound", got)
+	if got := fake.deleteClient.Load(); got != 1 {
+		t.Fatalf("remote DeleteClient calls = %d, want one full delete for the node", got)
 	}
 }
 
@@ -497,11 +501,8 @@ func TestNodeBulk_LargeDeleteFoldsToDirty(t *testing.T) {
 func TestDelInbound_NodeSelectedModeDeletesRemoteImmediately(t *testing.T) {
 	setupBulkDB(t)
 	nodeID, fake := setupNodeRuntime(t)
-	if err := database.GetDB().Model(&model.Node{}).Where("id = ?", nodeID).
-		Updates(map[string]any{
-			"inbound_sync_mode": "selected",
-			"inbound_tags":      []string{"other-tag"},
-		}).Error; err != nil {
+	if err := database.GetDB().Model(&model.Node{}).Where("id = ?", nodeID).Select("InboundSyncMode", "InboundTags").
+		Updates(&model.Node{InboundSyncMode: "selected", InboundTags: []string{"other-tag"}}).Error; err != nil {
 		t.Fatalf("set selected mode: %v", err)
 	}
 	ib := nodeInbound(t, nodeID, 30004, makeNodeClients(1))

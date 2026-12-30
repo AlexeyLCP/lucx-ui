@@ -8,8 +8,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/crypto"
+	"github.com/mhsanaei/3x-ui/v3/internal/util/wirecodec/nodepb"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/entity"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/middleware"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
@@ -247,12 +249,8 @@ func (a *SettingController) updateUser(c *gin.Context) {
 		return
 	}
 	if err == nil {
-		user.Username = form.NewUsername
-		user.Password, _ = crypto.HashPasswordAsBcrypt(form.NewPassword)
-		user.LoginEpoch = committedEpoch
-		if saveErr := session.SetLoginUser(c, user); saveErr != nil {
-			err = saveErr
-		}
+		// The cookie carries the epoch this update committed: a later revocation still ends it.
+		err = session.SetLoginUser(c, &model.User{Id: user.Id, LoginEpoch: committedEpoch})
 	}
 	jsonMsg(c, I18nWeb(c, "pages.settings.toasts.modifyUser"), err)
 }
@@ -265,7 +263,18 @@ func (a *SettingController) restartPanel(c *gin.Context) {
 	}
 	answer.NextPort, _ = a.settingService.GetListenPort()
 	err := a.panelService.RestartPanel(time.Second * 3)
-	jsonMsgObj(c, I18nWeb(c, "pages.settings.restartPanelSuccess"), answer, err)
+	writeNodeMsgObj(c, I18nWeb(c, "pages.settings.restartPanelAccepted"), answer, err, func() *nodepb.Envelope {
+		return &nodepb.Envelope{
+			Obj: &nodepb.Envelope_PanelRestart{
+				PanelRestart: &nodepb.PanelRestart{
+					Port:     int32(answer.Port),
+					Tls:      answer.TLS,
+					NextPort: int32(answer.NextPort),
+					NextTls:  answer.NextTLS,
+				},
+			},
+		}
+	})
 }
 
 // getDefaultXrayConfig retrieves the default Xray configuration.

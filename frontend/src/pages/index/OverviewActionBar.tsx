@@ -19,6 +19,7 @@ import {
 import { formatPanelVersion } from '@/lib/panel-version';
 import { activateOnKey } from '@/utils/a11y';
 import type { Status } from '@/models/status';
+import OverviewRangeSelect, { type OverviewRange } from './OverviewRangeSelect';
 
 interface OverviewActionBarProps {
   status: Status;
@@ -27,6 +28,8 @@ interface OverviewActionBarProps {
   panelVersion: string;
   latestVersion: string;
   updateAvailable: boolean;
+  historyRange: OverviewRange;
+  onHistoryRangeChange: (range: OverviewRange) => void;
   onStopXray: () => void | Promise<void>;
   onRestartXray: () => void;
   onRestartAwg: () => void;
@@ -71,6 +74,8 @@ export default function OverviewActionBar({
   panelVersion,
   latestVersion,
   updateAvailable,
+  historyRange,
+  onHistoryRangeChange,
   onStopXray,
   onRestartXray,
   onRestartAwg,
@@ -175,12 +180,6 @@ export default function OverviewActionBar({
         text: t('pages.index.systemHistoryTitle'),
         onClick: onOpenSystemHistory,
       },
-      {
-        key: 'metrics',
-        icon: <ArrowUpOutlined aria-hidden />,
-        text: t('pages.index.xrayMetricsTitle'),
-        onClick: onOpenXrayMetrics,
-      },
     ],
   ];
 
@@ -188,13 +187,11 @@ export default function OverviewActionBar({
     <span className="ov-state" data-state={status.xray.state}>
       <span className="ov-state-dot" style={{ color: status.xray.color }} />
       <span>{`${t('pages.index.xrayStatus')} · ${stateText}`}</span>
-      {hasVersion && (
-        <Tooltip title={t('pages.index.xraySwitch')}>
-          <button type="button" className="ov-state-version" onClick={onOpenVersionSwitch}>
-            {`v${status.xray.version}`}
-          </button>
-        </Tooltip>
-      )}
+      <Tooltip title={t('pages.index.xraySwitch')}>
+        <button type="button" className="ov-state-version" onClick={onOpenVersionSwitch}>
+          {hasVersion ? `v${status.xray.version}` : t('pages.index.xraySwitch')}
+        </button>
+      </Tooltip>
     </span>
   );
 
@@ -308,6 +305,18 @@ export default function OverviewActionBar({
             ))}
           </Fragment>
         ))}
+        <div className="ov-bar-range">
+          <Button
+            type="text"
+            size={size}
+            icon={<ArrowUpOutlined aria-hidden />}
+            aria-label={t('pages.index.xrayMetricsTitle')}
+            onClick={onOpenXrayMetrics}
+          >
+            {isMobile ? undefined : t('pages.index.xrayMetricsTitle')}
+          </Button>
+          <OverviewRangeSelect value={historyRange} onChange={onHistoryRangeChange} />
+        </div>
       </div>
     </div>
   );

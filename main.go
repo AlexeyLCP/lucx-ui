@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	_ "embed"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -16,12 +17,14 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
+	"time"
 	_ "unsafe"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/config"
 	"github.com/mhsanaei/3x-ui/v3/internal/crypto/nodetoken"
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
+	"github.com/mhsanaei/3x-ui/v3/internal/pgmaintenance"
 	"github.com/mhsanaei/3x-ui/v3/internal/sub"
 	"github.com/mhsanaei/3x-ui/v3/internal/tunnelmonitor"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/sys"
@@ -30,9 +33,11 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/service/panel"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/service/tgbot"
+	"github.com/mhsanaei/3x-ui/v3/internal/xray"
 
 	"github.com/joho/godotenv"
 	"github.com/op/go-logging"
+	"gorm.io/gorm"
 )
 
 // cliFallbackTokenName is the single token the CLI regenerates, so `-getApiToken`
@@ -90,6 +95,7 @@ func runWebServer() {
 	default:
 		log.Fatalf("Unknown log level: %v", config.GetLogLevel())
 	}
+	xray.RegisterLibraryLogHandler()
 
 	_ = godotenv.Load()
 
@@ -110,18 +116,35 @@ func runWebServer() {
 		log.Fatalf("Error initializing node-token encryption: %v", err)
 	}
 
-	err := database.InitDB(config.GetDBPath())
+	var username, password string
+	lease, err := openPanelDatabaseForStartup(func(db *gorm.DB) error {
+		if err := recoverPendingPostgresRestore(db); err != nil {
+			return fmt.Errorf("finish PostgreSQL restore: %w", err)
+		}
+		// The startup log is the one place the operator reads the first login.
+		var err error
+		username, password, err = database.EnsureFirstUser()
+		return err
+	})
 	if err != nil {
 		log.Fatalf("Error initializing database: %v", err)
 	}
-	// Created here, not in InitDB: a CLI call's output is often piped away, and
-	// this log is the one place an operator reads the first login from.
-	username, password, err := database.EnsureFirstUser()
-	if err != nil {
-		log.Fatalf("Error creating the first panel user: %v", err)
-	}
+	defer closePanelDatabase(lease)
 	if password != "" {
 		log.Printf("No panel user existed, so one was generated. Username: %s  Password: %s  (shown once; change it in Panel Settings)", username, password)
+	}
+	lockCtx, cancelLock := context.WithTimeout(context.Background(), database.MaintenanceWait)
+	err = lease.SetExclusive(lockCtx, false)
+	cancelLock()
+	if err != nil {
+		log.Fatalf("Error starting database runtime lease: %v", err)
+	}
+	database.SetRuntimeMaintenanceLease(lease)
+	defer database.SetRuntimeMaintenanceLease(nil)
+	if database.IsPostgres() {
+		watch, cancelWatch := context.WithCancel(context.Background())
+		defer cancelWatch()
+		go watchPanelDatabaseLease(watch, lease)
 	}
 
 	server := web.NewServer(sub.NewLinkProvider())
@@ -160,8 +183,13 @@ func runWebServer() {
 		stopTunnelHealthMonitor = cancel
 
 		monitor, err := tunnelmonitor.New(monitorCfg, func(_ context.Context) error {
+			end, ok := service.BeginDatabaseWork()
+			if !ok {
+				return service.ErrDatabaseRestoring
+			}
+			defer end()
 			logger.Warning("Tunnel health monitor threshold reached, restarting xray-core")
-			return server.RestartXray(service.XrayOriginTunnelHealth)
+			return (&service.XrayService{}).RestartXrayFrom(true, service.XrayOriginTunnelHealth)
 		})
 		if err != nil {
 			logger.Warning("Tunnel health monitor disabled: ", err)
@@ -169,74 +197,82 @@ func runWebServer() {
 			go monitor.Run(monitorCtx)
 		}
 	}
-	for {
-		sig := <-sigCh
-
-		switch sig {
+	for shutdown := false; !shutdown; {
+		switch <-sigCh {
 		case syscall.SIGHUP:
+			end, ok := service.BeginDatabaseWork()
+			if !ok {
+				logger.Warning("Panel restart skipped: database restore in progress")
+				continue
+			}
 			logger.Info("Received SIGHUP signal. Restarting servers...")
 
-			err := server.StopPanelOnly()
+			var nextWeb *web.Server
+			var nextSub *sub.Server
+			pending, err := runPanelRestart(sigCh, panelRestartTimeout,
+				panelRestartPhase{"panel shutdown", server.StopPanelOnly},
+				panelRestartPhase{"subscription shutdown", subServer.StopWithContext},
+				panelRestartPhase{"panel startup", func(context.Context) error {
+					nextWeb = web.NewServer(sub.NewLinkProvider())
+					global.SetWebServer(nextWeb)
+					return nextWeb.StartPanelOnly()
+				}},
+				panelRestartPhase{"subscription startup", func(context.Context) error {
+					nextSub = sub.NewServer()
+					global.SetSubServer(nextSub)
+					return nextSub.Start()
+				}},
+			)
 			if err != nil {
-				logger.Debug("Error stopping web server:", err)
+				if errors.Is(err, context.DeadlineExceeded) {
+					logPanelRestartStacks()
+				}
+				log.Fatalf("Panel restart failed, exiting for supervisor recovery: %v", err)
 			}
-			err = subServer.Stop()
-			if err != nil {
-				logger.Debug("Error stopping sub server:", err)
-			}
-
-			server = web.NewServer(sub.NewLinkProvider())
-			global.SetWebServer(server)
-			err = server.StartPanelOnly()
-			if err != nil {
-				log.Fatalf("Error restarting web server: %v", err)
-			}
+			server, subServer = nextWeb, nextSub
 			log.Println("Web server restarted successfully.")
-
-			sub.SetDistFS(web.EmbeddedDist())
-			subServer = sub.NewServer()
-			global.SetSubServer(subServer)
-			err = subServer.Start()
-			if err != nil {
-				log.Fatalf("Error restarting sub server: %v", err)
-			}
 			log.Println("Sub server restarted successfully.")
+			shutdown = pending.shutdown
+			if pending.restartXray && !shutdown {
+				if err := server.RestartXray(service.XrayOriginSignal); err != nil {
+					logger.Error("Failed to restart xray-core:", err)
+				}
+			}
+			end()
 		case sys.SIGUSR1:
+			end, ok := service.BeginDatabaseWork()
+			if !ok {
+				logger.Warning("Xray restart skipped: database restore in progress")
+				continue
+			}
 			logger.Info("Received USR1 signal, restarting xray-core...")
 			err := server.RestartXray(service.XrayOriginSignal)
+			end()
 			if err != nil {
 				logger.Error("Failed to restart xray-core:", err)
 			}
 
 		default:
-			if stopTunnelHealthMonitor != nil {
-				stopTunnelHealthMonitor()
-			}
-
-			// --- FIX FOR TELEGRAM BOT CONFLICT (409) on full shutdown ---
-			tgbot.StopBot()
-			// ------------------------------------------------------------
-
-			if err := server.Stop(); err != nil {
-				logger.Error("Server shutdown failed:", err)
-			}
-			_ = subServer.Stop()
-			log.Println("Shutting down servers.")
-			return
+			shutdown = true
 		}
 	}
+
+	if stopTunnelHealthMonitor != nil {
+		stopTunnelHealthMonitor()
+	}
+	// Stop polling before process exit to avoid Telegram 409 conflicts.
+	tgbot.StopBot()
+	if err := server.Stop(); err != nil {
+		logger.Error("Server shutdown failed:", err)
+	}
+	_ = subServer.Stop()
+	log.Println("Shutting down servers.")
 }
 
 // resetSetting resets all panel settings to their default values.
 func resetSetting() error {
-	err := database.InitDB(config.GetDBPath())
-	if err != nil {
-		fmt.Println("Failed to initialize database:", err)
-		return err
-	}
-
 	settingService := service.SettingService{}
-	err = settingService.ResetSettings()
+	err := settingService.ResetSettings()
 	if err != nil {
 		fmt.Println("Failed to reset settings:", err)
 		return err
@@ -322,12 +358,6 @@ func updateTgbotEnableSts(status bool) {
 
 // updateTgbotSetting updates Telegram bot settings including token, chat ID, and runtime schedule.
 func updateTgbotSetting(tgBotToken string, tgBotChatid string, tgBotRuntime string) {
-	err := database.InitDB(config.GetDBPath())
-	if err != nil {
-		fmt.Println("Error initializing database:", err)
-		return
-	}
-
 	settingService := service.SettingService{}
 
 	if tgBotToken != "" {
@@ -366,11 +396,12 @@ func encryptNodeTokens() {
 		fmt.Println("node-token encryption init failed:", err)
 		os.Exit(1)
 	}
-	if err := database.InitDB(config.GetDBPath()); err != nil {
-		fmt.Println("database initialization failed:", err)
-		os.Exit(1)
-	}
-	changed, skipped, err := (&service.NodeService{}).MigrateNodeTokensToActiveKey()
+	var changed, skipped int
+	err := withCLIWorkingDatabase(func() error {
+		var err error
+		changed, skipped, err = (&service.NodeService{}).MigrateNodeTokensToActiveKey()
+		return err
+	})
 	if err != nil {
 		fmt.Println("token migration failed:", err)
 		os.Exit(1)
@@ -379,20 +410,15 @@ func encryptNodeTokens() {
 }
 
 // updateSetting updates various panel settings including port, credentials, base path, listen IP, and two-factor authentication.
-func updateSetting(port int, username string, password string, webBasePath string, listenIP string, resetTwoFactor bool) error {
-	err := database.InitDB(config.GetDBPath())
-	if err != nil {
-		fmt.Println("Database initialization failed:", err)
-		return err
-	}
-
+func updateSetting(port int, username string, password string, webBasePath string, listenIP string, listenIPSet bool, resetTwoFactor bool) error {
 	settingService := service.SettingService{}
 	userService := panel.UserService{}
 
+	var portErr error
 	if port > 0 {
-		err := settingService.SetPort(port)
-		if err != nil {
-			fmt.Println("Failed to set port:", err)
+		portErr = settingService.SetPort(port)
+		if portErr != nil {
+			fmt.Println("Failed to set port:", portErr)
 		} else {
 			fmt.Printf("Port set successfully: %v\n", port)
 		}
@@ -427,29 +453,34 @@ func updateSetting(port int, username string, password string, webBasePath strin
 		}
 	}
 
-	if listenIP != "" {
-		err := settingService.SetListen(listenIP)
-		if err != nil {
-			fmt.Println("Failed to set listen IP:", err)
-		} else {
-			fmt.Printf("listen %v set successfully\n", listenIP)
+	if listenIPSet {
+		if err := settingService.SetListen(listenIP); err != nil {
+			return fmt.Errorf("failed to set listen IP: %w", err)
 		}
+		// x-ui.sh and install.sh match this exact line; keep its format.
+		fmt.Printf("listen %v set successfully\n", listenIP)
 	}
 
+	// The other options above still apply; the refused port makes the command exit nonzero.
+	if portErr != nil {
+		return fmt.Errorf("failed to set port: %w", portErr)
+	}
 	return nil
+}
+
+// flagPassed reports whether name was given on the command line, so an explicit
+// empty value (-listenIP "") can clear a setting instead of reading as "not given".
+func flagPassed(fs *flag.FlagSet, name string) bool {
+	passed := false
+	fs.Visit(func(f *flag.Flag) { passed = passed || f.Name == name })
+	return passed
 }
 
 // updateCert updates the SSL certificate files for the panel.
 func updateCert(publicKey string, privateKey string) {
-	err := database.InitDB(config.GetDBPath())
-	if err != nil {
-		fmt.Println(err)
-		return
-	}
-
 	if (privateKey != "" && publicKey != "") || (privateKey == "" && publicKey == "") {
 		settingService := service.SettingService{}
-		err = settingService.SetCertFile(publicKey)
+		err := settingService.SetCertFile(publicKey)
 		if err != nil {
 			fmt.Println("set certificate public key failed:", err)
 		} else {
@@ -521,11 +552,6 @@ func GetApiToken(getApiToken bool, tokenName, tokenScope string) {
 	// An explicit name applies to both branches below; without one each keeps
 	// the name it already used, so every existing invocation is unaffected.
 	name := strings.TrimSpace(tokenName)
-	err := database.InitDB(config.GetDBPath())
-	if err != nil {
-		fmt.Println("open database failed, error info:", err)
-		return
-	}
 	apiTokenService := panel.ApiTokenService{}
 	tokens, err := apiTokenService.List()
 	if err != nil {
@@ -567,12 +593,22 @@ func migrateDb() {
 	inboundService := service.InboundService{}
 
 	logger.InitLogger(logging.INFO)
-	err := database.InitDB(config.GetDBPath())
+	fmt.Println("Start migrating database...")
+	started := time.Now()
+	lease, err := openPanelDatabase(func(db *gorm.DB) error {
+		if err := inboundService.MigrateDBOn(db); err != nil {
+			return err
+		}
+		if db.Name() == database.DialectPostgres {
+			return database.ClearPostgresRestorePending(db)
+		}
+		return nil
+	})
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println("Start migrating database...")
-	inboundService.MigrateDB()
+	defer closePanelDatabase(lease)
+	logger.Infof("inbound database maintenance complete: pid=%d duration_ms=%d", os.Getpid(), time.Since(started).Milliseconds())
 	fmt.Println("Migration done!")
 }
 
@@ -595,7 +631,9 @@ func loadServiceEnvFile() {
 // main is the entry point of the 3x-ui application.
 // It parses command-line arguments to run the web server, migrate database, or update settings.
 func main() {
-	loadServiceEnvFile()
+	if len(os.Args) < 2 || !strings.HasPrefix(os.Args[1], "pg-maint") {
+		loadServiceEnvFile()
+	}
 
 	if len(os.Args) < 2 {
 		runWebServer()
@@ -632,6 +670,7 @@ func main() {
 	var tgbotchatid string
 	var enabletgbot bool
 	var tgbotRuntime string
+	var enablePgMaint bool
 	var reset bool
 	var show bool
 	var getCert bool
@@ -658,6 +697,7 @@ func main() {
 	settingCmd.StringVar(&tgbotRuntime, "tgbotRuntime", "", "Set cron time for Telegram bot notifications")
 	settingCmd.StringVar(&tgbotchatid, "tgbotchatid", "", "Set chat ID for Telegram bot notifications")
 	settingCmd.BoolVar(&enabletgbot, "enabletgbot", false, "Enable notifications via Telegram bot")
+	settingCmd.BoolVar(&enablePgMaint, "enablePostgresAutoMaintenance", false, "Enable automatic PostgreSQL clients maintenance (preserves schedule and other settings)")
 
 	oldUsage := flag.Usage
 	flag.Usage = func() {
@@ -685,6 +725,18 @@ func main() {
 		migrateDb()
 	case "encrypt-tokens":
 		encryptNodeTokens()
+	case "pg-maint":
+		runPostgresMaintenance()
+	case "pg-maint-enroll":
+		enrollPostgresMaintenance(os.Args[2:])
+	case "pg-maint-recover":
+		recoverPostgresMaintenance()
+	case "pg-maint-setup":
+		runPostgresMaintenanceSetup(os.Args[2:])
+	case "pg-maint-admin":
+		runPostgresMaintenanceAdmin(os.Args[2:])
+	case "pg-maint-status":
+		runPostgresMaintenanceStatus(os.Args[2:])
 	case "migrate-db":
 		if err := migrateDbCmd.Parse(os.Args[2:]); err != nil {
 			fmt.Println(err)
@@ -696,7 +748,7 @@ func main() {
 		}
 		switch {
 		case migrateDump != "":
-			if err := database.DumpSQLite(src, migrateDump); err != nil {
+			if err := withSQLiteMaintenance(src, false, func() error { return database.DumpSQLite(src, migrateDump) }); err != nil {
 				fmt.Println("dump failed:", err)
 				os.Exit(1)
 			}
@@ -706,13 +758,13 @@ func main() {
 				fmt.Println("--out is required when using --restore: the destination .db path (must not exist)")
 				return
 			}
-			if err := database.RestoreSQLite(migrateRestore, migrateOut); err != nil {
+			if err := withSQLiteMaintenance(migrateOut, true, func() error { return database.RestoreSQLite(migrateRestore, migrateOut) }); err != nil {
 				fmt.Println("restore failed:", err)
 				os.Exit(1)
 			}
 			fmt.Printf("Restored %s -> %s\n", migrateRestore, migrateOut)
 		case migrateDsn != "":
-			if err := database.MigrateData(src, migrateDsn); err != nil {
+			if err := migrateDatabaseFile(src, migrateDsn); err != nil {
 				fmt.Println("migration failed:", err)
 				os.Exit(1)
 			}
@@ -730,35 +782,45 @@ func main() {
 		if rest := settingCmd.Args(); len(rest) > 0 {
 			fmt.Printf("warning: ignored %q and any flags after it; put flags before positional arguments\n", strings.Join(rest, " "))
 		}
-		if reset {
-			if err = resetSetting(); err != nil {
-				return
+		if enablePgMaint {
+			runPostgresMaintenanceSetup([]string{"--phase=enable"})
+			return
+		}
+
+		err = withCLIWorkingDatabase(func() error {
+			if reset {
+				if err := resetSetting(); err != nil {
+					return err
+				}
+			} else if err := updateSetting(port, username, password, webBasePath, listenIP, flagPassed(settingCmd, "listenIP"), resetTwoFactor); err != nil {
+				return err
 			}
-		} else {
-			if err = updateSetting(port, username, password, webBasePath, listenIP, resetTwoFactor); err != nil {
-				return
+			if webCertFile != "" || webKeyFile != "" {
+				updateCert(webCertFile, webKeyFile)
 			}
-		}
-		if webCertFile != "" || webKeyFile != "" {
-			updateCert(webCertFile, webKeyFile)
-		}
-		if show {
-			showSetting(show)
-		}
-		if getListen {
-			GetListenIP(getListen)
-		}
-		if getCert {
-			GetCertificate(getCert)
-		}
-		if getApiToken {
-			GetApiToken(getApiToken, tokenName, tokenScope)
-		}
-		if (tgbottoken != "") || (tgbotchatid != "") || (tgbotRuntime != "") {
-			updateTgbotSetting(tgbottoken, tgbotchatid, tgbotRuntime)
-		}
-		if enabletgbot {
-			updateTgbotEnableSts(enabletgbot)
+			if show {
+				showSetting(show)
+			}
+			if getListen {
+				GetListenIP(getListen)
+			}
+			if getCert {
+				GetCertificate(getCert)
+			}
+			if getApiToken {
+				GetApiToken(getApiToken, tokenName, tokenScope)
+			}
+			if tgbottoken != "" || tgbotchatid != "" || tgbotRuntime != "" {
+				updateTgbotSetting(tgbottoken, tgbotchatid, tgbotRuntime)
+			}
+			if enabletgbot {
+				updateTgbotEnableSts(enabletgbot)
+			}
+
+			return nil
+		})
+		if err != nil {
+			log.Fatalf("settings command failed: %v", err)
 		}
 	case "cert":
 		err := settingCmd.Parse(os.Args[2:])
@@ -766,10 +828,16 @@ func main() {
 			fmt.Println(err)
 			return
 		}
-		if reset {
-			updateCert("", "")
-		} else {
-			updateCert(webCertFile, webKeyFile)
+		err = withCLIWorkingDatabase(func() error {
+			if reset {
+				updateCert("", "")
+			} else {
+				updateCert(webCertFile, webKeyFile)
+			}
+			return nil
+		})
+		if err != nil {
+			log.Fatalf("certificate settings command failed: %v", err)
 		}
 	default:
 		fmt.Println("Invalid subcommands")
@@ -780,6 +848,46 @@ func main() {
 	}
 }
 
+func runPostgresMaintenance() {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	state, err := pgmaintenance.NewRunner().Run(ctx)
+	if err != nil {
+		log.Printf("postgres maintenance: outcome=%s reason=%s error=%s", state.Outcome, state.Reason, pgmaintenance.SanitizeError(err))
+		os.Exit(1)
+	}
+	switch state.Outcome {
+	case pgmaintenance.OutcomeNotDue, pgmaintenance.OutcomeDisabled, pgmaintenance.OutcomeNotConfigured,
+		pgmaintenance.OutcomeUnsupported, pgmaintenance.OutcomeCompletedVerified, pgmaintenance.OutcomeReady:
+		return
+	}
+	log.Printf("postgres maintenance: outcome=%s reason=%s", state.Outcome, state.Reason)
+	switch state.Outcome {
+	case pgmaintenance.OutcomePreflightFailed, pgmaintenance.OutcomeFailedCleanupVerified, pgmaintenance.OutcomeRecoveryRequired:
+		os.Exit(1)
+	}
+}
+
+func enrollPostgresMaintenance(args []string) {
+	runPostgresMaintenanceEnroll(args)
+}
+
+func recoverPostgresMaintenance() {
+	cfg, err := pgmaintenance.LoadRunnerConfig()
+	if err != nil {
+		log.Printf("postgres maintenance recover: %s", pgmaintenance.SanitizeError(err))
+		os.Exit(1)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	state, err := pgmaintenance.Recover(ctx, cfg)
+	if err != nil {
+		log.Printf("postgres maintenance recover: %s", pgmaintenance.SanitizeError(err))
+		os.Exit(1)
+	}
+	log.Printf("postgres maintenance recovered: outcome=%s reason=%s", state.Outcome, state.Reason)
+}
+
 func commandHelp() string {
 	return `
 Commands:
@@ -787,6 +895,13 @@ Commands:
     migrate        migrate from other/old x-ui
     migrate-db     SQLite <-> .dump (--dump/--restore) or copy into PostgreSQL (--dsn)
     encrypt-tokens encrypt node bearer tokens with the configured active key
+    pg-maint       run one bounded PostgreSQL clients maintenance check (systemd timer)
+    pg-maint-enroll
+                   verify host prerequisites and write protected runner enrollment
+    pg-maint-recover
+                   verify cleanup and clear Recovery required state explicitly
+    pg-maint-status
+                   report host PostgreSQL maintenance setup and readiness status
     setting        set settings
     install-awg-kernel
                    build and install the AmneziaWG kernel module (required for

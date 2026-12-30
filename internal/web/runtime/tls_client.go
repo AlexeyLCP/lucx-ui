@@ -57,18 +57,6 @@ func InvalidateMasterClientConnections() {
 	masterCertEpoch.Add(1)
 }
 
-// ReloadMasterClientConnections validates that the currently configured
-// provider can load the master credential, then invalidates every cached mTLS
-// transport. Operators that rotate the credential outside the process (for
-// example by restoring settings) can call this without restarting the panel.
-func ReloadMasterClientConnections() error {
-	if _, err := getMasterClientCert(); err != nil {
-		return err
-	}
-	InvalidateMasterClientConnections()
-	return nil
-}
-
 type idleClosingRoundTripper interface {
 	http.RoundTripper
 	CloseIdleConnections()
@@ -159,10 +147,12 @@ func newNodeTransport(tlsCfg *tls.Config) *http.Transport {
 // mode or plain http); shared so connections pool across nodes.
 var defaultNodeHTTPClient = &http.Client{Transport: newNodeTransport(nil), CheckRedirect: NoCrossHostRedirect}
 
-// NoCrossHostRedirect keeps a request on the host:port it was sent to: the master presents
-// the same credentials to every node, so a node's Location must not carry them elsewhere.
+// NoCrossHostRedirect keeps a request on the host:port it was sent to and blocks HTTPS
+// downgrades: the master presents credentials to nodes, so redirects must not leak them.
 func NoCrossHostRedirect(req *http.Request, via []*http.Request) error {
-	if len(via) >= 10 || !strings.EqualFold(req.URL.Host, via[0].URL.Host) {
+	if len(via) >= 10 ||
+		!strings.EqualFold(req.URL.Host, via[0].URL.Host) ||
+		(strings.EqualFold(via[len(via)-1].URL.Scheme, "https") && !strings.EqualFold(req.URL.Scheme, "https")) {
 		return http.ErrUseLastResponse
 	}
 	return nil
@@ -173,6 +163,8 @@ func NoCrossHostRedirect(req *http.Request, via []*http.Request) error {
 type nodeClientEntry struct {
 	nodeID int
 	client *http.Client
+	// bridged is a client that reaches the node through an outbound of the core.
+	bridged bool
 }
 
 var (
@@ -195,6 +187,19 @@ func dropNodeClients(nodeID int, keep string) {
 		}
 		entry.client.CloseIdleConnections()
 		delete(nodeClientsCache, key)
+	}
+}
+
+// ReconnectBridgedNodes opens the connections through the core anew. It keeps each on the outbound it was
+// opened with, and one that is used every few seconds never closes by itself.
+func ReconnectBridgedNodes() {
+	nodeClientsMu.Lock()
+	defer nodeClientsMu.Unlock()
+	for key, entry := range nodeClientsCache {
+		if entry.bridged {
+			entry.client.CloseIdleConnections()
+			delete(nodeClientsCache, key)
+		}
 	}
 }
 
@@ -240,7 +245,7 @@ func HTTPClientForNode(n *model.Node, proxyURL string) (*http.Client, error) {
 	// Any other variant is dead weight: a stale identity's pool fits no trust
 	// decision now, and an ephemeral proxy URL is never asked for twice.
 	dropNodeClients(n.Id, key)
-	nodeClientsCache[key] = nodeClientEntry{nodeID: n.Id, client: client}
+	nodeClientsCache[key] = nodeClientEntry{nodeID: n.Id, client: client, bridged: proxyURL != ""}
 	nodeClientsMu.Unlock()
 	return client, nil
 }

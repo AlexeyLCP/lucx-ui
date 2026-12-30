@@ -758,7 +758,7 @@ func TestCreateClient_KeylessAttachKeepsIdentityPSK(t *testing.T) {
 
 	// The subscription server reads the normalized row, not the AWG inbound's
 	// settings, so an erased column silently drops PresharedKey from the .conf.
-	subClients, err := svc.ListForInboundBySubId(nil, awgIb.Id, "sub-psk-mixed")
+	subClients, err := svc.ListForInboundBySubId(nil, awgIb.Id, "sub-psk-mixed", nil)
 	if err != nil {
 		t.Fatalf("ListForInboundBySubId: %v", err)
 	}

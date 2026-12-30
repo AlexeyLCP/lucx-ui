@@ -160,8 +160,8 @@ func (r *guardedReader) arm() {
 	_ = r.conn.SetReadDeadline(time.Now().Add(halfCloseIdle))
 }
 
-// pipeBothWays copies a and b into each other until BOTH directions end,
-// half-closing each far side in turn so a half-closed peer still gets its reply.
+// pipeBothWays preserves clean half-close replies and closes both endpoints
+// immediately on a hard copy error to unblock outstanding reads and writes.
 func pipeBothWays(a, b net.Conn) {
 	ga, gb := &guardedReader{conn: a}, &guardedReader{conn: b}
 	var wg sync.WaitGroup

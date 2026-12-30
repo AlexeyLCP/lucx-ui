@@ -19,12 +19,15 @@ const STREAM_PROTOCOLS = [
   'tunnel',
   'masque',
 ];
+// The core dials an upstream HTTP or SOCKS proxy through the outbound's stream, TLS included.
+// Outbound only: what an inbound of these protocols may have is decided by the lists above.
+const PROXY_OUTBOUND_PROTOCOLS = ['http', 'socks'];
 const VISION_FLOW = 'xtls-rprx-vision';
 const SS_2022_PREFIX = '2022';
 
 export interface CapabilityProtocolSlice {
   protocol: string;
-  settings?: { encryption?: string; decryption?: string };
+  settings?: { encryption?: string; decryption?: string; network?: string };
   streamSettings?: { network?: string; security?: string };
 }
 
@@ -42,18 +45,52 @@ export function canEnableTls(values: CapabilityProtocolSlice): boolean {
   return TLS_NETWORKS.includes(values.streamSettings?.network ?? '');
 }
 
-// An XDRIVE outbound's tlsSettings shape only its HTTPS calls to the storage API (SNI, uTLS
-// fingerprint); xray-core 26.10.10 reads them on the dial side, never on a listener.
+// An XDRIVE stream's tlsSettings shape only its HTTPS calls to the storage API (SNI, uTLS
+// fingerprint). The core reads them on listeners too, but the panel offers them to outbounds alone.
 export function canEnableOutboundTls(values: CapabilityProtocolSlice): boolean {
   if (canEnableTls(values)) return true;
-  return (
-    TLS_ELIGIBLE_PROTOCOLS.includes(values.protocol) && values.streamSettings?.network === 'xdrive'
-  );
+  const network = values.streamSettings?.network ?? '';
+  if (PROXY_OUTBOUND_PROTOCOLS.includes(values.protocol)) return TLS_NETWORKS.includes(network);
+  return TLS_ELIGIBLE_PROTOCOLS.includes(values.protocol) && network === 'xdrive';
+}
+
+// xray-core dials hysteria over QUIC, and masque too unless its ALPN offers h2 without h3
+// (transport/internet/masque/dialer.go usesHTTP2).
+export function dialsOverQuic(network: string | undefined, alpn: readonly string[] = []): boolean {
+  if (network === 'hysteria') return true;
+  return network === 'masque' && !(alpn.includes('h2') && !alpn.includes('h3'));
+}
+
+// Reports whether a TLS target dials a single TCP endpoint for automatic cert probing
+// (conservatively excludes QUIC, XHTTP, and XDRIVE transports).
+export function supportsTcpTlsCertProbe(
+  protocol: string | undefined,
+  network: string | undefined,
+  alpn: readonly string[] = [],
+): boolean {
+  if (!protocol || !network) return false;
+  if (network === 'xhttp' || network === 'xdrive') return false;
+  if (protocol === 'masque' && network !== 'masque') return false;
+  if (dialsOverQuic(protocol, alpn) || dialsOverQuic(network, alpn)) return false;
+  return canEnableOutboundTls({ protocol, streamSettings: { network } });
 }
 
 export function canEnableReality(values: CapabilityProtocolSlice): boolean {
+  const network = values.streamSettings?.network ?? '';
+  // Shadowsocks native UDP is a separate transport that REALITY does not wrap.
+  if (values.protocol === 'shadowsocks') {
+    return network === 'tcp' && values.settings?.network === 'tcp';
+  }
+  if (values.protocol === 'vmess')
+    return network === 'tcp' || network === 'grpc' || network === 'xhttp';
   if (!REALITY_ELIGIBLE_PROTOCOLS.includes(values.protocol)) return false;
-  return REALITY_NETWORKS.includes(values.streamSettings?.network ?? '');
+  return REALITY_NETWORKS.includes(network);
+}
+
+export function canEnableOutboundReality(values: CapabilityProtocolSlice): boolean {
+  if (canEnableReality(values)) return true;
+  const network = values.streamSettings?.network ?? '';
+  return PROXY_OUTBOUND_PROTOCOLS.includes(values.protocol) && REALITY_NETWORKS.includes(network);
 }
 
 // VLESS encryption (vlessenc / ML-KEM) is on when encryption or decryption holds
@@ -75,14 +112,29 @@ export function canEnableTlsFlow(values: CapabilityProtocolSlice): boolean {
   if (network === 'xdrive') return false;
 
   // Classic XTLS Vision: raw TCP carried over TLS or REALITY.
-  if (network === 'tcp' && (security === 'tls' || security === 'reality')) return true;
+  const normalizedNetwork = network?.toLowerCase();
+  if (
+    (normalizedNetwork === 'tcp' || normalizedNetwork === 'raw') &&
+    (security === 'tls' || security === 'reality')
+  ) {
+    return true;
+  }
 
   // xray-core runs Vision inside VLESS encryption (encryption.CommonConn) on any transport.
   return hasVlessEncryption(values.settings);
 }
 
+// An HTTP or Mixed inbound takes TLS and socket options over plain TCP, no other transport or security.
+export function isProxyInbound(protocol: string): boolean {
+  return protocol === 'http' || protocol === 'mixed';
+}
+
 export function canEnableStream(values: { protocol: string }): boolean {
   return STREAM_PROTOCOLS.includes(values.protocol);
+}
+
+export function canEnableOutboundStream(values: { protocol: string }): boolean {
+  return canEnableStream(values) || PROXY_OUTBOUND_PROTOCOLS.includes(values.protocol);
 }
 
 // mtproto and amneziawg are served by an external process/interface, not

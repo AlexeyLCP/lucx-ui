@@ -1,8 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Alert,
   Button,
+  Checkbox,
   Col,
   Form,
   Input,
@@ -18,7 +20,12 @@ import { selectTagRender } from '@/components/form';
 import type { NodeRecord } from '@/api/queries/useNodesQuery';
 import type { RemoteInboundOption } from '@/api/queries/useNodeMutations';
 import type { Msg } from '@/utils';
-import { NodeFormSchema, type NodeFormValues, type ProbeResult } from '@/schemas/node';
+import {
+  NodeFormSchema,
+  provesSameServer,
+  type NodeFormValues,
+  type ProbeResult,
+} from '@/schemas/node';
 import { FormField, rhfZodValidate } from '@/components/form/rhf';
 import { useOutboundTagGroups } from '@/api/queries/useOutboundTags';
 import './NodeFormModal.css';
@@ -36,8 +43,8 @@ interface NodeFormModalProps {
   onOpenChange: (open: boolean) => void;
 }
 
-function defaultValues(): NodeFormValues {
-  return {
+function initialFormValues(node: NodeRecord | null): NodeFormValues {
+  const defaults: NodeFormValues = {
     id: 0,
     name: '',
     remark: '',
@@ -55,9 +62,64 @@ function defaultValues(): NodeFormValues {
     inboundTags: [],
     outboundTag: '',
   };
+  if (!node) return defaults;
+  return {
+    ...defaults,
+    ...(node as unknown as Partial<NodeFormValues>),
+    id: node.id,
+    scheme: node.scheme === 'http' ? 'http' : 'https',
+    tlsVerifyMode: node.scheme === 'http' ? 'skip' : node.tlsVerifyMode || 'verify',
+    inboundSyncMode: node.inboundSyncMode === 'selected' ? 'selected' : 'all',
+    inboundTags: node.inboundTags ?? [],
+    apiToken: '',
+    hasStoredToken: node.hasApiToken ?? false,
+  };
 }
 
-export default function NodeFormModal({
+function NodeTokenInput({ value, onChange, ...props }: ComponentProps<typeof Input.Password>) {
+  const text = String(value ?? '');
+  const restore = (input: HTMLInputElement) => {
+    if (input.value !== text) input.value = text;
+  };
+
+  return (
+    <Input.Password
+      {...props}
+      value={text}
+      autoComplete="new-password"
+      spellCheck={false}
+      onFocus={(event) => restore(event.currentTarget)}
+      onKeyDown={(event) => restore(event.currentTarget)}
+      onPaste={(event) => restore(event.currentTarget)}
+      onBeforeInput={(event) => restore(event.currentTarget)}
+      onChange={(event) => {
+        // Ignore autofill replacements and generic change events. Only explicit
+        // input edits can change the credential held by the form.
+        const inputType = (event.nativeEvent as InputEvent).inputType;
+        if (
+          inputType === 'insertText' ||
+          inputType === 'insertFromPaste' ||
+          inputType === 'insertCompositionText' ||
+          inputType === 'insertFromComposition' ||
+          inputType === 'historyUndo' ||
+          inputType === 'historyRedo' ||
+          inputType?.startsWith('delete')
+        ) {
+          onChange?.(event);
+        } else {
+          restore(event.currentTarget);
+        }
+      }}
+    />
+  );
+}
+
+export default function NodeFormModal(props: NodeFormModalProps) {
+  if (!props.open) return null;
+  return <NodeFormSession key={`${props.mode}:${props.node?.id ?? 0}`} {...props} />;
+}
+
+function NodeFormSession({
   open,
   mode,
   node,
@@ -68,17 +130,32 @@ export default function NodeFormModal({
   onOpenChange,
 }: NodeFormModalProps) {
   const { t } = useTranslation();
-  const methods = useForm<NodeFormValues>({ defaultValues: defaultValues() });
+  const [initialValues] = useState(() => initialFormValues(mode === 'edit' ? node : null));
+  const methods = useForm<NodeFormValues>({ defaultValues: initialValues });
   const [messageApi, messageContextHolder] = message.useMessage();
+  const active = useRef(false);
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
 
   const [submitting, setSubmitting] = useState(false);
   const [testing, setTesting] = useState(false);
   const [fetchingPin, setFetchingPin] = useState(false);
   const [fetchingInbounds, setFetchingInbounds] = useState(false);
-  const [inboundOptions, setInboundOptions] = useState<RemoteInboundOption[]>([]);
+  const [inboundOptions, setInboundOptions] = useState<RemoteInboundOption[]>(() =>
+    initialValues.inboundTags.map((tag) => ({ tag })),
+  );
   const [testResult, setTestResult] = useState<ProbeResult | null>(null);
+  const [replacingToken, setReplacingToken] = useState(false);
   const scheme = useWatch({ control: methods.control, name: 'scheme' }) ?? 'https';
   const tlsVerifyMode = useWatch({ control: methods.control, name: 'tlsVerifyMode' }) ?? 'verify';
+  const [address, port, pinnedCertSha256] = useWatch({
+    control: methods.control,
+    name: ['address', 'port', 'pinnedCertSha256'],
+  });
   const inboundSyncMode = useWatch({ control: methods.control, name: 'inboundSyncMode' }) ?? 'all';
   const { data: outboundGroups } = useOutboundTagGroups({ excludeBlackhole: true });
 
@@ -104,41 +181,18 @@ export default function NodeFormModal({
     ];
   }, [outboundGroups, t]);
 
-  // Reset during render, not in an effect, so the first frame is already clean.
-  const [synced, setSynced] = useState<{ mode: string; node: NodeRecord | null } | null>(null);
-  if (!open) {
-    if (synced) setSynced(null);
-  } else if (!synced || synced.mode !== mode || synced.node !== (node ?? null)) {
-    setSynced({ mode, node: node ?? null });
-    const base = defaultValues();
-    const next: NodeFormValues =
-      mode === 'edit' && node
-        ? {
-            ...base,
-            ...(node as unknown as Partial<NodeFormValues>),
-            id: node.id,
-            scheme: (node.scheme as 'http' | 'https') || base.scheme,
-            inboundSyncMode: (node.inboundSyncMode as 'all' | 'selected') || base.inboundSyncMode,
-            inboundTags: node.inboundTags ?? [],
-            apiToken: '',
-            hasStoredToken: node.hasApiToken ?? false,
-          }
-        : base;
-    if (next.scheme === 'http') next.tlsVerifyMode = 'skip';
-    methods.reset(next);
-    setInboundOptions((next.inboundTags || []).map((tag) => ({ tag })));
-    setTestResult(null);
-  }
-
   const title = useMemo(
     () => (mode === 'edit' ? t('pages.nodes.editNode') : t('pages.nodes.addNode')),
     [mode, t],
   );
 
-  const editingWithToken = mode === 'edit' && Boolean(node?.hasApiToken);
+  const keepsStoredToken =
+    initialValues.hasStoredToken &&
+    provesSameServer(initialValues, { scheme, address, port, tlsVerifyMode, pinnedCertSha256 });
+  const canEnterToken = !keepsStoredToken || replacingToken;
 
   function buildPayload(values: NodeFormValues): Partial<NodeRecord> {
-    const token = values.apiToken.trim();
+    const token = canEnterToken ? values.apiToken.trim() : '';
     const payload: Partial<NodeRecord> = {
       id: values.id || 0,
       name: values.name.trim(),
@@ -156,7 +210,17 @@ export default function NodeFormModal({
       outboundTag: values.outboundTag || '',
     };
     if (token) payload.apiToken = token;
+    // The panel selects and drops tags itself, also while this form is open.
+    if (mode === 'edit') payload.knownInboundTags = initialValues.inboundTags;
     return payload;
+  }
+
+  // A reply is about the server it was asked of, and the form may name another one by then.
+  function stillNames(asked: Partial<NodeRecord>) {
+    const now = buildPayload(methods.getValues());
+    return (['scheme', 'address', 'port', 'basePath', 'outboundTag'] as const).every(
+      (field) => now[field] === asked[field],
+    );
   }
 
   async function onTest() {
@@ -166,6 +230,7 @@ export default function NodeFormModal({
     try {
       const payload = buildPayload(methods.getValues());
       const msg = await testConnection(payload);
+      if (!stillNames(payload)) return;
       if (msg?.success && msg.obj) {
         setTestResult(msg.obj);
       } else {
@@ -182,6 +247,7 @@ export default function NodeFormModal({
     try {
       const payload = buildPayload(methods.getValues());
       const msg = await fetchFingerprint(payload);
+      if (!stillNames(payload)) return;
       if (msg?.success && msg.obj) {
         methods.setValue('pinnedCertSha256', msg.obj);
         messageApi.success(t('pages.nodes.pinFetched'));
@@ -197,7 +263,9 @@ export default function NodeFormModal({
     if (!(await methods.trigger(['name', 'address', 'port', 'apiToken']))) return;
     setFetchingInbounds(true);
     try {
-      const msg = await fetchInbounds(buildPayload(methods.getValues()));
+      const payload = buildPayload(methods.getValues());
+      const msg = await fetchInbounds(payload);
+      if (!stillNames(payload)) return;
       if (msg?.success && Array.isArray(msg.obj)) {
         setInboundOptions(msg.obj);
         messageApi.success(t('pages.nodes.inboundsLoaded', { count: msg.obj.length }));
@@ -210,25 +278,16 @@ export default function NodeFormModal({
   }
 
   async function onFinish(values: NodeFormValues) {
-    const result = NodeFormSchema.safeParse(values);
+    const result = NodeFormSchema.safeParse({ ...values, hasStoredToken: keepsStoredToken });
     if (!result.success) {
       messageApi.error(t(result.error.issues[0]?.message ?? 'pages.nodes.toasts.fillRequired'));
       return;
     }
     setSubmitting(true);
     try {
-      const payload = buildPayload(result.data);
-      const test = await testConnection(payload);
-      const probe = test?.success ? test.obj : null;
-      if (!probe || probe.status !== 'online') {
-        setTestResult(
-          probe ?? { status: 'offline', error: test?.msg || t('pages.nodes.connectionFailed') },
-        );
-        return;
-      }
-      setTestResult(probe);
-      const msg = await save(payload);
-      if (msg?.success) {
+      // The server checks a new connection itself; a rename or a disabled node needs no answer.
+      const msg = await save(buildPayload(result.data));
+      if (msg?.success && active.current) {
         onOpenChange(false);
       }
     } finally {
@@ -251,11 +310,11 @@ export default function NodeFormModal({
         cancelText={t('cancel')}
         mask={{ closable: false }}
         width="640px"
-        onOk={methods.handleSubmit(onFinish)}
+        onOk={() => void methods.handleSubmit(onFinish)()}
         onCancel={close}
       >
         <FormProvider {...methods}>
-          <Form layout="vertical">
+          <Form className="compact-form" layout="vertical">
             <Row gutter={16}>
               <Col xs={24} md={12}>
                 <FormField
@@ -381,21 +440,35 @@ export default function NodeFormModal({
               </FormField>
             )}
 
-            <FormField
-              label={t('pages.nodes.apiToken')}
-              name="apiToken"
-              rules={{ validate: rhfZodValidate(NodeFormSchema.shape.apiToken) }}
-              tooltip={t('pages.nodes.apiTokenHint')}
-              extra={editingWithToken ? t('pages.nodes.apiTokenKeepHint') : undefined}
-            >
-              <Input.Password
-                placeholder={
-                  editingWithToken
-                    ? t('pages.nodes.apiTokenKeepHint')
-                    : t('pages.nodes.apiTokenPlaceholder')
+            {keepsStoredToken && (
+              <Form.Item extra={t('pages.nodes.apiTokenKeepHint')}>
+                <Checkbox
+                  checked={replacingToken}
+                  onChange={(event) => {
+                    methods.setValue('apiToken', '');
+                    setReplacingToken(event.target.checked);
+                    setTestResult(null);
+                  }}
+                >
+                  {t('pages.nodes.apiTokenReplace')}
+                </Checkbox>
+              </Form.Item>
+            )}
+            {canEnterToken && (
+              <FormField
+                label={t('pages.nodes.apiToken')}
+                name="apiToken"
+                rules={{ validate: rhfZodValidate(NodeFormSchema.shape.apiToken) }}
+                tooltip={t('pages.nodes.apiTokenHint')}
+                extra={
+                  initialValues.hasStoredToken && !keepsStoredToken
+                    ? t('pages.nodes.apiTokenOtherServer')
+                    : undefined
                 }
-              />
-            </FormField>
+              >
+                <NodeTokenInput placeholder={t('pages.nodes.apiTokenPlaceholder')} />
+              </FormField>
+            )}
 
             <FormField
               label={t('pages.nodes.outboundTag')}

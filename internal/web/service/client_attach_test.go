@@ -165,6 +165,99 @@ func TestAttachRefusesDefaultRouteNextToHeldAddress(t *testing.T) {
 	}
 }
 
+// A legacy client keeps a blank subId in the inbounds it already had; a resync of
+// one of them used to blank the subId the attach had just issued.
+func TestAttachKeepsIssuedSubIDAcrossResyncOfLegacyInbound(t *testing.T) {
+	attaches := map[string]func(*ClientService, *InboundService, string, int) error{
+		"Attach": func(s *ClientService, inboundSvc *InboundService, email string, ibId int) error {
+			_, err := s.AttachByEmail(inboundSvc, email, []int{ibId})
+			return err
+		},
+		"BulkAttach": func(s *ClientService, inboundSvc *InboundService, email string, ibId int) error {
+			result, _, err := s.BulkAttach(inboundSvc, []string{email}, []int{ibId})
+			if err == nil && len(result.Errors) > 0 {
+				err = errors.New(strings.Join(result.Errors, "; "))
+			}
+			return err
+		},
+	}
+	for name, attach := range attaches {
+		t.Run(name, func(t *testing.T) {
+			setupConflictDB(t)
+			const email = "legacy-blank-sub"
+			seedInboundConflict(t, "legacy", "0.0.0.0", 41001, model.VLESS, ``,
+				`{"decryption":"none","clients":[{"id":"11111111-1111-4111-8111-111111111101","email":"`+email+`","subId":"","enable":true}]}`)
+			seedInboundConflict(t, "target", "0.0.0.0", 41002, model.VLESS, ``, `{"decryption":"none","clients":[]}`)
+			seedInboundConflict(t, "second", "0.0.0.0", 41003, model.VLESS, ``, `{"decryption":"none","clients":[]}`)
+
+			s := &ClientService{}
+			inboundSvc := &InboundService{}
+			inboundByTag := func(tag string) model.Inbound {
+				t.Helper()
+				var ib model.Inbound
+				if err := database.GetDB().Where("tag = ?", tag).First(&ib).Error; err != nil {
+					t.Fatalf("read %s inbound: %v", tag, err)
+				}
+				return ib
+			}
+			resync := func(tag string) {
+				t.Helper()
+				ib := inboundByTag(tag)
+				clients, err := inboundSvc.GetClients(&ib)
+				if err != nil {
+					t.Fatalf("GetClients(%s): %v", tag, err)
+				}
+				if err := s.SyncInbound(nil, ib.Id, clients); err != nil {
+					t.Fatalf("SyncInbound(%s): %v", tag, err)
+				}
+			}
+			storedSubID := func() string {
+				t.Helper()
+				rec, err := s.GetRecordByEmail(nil, email)
+				if err != nil {
+					t.Fatalf("read client record: %v", err)
+				}
+				return rec.SubID
+			}
+			wireSubID := func(tag string) string {
+				t.Helper()
+				ib := inboundByTag(tag)
+				clients, err := inboundSvc.GetClients(&ib)
+				if err != nil {
+					t.Fatalf("GetClients(%s): %v", tag, err)
+				}
+				for _, c := range clients {
+					if c.Email == email {
+						return c.SubID
+					}
+				}
+				t.Fatalf("%s inbound has no %s client", tag, email)
+				return ""
+			}
+
+			resync("legacy")
+			if err := attach(s, inboundSvc, email, inboundByTag("target").Id); err != nil {
+				t.Fatalf("attach to target: %v", err)
+			}
+			issued := storedSubID()
+			if issued == "" || wireSubID("target") != issued {
+				t.Fatalf("attach issued subId %q, target carries %q", issued, wireSubID("target"))
+			}
+
+			resync("legacy")
+			if got := storedSubID(); got != issued {
+				t.Fatalf("resync of the legacy inbound changed subId %q to %q", issued, got)
+			}
+			if _, err := s.AttachByEmail(inboundSvc, email, []int{inboundByTag("second").Id}); err != nil {
+				t.Fatalf("attach to second: %v", err)
+			}
+			if got := wireSubID("second"); got != issued {
+				t.Fatalf("second attach carries subId %q, want %q", got, issued)
+			}
+		})
+	}
+}
+
 // A forward is a listener on the inbound's host; carried over from a node-reported
 // client, it let the node pick ports on the master, a future relay port among them.
 func TestAttachDoesNotCarryForwardedPorts(t *testing.T) {
@@ -185,6 +278,7 @@ func TestAttachDoesNotCarryForwardedPorts(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			setupConflictDB(t)
 			node := 1
+			seedNodeRow(t, database.GetDB(), &model.Node{Id: node, Name: "node", Address: "127.0.0.1", Port: 2096, ApiToken: "tok", Enable: true, Status: "offline"})
 			seedInboundConflict(t, "own", "0.0.0.0", 51830, model.AmneziaWG, ``, awgRelayWindowSettings(t, "own"))
 			seedInboundConflictNode(t, "node", "0.0.0.0", 44301, model.AmneziaWG, ``, `{"clients":[`+
 				`{"email":"forwarder","subId":"s-fwd","enable":true,"publicKey":"QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkI=","allowedIPs":["10.9.1.2/32"],"forwardedPorts":"8022"}]}`, &node)
@@ -219,6 +313,25 @@ func TestAttachDoesNotCarryForwardedPorts(t *testing.T) {
 			for _, c := range clients {
 				if c.Email == "forwarder" && c.ForwardedPortsSpec() != "" {
 					t.Fatalf("attach carried forwardedPorts %q onto the master's inbound", c.ForwardedPortsSpec())
+				}
+			}
+
+			// The form sends back the spec it was opened with, whatever was edited.
+			for _, step := range []struct{ sent, wantNode, wantOwn string }{{"8022", "8022", ""}, {"8033", "8033", "8033"}, {"", "", ""}} {
+				rec := lookupClientRecord(t, "forwarder")
+				edited := *rec.ToClient()
+				edited.Comment, edited.ForwardedPorts = "edited to "+step.sent, model.ForwardedPortsPtr(step.sent)
+				if _, err := s.UpdateByEmail(inboundSvc, "forwarder", edited, 0); err != nil {
+					t.Fatalf("edit with forwards %q: %v", step.sent, err)
+				}
+				var onNode model.Inbound
+				if err := database.GetDB().Where("tag = ?", "node").First(&onNode).Error; err != nil {
+					t.Fatal(err)
+				}
+				there, here := inboundClientByEmail(t, onNode.Id, "forwarder"), inboundClientByEmail(t, own.Id, "forwarder")
+				if there.ForwardedPortsSpec() != step.wantNode || here.ForwardedPortsSpec() != step.wantOwn {
+					t.Fatalf("after an edit with forwards %q the node has %q and the master %q, want %q and %q",
+						step.sent, there.ForwardedPortsSpec(), here.ForwardedPortsSpec(), step.wantNode, step.wantOwn)
 				}
 			}
 		})

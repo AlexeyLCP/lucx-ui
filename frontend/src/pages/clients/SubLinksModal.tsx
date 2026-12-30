@@ -1,19 +1,36 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Modal, Table, Tooltip, Typography, message } from 'antd';
 import type { TableColumnType } from 'antd';
 import { CopyOutlined, DownloadOutlined } from '@ant-design/icons';
 
-import type { ClientRecord } from '@/hooks/useClients';
-import { buildSubLinks, type SubSettingsLinks } from '@/lib/sub/links';
+import {
+  GROUP_CLIENT_PAGE_SIZE,
+  groupSubscriptionExportPath,
+  useGroupClientPage,
+} from '@/api/groupClients';
 
-interface SubLinksModalProps {
-  open: boolean;
-  emails: string[];
-  clients: ClientRecord[];
-  subSettings?: SubSettingsLinks;
-  onOpenChange: (open: boolean) => void;
+import { keys } from '@/api/queryKeys';
+import type { ClientRecord } from '@/hooks/useClients';
+import { ClientSubLinkIdentitySchema } from '@/generated/zod';
+import { HttpUtil } from '@/utils';
+
+interface SubSettings {
+  enable: boolean;
+  subURI: string;
+  subJsonURI: string;
+  subJsonEnable: boolean;
 }
+
+type SubLinksModalProps = {
+  open: boolean;
+  subSettings?: SubSettings;
+  onOpenChange: (open: boolean) => void;
+} & (
+  | { emails: string[]; clients: ClientRecord[]; group?: never }
+  | { group: string; emails?: never; clients?: never }
+);
 
 interface Row {
   key: string;
@@ -21,50 +38,137 @@ interface Row {
   subId: string;
   link: string;
   jsonLink: string;
-  clashLink: string;
-  amneziaLink: string;
+}
+
+const lookupBatchSize = 1000;
+const lookupResponseSchema = ClientSubLinkIdentitySchema.array();
+
+async function verifySelectedClients(
+  selected: { email: string; id: number }[],
+  signal: AbortSignal,
+) {
+  const verified = [];
+  for (let start = 0; start < selected.length; start += lookupBatchSize) {
+    signal.throwIfAborted();
+    const batch = selected.slice(start, start + lookupBatchSize);
+    const response = await HttpUtil.post(
+      '/panel/api/clients/subLinks/lookup',
+      { emails: batch.map(({ email }) => email) },
+      { silent: true, signal, headers: { 'Content-Type': 'application/json' } },
+    );
+    if (!response.success) continue;
+    const parsed = lookupResponseSchema.safeParse(response.obj);
+    if (!parsed.success) continue;
+    const byEmail = new Map(parsed.data.map((client) => [client.email, client]));
+    for (const { email, id } of batch) {
+      const current = byEmail.get(email);
+      if (current?.id === id) verified.push(current);
+    }
+  }
+  signal.throwIfAborted();
+  return verified;
 }
 
 export default function SubLinksModal({
   open,
   emails,
   clients,
+  group,
   subSettings,
   onOpenChange,
 }: SubLinksModalProps) {
   const { t } = useTranslation();
   const [messageApi, messageContextHolder] = message.useMessage();
 
+  const enabled = !!subSettings?.enable && !!subSettings?.subURI;
+  const jsonEnabled = !!subSettings?.subJsonEnable && !!subSettings?.subJsonURI;
+
+  const [page, setPage] = useState(1);
+  const [copying, setCopying] = useState(false);
+  const groupPage = useGroupClientPage(
+    { group: group ?? '', mode: 'links', page },
+    !!group && open && enabled,
+  );
+  const selected = useMemo(() => {
+    const idsByEmail = new Map((clients ?? []).map(({ email, id }) => [email, id]));
+    return (emails ?? []).flatMap((email) => {
+      const id = idsByEmail.get(email);
+      return id === undefined ? [] : [{ email, id }];
+    });
+  }, [clients, emails]);
+  const verifySelection = open && enabled && emails !== undefined && selected.length > 0;
+  const selection = useQuery({
+    queryKey: keys.clients.subLinks(selected),
+    queryFn: ({ signal }) => verifySelectedClients(selected, signal),
+    enabled: verifySelection,
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+    networkMode: 'always',
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
+  });
+  const verifying = verifySelection && (selection.isPending || selection.isFetching);
+  const verified =
+    verifySelection && !verifying && selection.isSuccess ? selection.data : undefined;
+  const unavailable = !verifying && enabled && emails ? emails.length - (verified?.length ?? 0) : 0;
+  const loading = verifying || groupPage.isFetching;
+
+  const exportPath = group ? groupSubscriptionExportPath(group) : undefined;
   const rows = useMemo<Row[]>(() => {
-    const byEmail = new Map(clients.map((c) => [c.email, c]));
-    const out: Row[] = [];
-    for (const email of emails) {
-      const c = byEmail.get(email);
-      if (!c?.subId) continue;
-      const L = buildSubLinks(subSettings, c.subId);
-      if (!L.sub && !L.json && !L.clash && !L.amnezia) continue;
-      out.push({
+    if (!enabled) return [];
+    function row(email: string, subId: string): Row {
+      return {
         key: email,
         email,
-        subId: c.subId,
-        link: L.sub,
-        jsonLink: L.json,
-        clashLink: L.clash,
-        amneziaLink: L.amnezia,
-      });
+        subId,
+        link: subSettings!.subURI + subId,
+        jsonLink: jsonEnabled ? subSettings!.subJsonURI + subId : '',
+      };
     }
-    return out;
-  }, [emails, clients, subSettings]);
+    if (group) return (groupPage.data?.items ?? []).map(({ email, subId }) => row(email, subId));
+    return (verified ?? []).flatMap(({ email, subId }) => (subId ? [row(email, subId)] : []));
+  }, [verified, enabled, group, groupPage.data?.items, jsonEnabled, subSettings]);
+  const total = group ? (groupPage.data?.total ?? 0) : rows.length;
 
-  const allText = useMemo(
-    () =>
-      rows
-        .map((r) =>
-          [r.email, r.link, r.jsonLink, r.clashLink, r.amneziaLink].filter(Boolean).join('\t'),
-        )
-        .join('\n'),
-    [rows],
-  );
+  function allText() {
+    return rows
+      .map(({ email, link, jsonLink }) =>
+        jsonEnabled ? `${email}\t${link}\t${jsonLink}` : `${email}\t${link}`,
+      )
+      .join('\n');
+  }
+
+  async function copyAll() {
+    if (!exportPath) {
+      await copy(allText(), t('pages.clients.subLinksCopiedAll', { count: total }));
+      return;
+    }
+    setCopying(true);
+    try {
+      const content = async () => {
+        const response = await fetch(exportPath, { credentials: 'same-origin' });
+        if (!response.ok || !response.headers.get('Content-Type')?.startsWith('text/plain')) {
+          throw new Error(t('somethingWentWrong'));
+        }
+        return response.blob();
+      };
+      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+        await navigator.clipboard.write([
+          new ClipboardItem({
+            'text/plain': content().then((blob) => new Blob([blob], { type: 'text/plain' })),
+          }),
+        ]);
+      } else {
+        await navigator.clipboard.writeText(await (await content()).text());
+      }
+      messageApi.success(t('copied'));
+    } catch {
+      messageApi.error(t('somethingWentWrong'));
+    } finally {
+      setCopying(false);
+    }
+  }
 
   async function copy(text: string, label?: string) {
     try {
@@ -76,7 +180,7 @@ export default function SubLinksModal({
   }
 
   function download() {
-    const blob = new Blob([allText], { type: 'text/plain;charset=utf-8' });
+    const blob = new Blob([allText()], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
@@ -93,7 +197,7 @@ export default function SubLinksModal({
       title: t('pages.clients.client'),
       dataIndex: 'email',
       key: 'email',
-      width: 160,
+      width: 180,
       ellipsis: true,
     },
     {
@@ -110,7 +214,7 @@ export default function SubLinksModal({
       ),
     },
     {
-      title: '',
+      title: t('pages.clients.actions'),
       key: 'actions',
       width: 64,
       render: (_v, row) => (
@@ -125,74 +229,48 @@ export default function SubLinksModal({
     },
   ];
 
-  function addLinkCol(title: string, dataIndex: keyof Row, width = 200) {
-    columns.push({
-      title,
-      dataIndex,
-      key: dataIndex,
+  if (jsonEnabled) {
+    columns.splice(2, 0, {
+      title: t('pages.clients.subJsonLinkColumn'),
+      dataIndex: 'jsonLink',
+      key: 'jsonLink',
       ellipsis: true,
-      width,
-      render: (link: string) =>
-        link ? (
-          <Tooltip title={link} placement="topLeft">
-            <Typography.Text copyable={false} ellipsis>
-              {link}
-            </Typography.Text>
-          </Tooltip>
-        ) : (
-          '—'
-        ),
-    });
-    columns.push({
-      title: '',
-      key: `${dataIndex}-copy`,
-      width: 48,
-      render: (_v, row) => {
-        const link = row[dataIndex] as string;
-        if (!link) return null;
-        return (
-          <Button
-            size="small"
-            type="text"
-            aria-label={t('copy')}
-            icon={<CopyOutlined aria-hidden />}
-            onClick={() => copy(link, t('copied'))}
-          />
-        );
-      },
+      render: (link: string) => (
+        <Tooltip title={link} placement="topLeft">
+          <Typography.Text copyable={false} ellipsis>
+            {link}
+          </Typography.Text>
+        </Tooltip>
+      ),
     });
   }
-
-  if (rows.some((r) => r.link)) addLinkCol(t('pages.clients.subLinkColumn'), 'link');
-  if (rows.some((r) => r.jsonLink)) addLinkCol(t('pages.clients.subJsonLinkColumn'), 'jsonLink');
-  if (rows.some((r) => r.clashLink)) addLinkCol('Clash', 'clashLink');
-  if (rows.some((r) => r.amneziaLink)) addLinkCol('Amnezia', 'amneziaLink');
 
   return (
     <>
       {messageContextHolder}
       <Modal
         open={open}
-        title={t('pages.clients.subLinksTitle', { count: rows.length })}
-        width={960}
+        title={t('pages.clients.subLinksTitle', { count: total })}
+        width={780}
         footer={
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
             <Button onClick={() => onOpenChange(false)}>{t('close')}</Button>
             <div style={{ display: 'flex', gap: 8 }}>
               <Button
                 icon={<CopyOutlined aria-hidden />}
-                disabled={rows.length === 0}
-                onClick={() =>
-                  copy(allText, t('pages.clients.subLinksCopiedAll', { count: rows.length }))
-                }
+                disabled={!total}
+                loading={copying}
+                onClick={copyAll}
               >
                 {t('pages.clients.subLinksCopyAll')}
               </Button>
               <Button
                 type="primary"
                 icon={<DownloadOutlined aria-hidden />}
-                disabled={rows.length === 0}
-                onClick={download}
+                disabled={!total}
+                href={exportPath}
+                download={exportPath ? 'sub-links.txt' : undefined}
+                onClick={exportPath ? undefined : download}
               >
                 {t('download')}
               </Button>
@@ -201,26 +279,52 @@ export default function SubLinksModal({
         }
         onCancel={() => onOpenChange(false)}
       >
-        {!subSettings?.enable &&
-        !subSettings?.subAwgEnable &&
-        !subSettings?.subClashEnable &&
-        !subSettings?.subJsonEnable ? (
+        {!enabled && (
           <Alert
             type="warning"
             showIcon
             title={t('pages.clients.subLinksDisabled')}
             description={t('pages.clients.subLinksDisabledHint')}
+            style={{ marginBottom: 12 }}
           />
-        ) : !rows.length ? (
-          <Alert type="info" showIcon title={t('pages.clients.subLinksEmpty')} />
-        ) : (
+        )}
+        {unavailable > 0 && (
+          <Alert
+            type="warning"
+            showIcon
+            title={t('pages.clients.subLinksUnavailable', { count: unavailable })}
+            style={{ marginBottom: 12 }}
+          />
+        )}
+        {enabled && !total && !unavailable && !loading && !groupPage.isError && (
+          <Alert
+            type="info"
+            showIcon
+            title={t('pages.clients.subLinksEmpty')}
+            style={{ marginBottom: 12 }}
+          />
+        )}
+        {groupPage.isError && (
+          <Alert showIcon type="error" title={groupPage.error.message || t('somethingWentWrong')} />
+        )}
+        {enabled && (total > 0 || loading) && (
           <Table<Row>
-            size="small"
-            rowKey="key"
-            columns={columns}
             dataSource={rows}
-            pagination={false}
-            scroll={{ x: true }}
+            columns={columns}
+            size="small"
+            loading={loading}
+            pagination={
+              group
+                ? {
+                    current: page,
+                    pageSize: GROUP_CLIENT_PAGE_SIZE,
+                    total,
+                    showSizeChanger: false,
+                    onChange: setPage,
+                  }
+                : false
+            }
+            scroll={{ y: 360 }}
           />
         )}
       </Modal>

@@ -16,6 +16,7 @@ const defaultTuicSpeedSampleInterval = 10 * time.Second
 
 type TuicJob struct {
 	inboundService  service.InboundService
+	xrayService     service.XrayService
 	runMu           sync.Mutex
 	lastSpeedSample time.Time
 }
@@ -41,16 +42,11 @@ func (j *TuicJob) Run() {
 		return
 	}
 
-	activeTags := make([]string, 0, len(desired))
-	for _, inst := range desired {
-		activeTags = append(activeTags, inst.Tag)
-	}
-
 	mgr := tuic.GetManager()
 	mgr.Reconcile(desired)
 
 	_, clientDeltas := mgr.CollectAllTraffic()
-	onlineEmails, _ := mgr.GetActiveClients(30 * time.Second)
+	onlineEmails, activeTags := mgr.GetActiveClients(30 * time.Second)
 
 	clientTraffics := aggregateTuicClientTraffic(clientDeltas, onlineEmails)
 	sampledAt := time.Now()
@@ -60,7 +56,8 @@ func (j *TuicJob) Run() {
 	// by xray_traffic_job (matching mtproto); only per-client deltas are submitted here.
 	persisted := true
 	if len(clientTraffics) > 0 {
-		needRestart, _, err := j.inboundService.AddTraffic(nil, clientTraffics)
+		needRestart, clientsDisabled, err := j.inboundService.AddTraffic(nil, clientTraffics)
+		j.xrayService.ApplyTrafficMaintenance(needRestart, clientsDisabled)
 		if err != nil {
 			logger.Warning("tuic job: add traffic failed:", err)
 			mgr.RequeueClientTraffic(clientDeltas)

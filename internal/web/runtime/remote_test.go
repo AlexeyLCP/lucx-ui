@@ -9,7 +9,9 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 )
@@ -140,13 +142,11 @@ func TestRemoteDo_NonOKStatusReturnsHTTPError(t *testing.T) {
 
 type stubEgress struct{ url string }
 
-func (s stubEgress) NodeEgressProxyURL(int) string { return s.url }
+func (s stubEgress) NodeEgressProxyURL(int, string) (string, error) { return s.url, nil }
 
-// cacheGetTag must resolve a remote inbound id even when the n<id>- prefix
-// sits on only one side: the node may store the bare tag while the central
-// panel pushes the prefixed form, or vice versa. Without this a mismatch makes
-// the push create a duplicate inbound on the node.
-func TestCacheGetTag_PrefixAgnostic(t *testing.T) {
+// The n<id>- prefix may sit on one side only: without a match the push would add a second copy of the
+// inbound on the node.
+func TestInboundID_PrefixAgnostic(t *testing.T) {
 	cases := []struct {
 		name      string
 		cacheTag  string
@@ -162,10 +162,10 @@ func TestCacheGetTag_PrefixAgnostic(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			r := NewRemote(&model.Node{Id: 1, Name: "n1"}, nil)
-			r.cacheSet(c.cacheTag, 7)
-			id, ok := r.cacheGetTag(c.lookup)
+			r.heldByTag[c.cacheTag] = heldInbound{id: 7}
+			id, ok := r.InboundID(&model.Inbound{Tag: c.lookup})
 			if ok != c.wantFound || id != c.wantID {
-				t.Fatalf("cacheGetTag(%q) = (%d, %v), want (%d, %v)", c.lookup, id, ok, c.wantID, c.wantFound)
+				t.Fatalf("InboundID(%q) = (%d, %v), want (%d, %v)", c.lookup, id, ok, c.wantID, c.wantFound)
 			}
 		})
 	}
@@ -336,25 +336,6 @@ func TestWireInboundDefaultsShareAddressStrategy(t *testing.T) {
 	}
 }
 
-func TestStripNodeInboundTagPrefix(t *testing.T) {
-	cases := []struct {
-		nodeID int
-		tag    string
-		want   string
-	}{
-		{2, "n2-in-443-tcp", "in-443-tcp"},
-		{2, "in-443-tcp", "in-443-tcp"},
-		{2, "my-custom", "my-custom"},
-		{2, "n3-in-443-tcp", "n3-in-443-tcp"},
-		{0, "n2-in-443-tcp", "n2-in-443-tcp"},
-	}
-	for _, c := range cases {
-		if got := stripNodeInboundTagPrefix(c.nodeID, c.tag); got != c.want {
-			t.Fatalf("stripNodeInboundTagPrefix(%d, %q) = %q, want %q", c.nodeID, c.tag, got, c.want)
-		}
-	}
-}
-
 func TestWireInboundStripsNodeTagOnPush(t *testing.T) {
 	values := wireInbound(&model.Inbound{Tag: "n2-in-443-tcp"}, 2)
 	if got := values.Get("tag"); got != "in-443-tcp" {
@@ -474,11 +455,11 @@ func TestRemoteAdoptedAliasSurvivesRefresh(t *testing.T) {
 	r.AdoptInboundAlias(central, RemoteInboundOption{Id: 5, Tag: "legacy-in"})
 
 	// Resolving a different tag misses the cache and forces a full refresh.
-	if _, err := r.resolveRemoteID(context.Background(), "in-2"); err != nil {
+	if _, err := r.resolveRemoteID(context.Background(), &model.Inbound{Tag: "in-2"}); err != nil {
 		t.Fatalf("resolveRemoteID(in-2): %v", err)
 	}
 
-	id, err := r.resolveRemoteID(context.Background(), central.Tag)
+	id, err := r.resolveRemoteID(context.Background(), central)
 	if err != nil {
 		t.Fatalf("resolveRemoteID(%s) after refresh: %v", central.Tag, err)
 	}
@@ -504,11 +485,11 @@ func TestRemoteAdoptedAliasYieldsToNodeReportedTag(t *testing.T) {
 	central := &model.Inbound{Tag: "central-in", Settings: `{"clients":[]}`}
 	r.AdoptInboundAlias(central, RemoteInboundOption{Id: 7, Tag: "legacy-in"})
 
-	if _, err := r.resolveRemoteID(context.Background(), "in-2"); err != nil {
+	if _, err := r.resolveRemoteID(context.Background(), &model.Inbound{Tag: "in-2"}); err != nil {
 		t.Fatalf("resolveRemoteID(in-2): %v", err)
 	}
 
-	id, err := r.resolveRemoteID(context.Background(), central.Tag)
+	id, err := r.resolveRemoteID(context.Background(), central)
 	if err != nil {
 		t.Fatalf("resolveRemoteID(%s): %v", central.Tag, err)
 	}
@@ -556,8 +537,8 @@ func TestRemoteForgetInboundDropsEveryTrace(t *testing.T) {
 	r.ForgetInbound("in-443")
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	if len(r.pushedFP)+len(r.remoteIDByTag)+len(r.adoptedAliases) != 0 {
-		t.Fatalf("left behind: pushedFP=%v ids=%v aliases=%v", r.pushedFP, r.remoteIDByTag, r.adoptedAliases)
+	if len(r.pushedFP)+len(r.heldByTag)+len(r.adoptedAliases) != 0 {
+		t.Fatalf("left behind: pushedFP=%v ids=%v aliases=%v", r.pushedFP, r.heldByTag, r.adoptedAliases)
 	}
 }
 
@@ -572,5 +553,138 @@ func TestDecodeCappedValuesCountsValuesOnly(t *testing.T) {
 	}
 	if err := decodeCappedValues(raw, &got, 5); !errors.Is(err, errRemoteListTooLong) {
 		t.Fatalf("six values under a cap of five: err = %v, want errRemoteListTooLong", err)
+	}
+}
+
+// Master pushing a legacy DB row with an invalid VLESS testseed must heal it on
+// both Form and Protobuf wire payloads so the remote node converges cleanly.
+func TestWireInboundSanitizesLegacyInvalidVlessTestseed(t *testing.T) {
+	legacy := &model.Inbound{
+		Tag:      "n2-in-443-vless",
+		Port:     443,
+		Protocol: model.VLESS,
+		Settings: `{"decryption":"none","Testseed":[900,500,0,256],"clients":[{"id":"5f2eb9d6-3a2f-4a55-9812-6ea1e2f7a333","email":"a@test","flow":"xtls-rprx-vision"}]}`,
+	}
+	formSettings := wireInbound(legacy, 2).Get("settings")
+	pbSettings := InboundConfigPushToProto(legacy, 2).GetSettings()
+	if formSettings != pbSettings {
+		t.Fatalf("form vs proto wire settings mismatch:\nform:  %s\nproto: %s", formSettings, pbSettings)
+	}
+	if strings.Contains(strings.ToLower(formSettings), "testseed") {
+		t.Fatalf("wire settings still carries invalid legacy testseed: %s", formSettings)
+	}
+
+	valid := &model.Inbound{
+		Tag:      "n2-in-444-vless",
+		Port:     444,
+		Protocol: model.VLESS,
+		Settings: `{"decryption":"none","testseed":[900,500,899,256],"clients":[]}`,
+	}
+	if got := wireInbound(valid, 2).Get("settings"); got != valid.Settings {
+		t.Fatalf("valid VLESS testseed altered on wire: got %s want %s", got, valid.Settings)
+	}
+
+	// Local runtime PrepareAddInbound must also build a valid Xray inbound for a legacy row.
+	if _, err := (&Local{}).PrepareAddInbound(legacy); err != nil {
+		t.Fatalf("Local.PrepareAddInbound(legacy) = %v, want nil", err)
+	}
+}
+
+type roundTripDeadlineRecorder struct {
+	base http.RoundTripper
+	mu   sync.Mutex
+	seen map[string]time.Duration
+}
+
+func (r *roundTripDeadlineRecorder) RoundTrip(req *http.Request) (*http.Response, error) {
+	if deadline, ok := req.Context().Deadline(); ok {
+		r.mu.Lock()
+		if r.seen == nil {
+			r.seen = make(map[string]time.Duration)
+		}
+		r.seen[req.URL.Path] = time.Until(deadline)
+		r.mu.Unlock()
+	}
+	return r.base.RoundTrip(req)
+}
+
+func (r *roundTripDeadlineRecorder) recorded(path string) (time.Duration, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d, ok := r.seen[path]
+	return d, ok
+}
+
+// Reconcile inbound pushes use up to 25s (bounded by caller pushCtx), while direct
+// interactive pushes keep the 10s remoteHTTPTimeout (#7648).
+func TestInboundReconcilePushUsesExtendedTimeoutBoundedByContext(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch req.URL.Path {
+		case "/panel/api/inbounds/list":
+			_, _ = w.Write([]byte(`{"success":true,"obj":[{"id":42,"tag":"t-update"}]}`))
+		case "/panel/api/inbounds/add":
+			_, _ = w.Write([]byte(`{"success":true,"obj":{"id":41,"tag":"t-add"}}`))
+		case "/panel/api/inbounds/update/42":
+			_, _ = w.Write([]byte(`{"success":true,"obj":{"id":42,"tag":"t-update"}}`))
+		default:
+			http.NotFound(w, req)
+		}
+	}))
+	defer srv.Close()
+
+	newRecordedRemote := func() (*Remote, *roundTripDeadlineRecorder) {
+		r := NewRemote(nodeForPlainServer(t, srv, "verify", "tok"), nil)
+		client, err := r.httpClient()
+		if err != nil {
+			t.Fatalf("httpClient: %v", err)
+		}
+		rec := &roundTripDeadlineRecorder{base: client.Transport}
+		client.Transport = rec
+		return r, rec
+	}
+
+	ibAdd := &model.Inbound{Id: 1, Tag: "t-add", Port: 40001, Protocol: model.VLESS, Settings: `{"clients":[]}`}
+	ibUpd := &model.Inbound{Id: 2, Tag: "t-update", Port: 40002, Protocol: model.VLESS, Settings: `{"clients":[]}`}
+
+	// Direct interactive Add/Update keep remoteHTTPTimeout (10s).
+	rDirect, recDirect := newRecordedRemote()
+	if err := rDirect.AddInbound(context.Background(), ibAdd); err != nil {
+		t.Fatalf("direct AddInbound: %v", err)
+	}
+	if err := rDirect.UpdateInbound(context.Background(), ibUpd, ibUpd); err != nil {
+		t.Fatalf("direct UpdateInbound: %v", err)
+	}
+	for _, path := range []string{"/panel/api/inbounds/add", "/panel/api/inbounds/update/42"} {
+		d, ok := recDirect.recorded(path)
+		if !ok || d > remoteHTTPTimeout+500*time.Millisecond || d < remoteHTTPTimeout-2*time.Second {
+			t.Fatalf("direct %s deadline = %v (ok=%t), want ~%v", path, d, ok, remoteHTTPTimeout)
+		}
+	}
+
+	// Reconcile Add/Update get up to inboundReconcileHTTPTimeout (25s).
+	rRec, recRec := newRecordedRemote()
+	if _, err := rRec.ReconcileInbound(context.Background(), ibAdd, nil); err != nil {
+		t.Fatalf("ReconcileInbound add: %v", err)
+	}
+	if _, err := rRec.ReconcileInbound(context.Background(), ibUpd, holding(42, ibUpd.Tag)); err != nil {
+		t.Fatalf("ReconcileInbound update: %v", err)
+	}
+	for _, path := range []string{"/panel/api/inbounds/add", "/panel/api/inbounds/update/42"} {
+		d, ok := recRec.recorded(path)
+		if !ok || d <= remoteHTTPTimeout+5*time.Second || d > inboundReconcileHTTPTimeout+500*time.Millisecond {
+			t.Fatalf("reconcile %s deadline = %v (ok=%t), want ~%v", path, d, ok, inboundReconcileHTTPTimeout)
+		}
+	}
+
+	// A tighter caller pushCtx deadline must still bound the reconcile push.
+	rBound, recBound := newRecordedRemote()
+	shortCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if _, err := rBound.ReconcileInbound(shortCtx, ibUpd, holding(42, ibUpd.Tag)); err != nil {
+		t.Fatalf("bounded ReconcileInbound: %v", err)
+	}
+	if d, ok := recBound.recorded("/panel/api/inbounds/update/42"); !ok || d > 3*time.Second+500*time.Millisecond {
+		t.Fatalf("bounded reconcile deadline = %v (ok=%t), want <= 3s", d, ok)
 	}
 }

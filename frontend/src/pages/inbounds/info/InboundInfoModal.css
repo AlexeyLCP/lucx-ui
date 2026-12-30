@@ -18,14 +18,6 @@
   font-weight: 500;
 }
 
-.info-large-tag {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  display: inline-block;
-}
-
 .info-list {
   margin: 0;
   padding: 0;
@@ -105,10 +97,11 @@
   flex-shrink: 0;
 }
 
-.share-buttons {
-  margin-inline-start: 4px;
-  padding-inline-start: 8px;
-  border-inline-start: 1px solid var(--ant-color-border);
+@media (max-width: 600px) {
+  .info-row.mixed-link-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
 }
 
 .summary-table {
@@ -200,37 +193,6 @@
   text-decoration-color: var(--ant-color-primary);
 }
 
-/* Phones: the table used to size to its content, and the no-wrap value tags
-   (UUIDs, dates, traffic) pushed the value column past the dialog edge. A
-   fixed layout keeps it inside; long values wrap within their cell. */
-@media (max-width: 600px) {
-  .info-table {
-    table-layout: fixed;
-  }
-  .info-table td:first-child,
-  .info-table th:first-child {
-    width: 34%;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-  .info-table td:last-child {
-    overflow-wrap: anywhere;
-    word-break: break-word;
-  }
-  .info-table .ant-tag,
-  .info-large-tag {
-    white-space: normal;
-    word-break: break-all;
-    height: auto;
-    max-width: 100%;
-  }
-  .info-table .hint {
-    display: block;
-    margin-left: 0;
-    margin-top: 2px;
-    white-space: normal;
-  }
-  .info-table .chips-stack {
-    max-width: 100%;
-  }
+.inbound-info-tabs .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn {
+  color: var(--ant-color-text);
 }

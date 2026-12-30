@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -138,6 +139,71 @@ func TestGenAmneziaWGLink31Fields(t *testing.T) {
 	}
 }
 
+// The panel's 1.0 and 2.0 presets as they are saved: a client of that version refuses
+// any line newer than itself, so the exported config must leave those lines out.
+func TestGenAmneziaWGLinkOlderClientVersionSets(t *testing.T) {
+	serverPriv, serverPub, err := wgutil.GenerateWireguardKeypair()
+	if err != nil {
+		t.Fatalf("keypair: %v", err)
+	}
+	clientPriv, _, err := wgutil.GenerateWireguardKeypair()
+	if err != nil {
+		t.Fatalf("client keypair: %v", err)
+	}
+	v3Lines := []string{
+		"HeaderProtectionKey", "ContentPaddingAddition", "RekeyAfterTime", "RekeyTimeout",
+		"RejectAfterTime", "KeepaliveTimeout", "MaxHandshakeAttempts", "RandomTrailers", "DisableCookies",
+	}
+	cases := map[string]struct {
+		obfuscation   string
+		want, without []string
+	}{
+		"1.0": {
+			obfuscation: `"jc":4,"jmin":45,"jmax":160,"s1":40,"s2":110,"s3":0,"s4":0,` +
+				`"h1":"123456789","h2":"623456789","h3":"1123456789","h4":"1623456789","i1":""`,
+			want:    []string{"S1 = 40", "S2 = 110", "H1 = 123456789", "H4 = 1623456789"},
+			without: append([]string{"S3 =", "S4 =", "I1 ="}, v3Lines...),
+		},
+		"2.0": {
+			obfuscation: `"jc":4,"jmin":45,"jmax":160,"s1":41,"s2":111,"s3":23,"s4":15,` +
+				`"h1":"100000000-150000000","h2":"700000000-750000000",` +
+				`"h3":"1200000000-1250000000","h4":"1800000000-1850000000","i1":"<r 64>"`,
+			want:    []string{"S3 = 23", "S4 = 15", "H1 = 100000000-150000000", "I1 = <r 64>"},
+			without: append([]string{"I2 ="}, v3Lines...),
+		},
+	}
+	for version, tc := range cases {
+		t.Run(version, func(t *testing.T) {
+			inbound := &model.Inbound{
+				Listen:   "203.0.113.7",
+				Port:     51820,
+				Protocol: model.AmneziaWG,
+				Settings: `{"server":{"privateKey":"` + serverPriv + `","publicKey":"` + serverPub + `",` + tc.obfuscation + `,` +
+					`"headerProtectionKey":"","contentPaddingAddition":"","rekeyAfterTime":"","rekeyTimeout":"",` +
+					`"rejectAfterTime":"","keepaliveTimeout":"","maxHandshakeAttempts":"",` +
+					`"randomTrailers":false,"disableCookies":false},` +
+					`"clients":[{"email":"user","privateKey":"` + clientPriv + `","allowedIPs":["10.8.1.2/32"]}]}`,
+			}
+			link := (&SubService{}).genAmneziaWGLink(inbound, "user")
+			raw, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(link, "vpn://"))
+			if err != nil {
+				t.Fatalf("link body does not decode as base64url: %v\n got: %s", err, link)
+			}
+			text := string(raw)
+			for _, line := range tc.want {
+				if !strings.Contains(text, line) {
+					t.Errorf("%s config missing %q\n got: %s", version, line, text)
+				}
+			}
+			for _, line := range tc.without {
+				if strings.Contains(text, line) {
+					t.Errorf("%s config must omit %q\n got: %s", version, line, text)
+				}
+			}
+		})
+	}
+}
+
 func TestGenAmneziaWGLinkWrongProtocol(t *testing.T) {
 	s := &SubService{}
 	vless := &model.Inbound{Protocol: model.VLESS, Settings: `{"clients":[{"email":"user"}]}`}
@@ -258,6 +324,29 @@ func TestAmneziaWGConfigTextPeerFieldOrder(t *testing.T) {
 	})
 }
 
+// #7072: the exported [Peer] AllowedIPs follows the inbound's list, while the
+// client's own allowedIPs stays its tunnel Address.
+func TestAmneziaWGConfigTextClientAllowedIPs(t *testing.T) {
+	client := &model.Client{PrivateKey: "clientPriv", AllowedIPs: []string{"10.8.1.2/32"}}
+	cases := []struct{ name, value, want string }{
+		{"blank keeps the full tunnel", "", "AllowedIPs = 0.0.0.0/0, ::/0\n"},
+		{"whitespace keeps the full tunnel", "  ", "AllowedIPs = 0.0.0.0/0, ::/0\n"},
+		{"split list", " 10.0.0.0/8, 172.16.0.0/12, ::/0 ", "AllowedIPs = 10.0.0.0/8, 172.16.0.0/12, ::/0\n"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server := &amneziawg.ServerSettings{PublicKey: "serverPub", ClientAllowedIPs: tc.value}
+			conf := amneziaWGConfigText(server, client, "203.0.113.7", 51820, "remark")
+			if !strings.Contains(conf, tc.want) {
+				t.Fatalf("want %q in config\n%s", tc.want, conf)
+			}
+			if !strings.Contains(conf, "Address = 10.8.1.2/32\n") {
+				t.Fatalf("tunnel address changed\n%s", conf)
+			}
+		})
+	}
+}
+
 // A value carrying a line break would add a line such as a root PostUp to the
 // subscriber's .conf; a node reports server fields that no save path validated.
 func TestAmneziaWGConfigTextRejectsLineBreakInAnyValue(t *testing.T) {
@@ -279,22 +368,80 @@ func TestAmneziaWGConfigTextRejectsLineBreakInAnyValue(t *testing.T) {
 	}
 }
 
-// A zero S is a real value ("do not pad"). The subscription .conf must carry
-// it, or the client pads to its own default and must-match sizes diverge.
+// A zero S is a real value ("do not pad"): the config writes S1/S2 even at 0,
+// and follows upstream's rule for S3/S4 — emitted when the server set them,
+// omitted at 0 (the AmneziaVPN app's own default) since v3.13.
 func TestAmneziaWGConfigTextKeepsZeroPaddingSizes(t *testing.T) {
-	server := &amneziawg.ServerSettings{PublicKey: "serverPub", Jc: 4, Jmin: 40, Jmax: 100}
+	server := &amneziawg.ServerSettings{PublicKey: "serverPub", Jc: 4, Jmin: 40, Jmax: 100, S1: 0, S2: 0}
 	client := &model.Client{PrivateKey: "clientPriv", AllowedIPs: []string{"10.8.1.2/32"}}
 	conf := amneziaWGConfigText(server, client, "203.0.113.7", 51820, "peer-1")
-	for _, want := range []string{"S1 = 0", "S2 = 0", "S3 = 0", "S4 = 0"} {
+	for _, want := range []string{"S1 = 0", "S2 = 0"} {
+		if !strings.Contains(conf, want) {
+			t.Fatalf("missing %q:\n%s", want, conf)
+		}
+	}
+	for _, absent := range []string{"S3 =", "S4 ="} {
+		if strings.Contains(conf, absent) {
+			t.Fatalf("zero %q must be omitted on the userspace path, got:\n%s", absent, conf)
+		}
+	}
+	server.S3, server.S4 = 12, 16
+	conf = amneziaWGConfigText(server, client, "203.0.113.7", 51820, "peer-1")
+	for _, want := range []string{"S3 = 12", "S4 = 16"} {
 		if !strings.Contains(conf, want) {
 			t.Fatalf("missing %q:\n%s", want, conf)
 		}
 	}
 }
 
+func TestAmneziaWGIPv6EndpointBracketing(t *testing.T) {
+	serverPriv, serverPub := mustWireguardKeypair(t)
+	clientPriv, _ := mustWireguardKeypair(t)
+	server := &amneziawg.ServerSettings{
+		PrivateKey: serverPriv,
+		PublicKey:  serverPub,
+		MTU:        1420,
+	}
+	client := &model.Client{
+		Email:      "ipv6-user",
+		PrivateKey: clientPriv,
+		AllowedIPs: []string{"10.8.1.2/32"},
+	}
+
+	for _, host := range []string{"2001:db8::1", "[2001:db8::1]"} {
+		conf := amneziaWGConfigText(server, client, host, 51820, "v6")
+		if !strings.Contains(conf, "Endpoint = [2001:db8::1]:51820") {
+			t.Fatalf("host %q did not bracket IPv6 endpoint:\n%s", host, conf)
+		}
+	}
+
+	if got := amneziaWGConfigText(server, client, "2001:db8::1\nPostUp = id", 51820, "v6"); got != "" {
+		t.Fatalf("host with newline must be rejected, got:\n%s", got)
+	}
+
+	inbound := &model.Inbound{
+		Listen:   "2001:db8::1",
+		Port:     51820,
+		Protocol: model.AmneziaWG,
+		Remark:   "awg-v6",
+		Settings: fmt.Sprintf(
+			`{"server":{"privateKey":%q,"publicKey":%q,"mtu":1420},"clients":[{"email":"ipv6-user","privateKey":%q,"allowedIPs":["10.8.1.2/32"]}]}`,
+			serverPriv, serverPub, clientPriv,
+		),
+	}
+	link := (&SubService{}).genAmneziaWGLink(inbound, "ipv6-user")
+	conf := decodeAmneziaWGSubLink(t, link)
+	if !strings.Contains(conf, "Endpoint = [2001:db8::1]:51820") {
+		t.Fatalf("genAmneziaWGLink did not bracket IPv6 endpoint:\n%s", conf)
+	}
+}
+
 // One field the client's engine cannot read must not cost it the other four,
 // and must not cost it the whole file either: amneziawg-tools refuses a .conf
 // whole on one unparsable line.
+// The userspace vpn:// path emits every non-empty I-field verbatim (upstream
+// v3.13); the portable filter lives on the kernel AWG paths (awg:// link,
+// clash proxy) where an unparsable line breaks the kernel, not the app.
 func TestAmneziaWGConfigText_UnportableIFieldIsDroppedAlone(t *testing.T) {
 	server := &amneziawg.ServerSettings{
 		PublicKey: "serverPub", PrimaryDNS: "8.8.8.8", MTU: 1420,
@@ -302,15 +449,52 @@ func TestAmneziaWGConfigText_UnportableIFieldIsDroppedAlone(t *testing.T) {
 	}
 	client := &model.Client{PrivateKey: "clientPriv", AllowedIPs: []string{"10.8.1.2/32"}}
 	conf := amneziaWGConfigText(server, client, "203.0.113.7", 51820, "remark")
-	for _, absent := range []string{"I3", "I5"} {
-		if strings.Contains(conf, absent) {
-			t.Errorf("%s is not portable and must not reach the client, got:\n%s", absent, conf)
-		}
-	}
-	for _, want := range []string{"I1 = <b 0x01>", "I2 = <t>", "I4 = <r 8>"} {
+	for _, want := range []string{"I1 = <b 0x01>", "I2 = <t>", "I3 = <c>", "I4 = <r 8>"} {
 		if !strings.Contains(conf, want) {
 			t.Errorf("missing %q, got:\n%s", want, conf)
 		}
+	}
+	if strings.Contains(conf, "I5 = <") {
+		t.Errorf("I5 was set past I4, got:\n%s", conf)
+	}
+}
+
+// Guards an asymmetry: the server derives its MTU from S4, but a config with no
+// MTU line leaves the client at 1420 and fragments client-to-server only.
+func TestAmneziaWGConfigTextAlwaysCarriesTheServerMTU(t *testing.T) {
+	t.Parallel()
+
+	client := &model.Client{
+		Email:      "peer-1",
+		PrivateKey: "clientPrivateKeyBase64ValueForTests00000000=",
+		AllowedIPs: []string{"10.8.1.2/32"},
+	}
+	cases := []struct {
+		name      string
+		serverMTU int
+		s4        int
+		want      string
+	}{
+		{"unset falls back to the S4-aware default", 0, 27, "MTU = 1393"},
+		{"unset with no S4 keeps the plain default", 0, 0, "MTU = 1420"},
+		{"an explicit MTU wins", 1380, 27, "MTU = 1380"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server := &amneziawg.ServerSettings{
+				PublicKey: "serverPubKeyBase64ValueForTests000000000000=",
+				MTU:       tc.serverMTU,
+				S4:        tc.s4,
+			}
+			got := amneziaWGConfigText(server, client, "203.0.113.7", 51820, "peer-1")
+			if !strings.Contains(got, tc.want+"\n") {
+				t.Errorf("expected %q in the client config\n%s", tc.want, got)
+			}
+			want := "MTU = " + strconv.Itoa(amneziawg.EffectiveMTU(tc.serverMTU, tc.s4))
+			if !strings.Contains(got, want+"\n") {
+				t.Errorf("client MTU must equal the server's effective MTU (%s)", want)
+			}
+		})
 	}
 }
 

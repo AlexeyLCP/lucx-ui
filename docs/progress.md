@@ -1,5 +1,81 @@
 # LucX-UI - Progress
 
+## lucx.435 — Upstream sync v3.12.0 → v3.13.5 (merge)
+
+**Upstream:** MHSanaei/3x-ui v3.13.5 (653 commits, ~2863 files since v3.12.0). Native
+AmneziaWG protocol + kernel module, MASQUE, XDRIVE, save-time Xray-core inbound
+validation, node same-server guard, protobuf node transport, frontend split into
+per-protocol field components, server-side link generation (`allLinks`/`subLinks`),
+Lua DNS/routing scripts, Go 1.27.
+
+`git merge --no-commit --no-ff origin/main` on branch `sync/v3.13.5`; all
+conflicts resolved from the terminal, no blanket `--ours`.
+
+### Kept (LucX overlay)
+
+- Kernel AWG (`awg`), tunnel sidecars (naive, olcrtc, qwdtt, csqtt, mrtt,
+  masterdns, aivpn, openflux, mieru, trusttunnel, anytls, wgobfs/wgosocks, tproxy,
+  cover, gateway, telemt) in every enum/list/SQL-IN/union and every form.
+- Fork URLs (`AlexeyLCP/lucx-ui`) in install/update/release flows.
+- `genAllLinks`/`genVlessLink` family replaced by the server endpoints upstream
+  moved to; LucX-only link builders (awg/wg/wgobfs, tproxy, anytls, openflux,
+  csqtt, qwdtt, olcrtc, masterdns, mieru, trusttunnel) stay in
+  `frontend/src/lib/xray/inbound-link.ts`.
+- Kernel WireGuard form block (kernel switch, address/tproxyPort/fwMark,
+  wgobfs presets, kernel import preview, noKernelTun) restored into the new
+  `protocols/wireguard.tsx`.
+- All 17 LucX protocol field components wired into `InboundFormModal` again
+  (the split into `protocols/*` had dropped the imports), plus
+  `AwgInboundIdProvider`, AWG subnet collision feed/suggestion, sidecar stream
+  and port defaults, Telegram WEB legacy/mtproto-zig picker, masked-by-gateway
+  hint, per-node LucX capability filtering.
+- Client surfaces: kernel AWG panels + kernel WG hint in `ClientInfoModal`,
+  wgobfs/wgosocks panels in `ClientQrModal` (replaces the deleted
+  `QrCodeModal`), naive credential rotation, `neverLogIps` switch/row,
+  lucx.342 devices column (`useClients` live `clientInbounds`/`clientDevices`),
+  numeric-string `keepAlive` parsing, public-only WG export guard.
+- `AwgOutboundsTab` + `SidecarOutboundsTab` rendered under Xray outbounds;
+  `awgOutboundTags` exposed from `useXraySetting` to `BalancersTab`.
+- Masking/scanguard/cleanip page shells and the warm palette in `page-shell.css`.
+- API docs: 168 LucX sidecar routes documented in a `lucx` section of
+  `endpoints.ts` (`TestRouteRegistryContract`).
+
+### Merge hooks worth remembering
+
+- `servedOutsideXray`/`lucxRuntimeSidecar`: the new save-time Xray-core check
+  (`inbound_core_build.go`) must skip LucX sidecar protocols.
+- Node capability probe: heartbeat (`askNode`) derives capability from
+  `panelVersion` only; the network `/lucx/hello` probe runs in
+  `ProbeNodeCapability` at add/refresh of enabled nodes (a disabled entry must
+  not be probed — it would stamp a guid onto a parked row).
+- `internal/database/db.go` sqlite pragma driver must register
+  `xui_ordered_text_digest` (upstream SQL aggregator).
+- `internal/web/runtime`: stale remote inbound id retried once with a fresh id
+  on legacy `record not found` refusals.
+- `frontend/src/lib/hosts/host-link.ts`: `HOST_LINK_PROTOCOLS` includes `awg`;
+  upstream's `:0` → inboundPort resolution adopted.
+- `internal/sub/service.go` userspace AmneziaWG config follows upstream
+  semantics (S3/S4 only when >0); lucx tests updated.
+
+### Accepted losses / upstream changes
+
+- `QrCodeModal` + its status-gate test deleted (upstream removed the
+  whole-inbound QR modal; superseded by `ClientQrModal`/`QrPanel`, our AWG
+  panels live there).
+- Legacy frontend link generators and `outbound-link-parser` removed with its
+  tests (links are built server-side now).
+- Old unmarked LucX i18n keys deleted from all 14 locales (upstream renamed or
+  removed the features); needed keys restored (`kernel*`, `neverLogIps*`,
+  `maskedListen`, `routeTesterSourceIP/AndNote`, `awgEmptyHint`,
+  `disableConfirm*`, `rotateNaive*`, `wgoHelperWarning`).
+- Routing rule form's match-all preset and sourceIP/user AND-warning not
+  re-added (upstream has the sourceIP/user fields natively; only the route
+  tester source-address input was restored).
+- Upstream's own Windows/Linux-dependent test failures noted, not fixable
+  here: `TestRequestErrorKeepsTheBasePathOut` ("connection refused" wording on
+  Windows) and `TestMasterNodeContract/.../a_refused_push_names_the_fallbacks...`
+  (fails identically on pristine v3.13.5).
+
 ## lucx.434 - csqtt: settable web panel password (webPass field in the form)
 
 The tester could not log into the CSQTT web panel: `webPass` was always
@@ -1487,7 +1563,6 @@ Released as `v3.12.0-lucx.385` (release.yml green after two network-flaked retri
 Tests: `go test ./internal/lucx/tunnel/ ./internal/web/service/`.
 
 
-<<<<<<< HEAD
 # lucx.385 — Upstream sync v3.11.0 → v3.12.0 (merge)
 
 **Upstream:** MHSanaei/3x-ui v3.12.0 — 296 commits, ~950 files. Security hardening (nodes, subs, sessions), Xray-core v26.11.9, built-in MCP server (off by default), multi-device WireGuard (#7143), TUIC limits, client-group host rules (#7064), HWID device bans (#7133), XHTTP download endpoint (#7187), WeCom/webhook (#7086), bounded orphan cleanup (#7228), subscription single-query (#7203).
@@ -1529,20 +1604,6 @@ Tests: `go test ./internal/lucx/tunnel/ ./internal/web/service/`.
 - Issue #145 any-scheme links → upstream ParseLink validation (security).
 - useTheme first-visit light → upstream legacy dark-mode contract.
 
-=======
-## unreleased — several routed Naive inbounds behind one Cover (#237)
-
-Not a lucxVersion bump. The eight files from the #237 patch are unchanged
-since 730409f (lucx.374) through lucx.382, so the patch applied with a gofmt
-field alignment and a comment trim. Merging lucx.383 and lucx.384 did not
-touch those files. `coverAttach.naives` renders one `forward_proxy` per
-attached Naive (matcher `@naiveConnect` only when there are two or more).
-Apply, create, edit and enable reject duplicate credentials, a shared Xray
-SOCKS port, a missing bridge, and mixed probe-resistance. One Naive still
-renders a single `forward_proxy` block. A rejected group keeps the Cover
-site and publishes no proxy handlers.
-Tests: `go test ./internal/lucx/tunnel/ ./internal/web/service/`.
->>>>>>> pr-240
 
 ## lucx.384 - fix: дизейбл/экспирация anytls-клиента срезает сессию — юзер-сет в fingerprint (стенд-тест Андрей/28.11)
 

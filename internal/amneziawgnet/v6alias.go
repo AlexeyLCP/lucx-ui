@@ -80,8 +80,8 @@ func desiredV6Aliases(inst amneziawg.Instance) map[string]v6Alias {
 // case on every steady-state reconcile tick, so a healthy system issues no
 // exec calls at all most of the time.
 func diffV6Aliases(oldInst, newInst amneziawg.Instance) (add, remove []v6Alias) {
-	// Diff by host (Addr, Iface) set so peer renames or IPv6 transfers
-	// keep the live host alias instead of emitting add+remove.
+	// Diff by (Addr, Iface) rather than peer email so renames and address
+	// transfers keep the live host alias instead of emitting add+remove.
 	oldByAlias := make(map[v6Alias]struct{})
 	for _, a := range desiredV6Aliases(oldInst) {
 		oldByAlias[a] = struct{}{}

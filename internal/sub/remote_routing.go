@@ -21,6 +21,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/netsafe"
+	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
 )
 
 // Remote sources reuse the existing settings fields (one HTTPS URL = remote,
@@ -124,6 +125,20 @@ func resolveClashRoutingSource(raw string) (string, map[string]any, bool, error)
 		return raw, nil, false, err
 	}
 	return entry.Content, entry.Clash, true, err
+}
+
+func resolveClashRoutingSourceContext(ctx context.Context, raw string) (string, map[string]any, bool, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return "", nil, false, err
+	}
+	content, clash, remote, err := resolveClashRoutingSource(raw)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return "", nil, false, ctxErr
+	}
+	return content, clash, remote, err
 }
 
 func (r *remoteRoutingResolver) resolveEntry(kind remoteRoutingKind, raw string) (remoteRoutingCacheEntry, bool, error) {
@@ -684,5 +699,7 @@ func (r *remoteRoutingResolver) persistEntry(kind remoteRoutingKind, entry remot
 	}
 	if err != nil {
 		logger.Warningf("Could not persist the last valid %s remote routing value", kind)
+		return
 	}
+	service.InvalidateSettingsCache()
 }

@@ -46,8 +46,8 @@ func DumpSQLiteToBytes(srcPath string) ([]byte, error) {
 	}
 	defer sqlDB.Close()
 
-	// Single connection, busy_timeout, and a read-only transaction keep the
-	// snapshot consistent across tables and indexes under live writes.
+	// Pin one connection with busy_timeout and a read-only transaction so all
+	// dump queries read from a single transaction snapshot.
 	ctx := context.Background()
 	sqlDB.SetMaxOpenConns(1)
 	if _, err := sqlDB.ExecContext(ctx, "PRAGMA busy_timeout = 5000"); err != nil {
@@ -78,7 +78,7 @@ func DumpSQLiteToBytes(srcPath string) ([]byte, error) {
 	}
 
 	// AUTOINCREMENT bookkeeping, restored verbatim like the sqlite3 CLI does.
-	hasSequence, err := sqliteTableExistsTx(ctx, tx, "sqlite_sequence")
+	hasSequence, err := sqliteTableExists(ctx, tx, "sqlite_sequence")
 	if err != nil {
 		return nil, fmt.Errorf("check sqlite_sequence: %w", err)
 	}
@@ -260,20 +260,15 @@ func listSQLiteTables(ctx context.Context, tx *sql.Tx) ([]sqliteTableObject, err
 	return tables, rows.Err()
 }
 
-func sqliteTableExists(db *sql.DB, name string) bool {
-	var found string
-	err := db.QueryRowContext(context.Background(), `SELECT name FROM sqlite_master WHERE type='table' AND name=?`, name).Scan(&found)
-	return err == nil
+type sqliteRowQuerier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
-func sqliteTableExistsTx(ctx context.Context, tx *sql.Tx, name string) (bool, error) {
+func sqliteTableExists(ctx context.Context, q sqliteRowQuerier, name string) (bool, error) {
 	var found string
-	err := tx.QueryRowContext(ctx, `SELECT name FROM sqlite_master WHERE type='table' AND name=?`, name).Scan(&found)
-	if err == sql.ErrNoRows {
+	err := q.QueryRowContext(ctx, `SELECT name FROM sqlite_master WHERE type='table' AND name=?`, name).Scan(&found)
+	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
-	if err != nil {
-		return false, err
-	}
-	return true, nil
+	return err == nil, err
 }

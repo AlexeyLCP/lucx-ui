@@ -1,5 +1,5 @@
 import i18next from 'i18next';
-import { httpRequest } from '@/api/http-init';
+import { httpRequest, NetworkError } from '@/api/http-init';
 import type { HttpResponse } from '@/api/http-init';
 import { getMessage } from './messageBus';
 
@@ -45,7 +45,7 @@ export class HttpUtil {
         typeof msg.obj === 'object' &&
         (msg.obj as { nodePending?: unknown }).nodePending === true
       ) {
-        getMessage().warning(i18next.t('pages.inbounds.toasts.savedNodeOfflineWillSync'));
+        getMessage().warning(i18next.t('pages.inbounds.toasts.savedNodeApplyPending'));
       }
       return;
     }
@@ -67,6 +67,16 @@ export class HttpUtil {
     return typeof data === 'object' ? (data as Msg) : new Msg(false, 'unknown data:', data);
   }
 
+  static _errorToMsg<T>(error: unknown): Msg<T> {
+    if (error instanceof NetworkError) return new Msg<T>(false, i18next.t('panelNoResponse'));
+    const err = error as {
+      response?: { data?: { msg?: string; message?: string } };
+      message?: string;
+    };
+    const data = err.response?.data;
+    return new Msg<T>(false, data?.msg || data?.message || err.message || 'Request failed');
+  }
+
   static async get<T = unknown>(
     url: string,
     params?: unknown,
@@ -79,15 +89,7 @@ export class HttpUtil {
       if (!silent) this._handleMsg(msg, silentSuccess);
       return msg;
     } catch (error) {
-      const err = error as {
-        response?: { data?: { msg?: string; message?: string } };
-        message?: string;
-      };
-      const data = err.response?.data;
-      const errorMsg = new Msg<T>(
-        false,
-        data?.msg || data?.message || err.message || 'Request failed',
-      );
+      const errorMsg = this._errorToMsg<T>(error);
       if (!silent) {
         console.error('GET request failed:', error);
         this._handleMsg(errorMsg);
@@ -108,15 +110,7 @@ export class HttpUtil {
       if (!silent) this._handleMsg(msg, silentSuccess);
       return msg;
     } catch (error) {
-      const err = error as {
-        response?: { data?: { msg?: string; message?: string } };
-        message?: string;
-      };
-      const data = err.response?.data;
-      const errorMsg = new Msg<T>(
-        false,
-        data?.msg || data?.message || err.message || 'Request failed',
-      );
+      const errorMsg = this._errorToMsg<T>(error);
       if (!silent) {
         console.error('POST request failed:', error);
         this._handleMsg(errorMsg);
@@ -134,15 +128,7 @@ export class HttpUtil {
       return msg;
     } catch (error) {
       console.error('DELETE request failed:', error);
-      const err = error as {
-        response?: { data?: { msg?: string; message?: string } };
-        message?: string;
-      };
-      const data = err.response?.data;
-      const errorMsg = new Msg<T>(
-        false,
-        data?.msg || data?.message || err.message || 'Request failed',
-      );
+      const errorMsg = this._errorToMsg<T>(error);
       if (!silent) this._handleMsg(errorMsg);
       return errorMsg;
     }
@@ -254,9 +240,9 @@ export class RandomUtil {
     return Array.from(randomValues, (v) => seq[v % seqLength]).join('');
   }
 
-  static randomShortIds(): string {
+  static randomShortIds(): string[] {
     const lengths = [2, 4, 6, 8, 10, 12, 14, 16].sort(() => Math.random() - 0.5);
-    return lengths.map((len) => this.randomSeq(len, { type: 'hex' })).join(',');
+    return lengths.map((len) => this.randomSeq(len, { type: 'hex' }));
   }
 
   static randomLowerAndNum(len: number): string {
@@ -323,6 +309,10 @@ export class RandomUtil {
     }
 
     return result;
+  }
+
+  static randomURLPath(length: number = 16): string {
+    return `/${this.randomLowerAndNum(length)}`;
   }
 }
 
@@ -673,6 +663,17 @@ export class Wireguard {
   }
 }
 
+export function deriveWireguardPublicKey(secretKey: unknown): string {
+  if (typeof secretKey !== 'string' || !secretKey) return '';
+  try {
+    const privateKey = Wireguard.keyFromBase64(secretKey);
+    if (privateKey.length !== 32) return '';
+    return Wireguard.keyToBase64(Wireguard.generatePublicKey(privateKey));
+  } catch {
+    return '';
+  }
+}
+
 export class ClipboardManager {
   static async copyText(content: unknown = ''): Promise<boolean> {
     const text = String(content ?? '');
@@ -766,6 +767,16 @@ export class SizeFormatter {
   static speedFormat(bps: number | null | undefined): string {
     return SizeFormatter.sizeFormat(bps) + '/s';
   }
+
+  // Bytes per second shown as bits per second, SI (1000-based) prefixes like network tools.
+  static bitSpeedFormat(bytesPerSec: number | null | undefined): string {
+    if (bytesPerSec == null || !Number.isFinite(bytesPerSec) || bytesPerSec <= 0) return '0 bit/s';
+    const bits = bytesPerSec * 8;
+    const units = ['bit/s', 'Kbit/s', 'Mbit/s', 'Gbit/s', 'Tbit/s', 'Pbit/s'];
+    let exp = 0;
+    while (exp < units.length - 1 && bits >= 1000 ** (exp + 1)) exp++;
+    return (exp === 0 ? bits.toFixed(0) : (bits / 1000 ** exp).toFixed(2)) + ' ' + units[exp];
+  }
 }
 
 export class CPUFormatter {
@@ -775,6 +786,11 @@ export class CPUFormatter {
 
   static cpuCoreFormat(cores: number): string {
     return cores === 1 ? '1 Core' : cores + ' Cores';
+  }
+
+  static cpuSpecFormat(cores: number, threads: number, speedMhz: number): string {
+    const spec = `${CPUFormatter.cpuCoreFormat(cores)} / ${threads}T`;
+    return speedMhz > 0 ? `${spec} · ${CPUFormatter.cpuSpeedFormat(speedMhz)}` : spec;
   }
 }
 
@@ -788,11 +804,11 @@ export class TimeFormatter {
   }
 
   static formatSecond(second: number): string {
-    if (second < 60) return second.toFixed(0) + 's';
-    if (second < 3600) return (second / 60).toFixed(0) + 'm';
-    if (second < 3600 * 24) return (second / 3600).toFixed(0) + 'h';
+    if (second < 60) return Math.floor(second) + 's';
+    if (second < 3600) return Math.floor(second / 60) + 'm';
+    if (second < 3600 * 24) return Math.floor(second / 3600) + 'h';
     const day = Math.floor(second / 3600 / 24);
-    const remain = Number((second / 3600 - day * 24).toFixed(0));
+    const remain = Math.floor(second / 3600) % 24;
     return day + 'd' + (remain > 0 ? ' ' + remain + 'h' : '');
   }
 }

@@ -13,6 +13,7 @@ import (
 // and inbound traffic accounting.
 type MtprotoJob struct {
 	inboundService service.InboundService
+	xrayService    service.XrayService
 }
 
 // NewMtprotoJob creates a new mtproto reconcile/traffic job instance.
@@ -30,9 +31,7 @@ func (j *MtprotoJob) Run() {
 	}
 
 	routedTags := make(map[string]bool)
-	activeTags := make([]string, 0, len(desired))
 	for _, inst := range desired {
-		activeTags = append(activeTags, inst.Tag)
 		if inst.RouteThroughXray {
 			routedTags[inst.Tag] = true
 		}
@@ -41,16 +40,16 @@ func (j *MtprotoJob) Run() {
 	mgr := mtproto.GetManager()
 	mgr.Reconcile(desired)
 
-	deltas, fronted, onlineEmails := mgr.CollectTraffic()
+	deltas, fronted, onlineEmails, observedTags := mgr.CollectTraffic()
 	traffics, clientTraffics := rollUpMtprotoTraffic(deltas, fronted, routedTags)
 
-	if len(traffics) > 0 || len(clientTraffics) > 0 {
-		if _, _, err := j.inboundService.AddTraffic(traffics, clientTraffics); err != nil {
-			logger.Warning("mtproto job: add traffic failed:", err)
-		}
+	needRestart, clientsDisabled, err := unsavedMtprotoUsage.submit(&j.inboundService, traffics, clientTraffics)
+	if err != nil {
+		logger.Warning("mtproto job: add traffic failed, keeping it for the next run:", err)
 	}
+	j.xrayService.ApplyTrafficMaintenance(needRestart, clientsDisabled)
 
-	j.inboundService.RefreshLocalOnlineClients(onlineEmails, activeTags)
+	j.inboundService.RefreshLocalOnlineClients(onlineEmails, observedTags)
 }
 
 // rollUpMtprotoTraffic turns scraped mtg deltas into inbound and client traffic.

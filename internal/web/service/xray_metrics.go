@@ -40,6 +40,9 @@ var eventBus *eventbus.Bus
 // Sample tick runs.
 func SetEventBus(b *eventbus.Bus) { eventBus = b }
 
+// GetEventBus returns the shared panel event bus, or nil before startup wires it.
+func GetEventBus() *eventbus.Bus { return eventBus }
+
 type XrayMetricsService struct {
 	settingService SettingService
 
@@ -136,6 +139,10 @@ func (s *XrayMetricsService) discoverListen() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return templateMetricsListen(tmpl)
+}
+
+func templateMetricsListen(tmpl string) (string, error) {
 	var parsed struct {
 		Metrics *struct {
 			Listen string `json:"listen"`

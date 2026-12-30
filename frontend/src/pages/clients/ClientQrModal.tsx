@@ -19,11 +19,12 @@ import { LockOutlined } from '@ant-design/icons';
 import { HttpUtil } from '@/utils';
 import type { HappLinkResult } from '@/generated/types';
 import { HappLinkResultSchema } from '@/generated/zod';
+// LUCX-HOOK: AWG export version select
 import { awgVersionAtLeast, awgVersionCeiling, isPostQuantumLink } from '@/lib/xray/inbound-link';
 import type { AwgVersion } from '@/lib/xray/inbound-link';
-import { formatInboundLabel } from '@/lib/inbounds/label';
-import { LinkTags, linkMetaText, displaySubLinks } from '@/lib/xray/link-label';
+import { LinkTags, linkMetaText, parseLinkParts } from '@/lib/xray/link-label';
 import { QrPanel } from '@/pages/inbounds/qr';
+import { fitsInQrCode } from '@/pages/inbounds/qr/capacity';
 import {
   buildObfuscatedWireguardConfig,
   buildWgosocksClientLink,
@@ -31,7 +32,7 @@ import {
 } from '@/pages/clients/wireguardConfig'; // LUCX-HOOK: wgobfs
 import { clustermIni, phobosLink } from '@/lib/wgo/link'; // LUCX-HOOK: wgobfs
 import type { ClientRecord, InboundOption } from '@/hooks/useClients';
-import { formatTunnelConfigMeta } from '@/lib/inbounds/label';
+import { formatInboundLabel, formatTunnelConfigMeta } from '@/lib/inbounds/label';
 import {
   buildWireguardDeviceConfigs,
   // LUCX-HOOK: AWG .conf helpers
@@ -82,9 +83,6 @@ type HappError = 'too_long' | 'unavailable' | null;
 
 const HAPP_CRYPT5_PREFIX = 'happ://crypt5/';
 const HAPP_SETTINGS_PATH = '/settings?subscriptionTab=happ#subscription';
-// QrPanel encodes at error level L; QR version 40 holds 2953 UTF-8 bytes at that level.
-const HAPP_QR_MAX_BYTES = 2953;
-const UTF8_ENCODER = new TextEncoder();
 
 function hasHappForbiddenCharacter(link: string) {
   return Array.from(link).some((character) => {
@@ -99,10 +97,6 @@ function isValidHappCrypt5Link(link: string) {
     link.length > HAPP_CRYPT5_PREFIX.length &&
     !hasHappForbiddenCharacter(link)
   );
-}
-
-function canRenderHappQr(link: string) {
-  return UTF8_ENCODER.encode(link).byteLength <= HAPP_QR_MAX_BYTES;
 }
 
 interface SubscriptionQrPresentationProps {
@@ -131,7 +125,7 @@ function SubscriptionQrPresentation({
   onOpenHappSettings,
 }: SubscriptionQrPresentationProps) {
   const { t } = useTranslation();
-  const showHappQr = canRenderHappQr(happLink);
+  const showHappQr = fitsInQrCode(happLink);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -146,7 +140,7 @@ function SubscriptionQrPresentation({
                 {!happLinkEnabled ? (
                   <LockOutlined aria-label={t('pages.clients.happLinkDisabledHint')} />
                 ) : null}
-                <span>{t('pages.clients.happLinkOptionLabel')}</span>
+                <bdi>{t('pages.clients.happLinkOptionLabel')}</bdi>
               </span>
             ),
             value: 'happ',
@@ -461,7 +455,7 @@ function ClientQrModalContent({
     setAwgExportById((prev) => {
       const next: Record<number, AwgVersion> = {};
       for (const ib of kernelAwgInbounds) {
-        const ceiling = awgVersionCeiling(ib.awgVersion);
+        const ceiling = awgVersionCeiling(String(ib.awgVersion ?? ''));
         next[ib.id] =
           prev[ib.id] && awgVersionAtLeast(ceiling, prev[ib.id]) ? prev[ib.id] : ceiling;
       }
@@ -473,7 +467,7 @@ function ClientQrModalContent({
     const host = window.location.hostname;
     const pub = subSettings.publicHost ?? '';
     return kernelAwgInbounds.flatMap((ib) => {
-      const ceiling = awgVersionCeiling(ib.awgVersion);
+      const ceiling = awgVersionCeiling(String(ib.awgVersion ?? ''));
       const version = awgExportById[ib.id] ?? ceiling;
       return tunnelConfigEndpoints(ib, hosts, host, pub).map((ep) => ({
         ib,
@@ -503,6 +497,8 @@ function ClientQrModalContent({
     wgConfigs.length > 0 ||
     awgConfigs.length > 0 ||
     kernelAwgConfigs.length > 0 ||
+    wgoObfsConfigs.length > 0 ||
+    wgosocksLinks.length > 0 ||
     tuicConfigs.length > 0 ||
     links.length > 0;
 
@@ -570,8 +566,8 @@ function ClientQrModalContent({
         children: <QrPanel value={subJsonLink} remark={`${client?.email || ''} — JSON`} />,
       });
     }
-    displaySubLinks(links).forEach((row, idx) => {
-      const { link, parts } = row;
+    links.forEach((link, idx) => {
+      const parts = parseLinkParts(link);
       const meta = parts ? linkMetaText(parts) : '';
       const label: React.ReactNode = parts ? (
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -681,22 +677,6 @@ function ClientQrModalContent({
         ),
       });
     });
-    awgConfigs.forEach(({ inbound, endpoint, text }) => {
-      const meta = formatTunnelConfigMeta(inbound, client?.email, awgConfigs.length, endpoint);
-      const label = (
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          <Tag color="purple" style={{ margin: 0 }}>
-            {t('pages.clients.amneziaWgConfig')}
-          </Tag>
-          {meta.label && <span style={{ opacity: 0.85, fontSize: 12 }}>{meta.label}</span>}
-        </span>
-      );
-      out.push({
-        key: `awg-config-${inbound.id}-${endpoint}`,
-        label,
-        children: <QrPanel value={text} remark={meta.qrRemark} downloadName={meta.fileName} />,
-      });
-    });
     // LUCX-HOOK: AWG — one .conf panel per inbound endpoint (own ceiling + version selector).
     for (const cfg of kernelAwgConfigs) {
       const labelName = formatInboundLabel(cfg.ib.tag, cfg.ib.remark);
@@ -757,6 +737,22 @@ function ClientQrModalContent({
       });
     }
     // END LUCX-HOOK
+    awgConfigs.forEach(({ inbound, endpoint, text }) => {
+      const meta = formatTunnelConfigMeta(inbound, client?.email, awgConfigs.length, endpoint);
+      const label = (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <Tag color="purple" style={{ margin: 0 }}>
+            {t('pages.clients.amneziaWgConfig')}
+          </Tag>
+          {meta.label && <span style={{ opacity: 0.85, fontSize: 12 }}>{meta.label}</span>}
+        </span>
+      );
+      out.push({
+        key: `awg-config-${inbound.id}-${endpoint}`,
+        label,
+        children: <QrPanel value={text} remark={meta.qrRemark} downloadName={meta.fileName} />,
+      });
+    });
     tuicConfigs.forEach(({ endpoint, text }) => {
       const name = client?.email || 'tuic';
       const multi = tuicConfigs.length > 1 ? endpoint : '';
@@ -791,14 +787,14 @@ function ClientQrModalContent({
     wgConfigs,
     awgConfigs,
     kernelAwgConfigs,
+    wgoObfsConfigs,
+    wgosocksLinks,
     links,
     client?.email,
     selectVariant,
     regenerateHappLink,
     openHappSettings,
     tuicConfigs,
-    wgoObfsConfigs,
-    wgosocksLinks,
     t,
   ]);
 
@@ -819,15 +815,7 @@ function ClientQrModalContent({
       centered
       onCancel={() => onOpenChange(false)}
     >
-      {/* LUCX-HOOK: aria-live off — screen readers must not announce every stats tick */}
       <Spin aria-live="off" spinning={loading}>
-        {client &&
-          plainWgInbounds.length > 0 &&
-          !client.privateKey &&
-          !wireguardDevices.data &&
-          !/^[A-Za-z0-9+/]{43}=$/.test(client.password || '') && (
-            <Alert type="info" showIcon title={t('pages.xray.wireguard.kernelPrivateKeyMissing')} />
-          )}
         {!client?.subId && !loading && (
           <div style={{ padding: 24, textAlign: 'center', opacity: 0.6 }}>
             {t('pages.clients.noSubId')}

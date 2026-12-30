@@ -196,6 +196,48 @@ func InboundAwgPeerAddresses(settings string) map[string]string {
 	return out
 }
 
+// lucxInboundOptionHints carries the settings-derived clients-page hints for
+// LucX protocols inside the shared inbound-option hint cache. Node-dependent
+// picks (local vs node-hosted AWG export) happen from the row at mapping time.
+type lucxInboundOptionHints struct {
+	awgAddrLocal string // inboundAwgHints(settings, true)
+	awgAddrNode  string // inboundAwgHints(settings, false) — HeaderProtectionKey dropped
+	awgObf       string
+	awgVer       string
+	awgPeers     map[string]string
+	wgObf        string // wgobfs preset JSON for kernel-WG exports
+	wgosocksCfg  string // raw wgosocks settings for phobos:// links
+}
+
+// resolve picks the node-aware AWG address; everything else is row-independent.
+func (h lucxInboundOptionHints) resolve(localInbound bool) (awgAddr, awgObf, awgVer string, awgPeers map[string]string, wgObf, wgosocksCfg string) {
+	if localInbound {
+		awgAddr = h.awgAddrLocal
+	} else {
+		awgAddr = h.awgAddrNode
+	}
+	return awgAddr, h.awgObf, h.awgVer, h.awgPeers, h.wgObf, h.wgosocksCfg
+}
+
+func deriveLucxInboundOptionHints(protocol, settings string) lucxInboundOptionHints {
+	var h lucxInboundOptionHints
+	switch model.Protocol(protocol) {
+	case model.AWG:
+		h.awgAddrLocal, h.awgObf, h.awgVer = inboundAwgHints(settings, true)
+		h.awgAddrNode, _, _ = inboundAwgHints(settings, false)
+		h.awgPeers = InboundAwgPeerAddresses(settings)
+	case model.Wgosocks:
+		h.wgosocksCfg = settings
+	default:
+		if o, ok := tunnel.ParseObfuscation(&model.Inbound{Protocol: model.Protocol(protocol), Settings: settings}); ok && o.Enabled && len(o.Presets) > 0 {
+			if b, err := json.Marshal(o); err == nil {
+				h.wgObf = string(b)
+			}
+		}
+	}
+	return h
+}
+
 // LUCX-HOOK: protocols whose datapath is a sidecar, not an Xray inbound.
 func inboundHasSidecar(p model.Protocol) bool {
 	switch p {

@@ -21,6 +21,11 @@ export const UtlsFingerprintSchema = z.enum([
   'randomized',
   'randomizednoalpn',
   'unsafe',
+  'hellofirefox_148',
+  'hellochrome_131',
+  'hellochrome_133',
+  'hellochrome_155',
+  'hellosafari_26_3',
 ]);
 export type UtlsFingerprint = z.infer<typeof UtlsFingerprintSchema>;
 
@@ -77,6 +82,20 @@ export function tlsCertUsesFiles(cert: {
     (Array.isArray(cert.key) && cert.key.length > 0);
   return !!cert.certificateFile || !!cert.keyFile || !hasInline;
 }
+
+// xray-core hex-decodes each comma-separated pin (OpenSSL colons allowed) into a 32-byte
+// SHA-256 and refuses the whole config otherwise (infra/conf/transport_security.go).
+export function isCertPinList(value: string): boolean {
+  return value
+    .split(',')
+    .map((pin) => pin.trim().replaceAll(':', ''))
+    .every((pin) => pin === '' || /^[0-9a-f]{64}$/i.test(pin));
+}
+
+export const CertPinListSchema = z
+  .string()
+  .default('')
+  .refine(isCertPinList, 'pages.xray.outboundForm.pinnedSha256Invalid');
 
 export const TlsClientSettingsSchema = z.object({
   // '' = None. Hysteria rejects uTLS fingerprints, and a chrome default

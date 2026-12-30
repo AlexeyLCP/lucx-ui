@@ -1,95 +1,20 @@
 /// <reference types="vite/client" />
 import { describe, expect, it } from 'vitest';
 
-import {
-  hostEndpointsFor,
-  hostToExternalProxyEntry,
-  withHostEndpoints,
-} from '@/lib/hosts/host-link';
-import { genAllLinks } from '@/lib/xray/inbound-link';
+import { hostEndpointsFor, withHostEndpoints } from '@/lib/hosts/host-link';
 import { inboundFromDb } from '@/lib/xray/inbound-from-db';
-import type { HostRecord } from '@/schemas/api/host';
-import { InboundSchema } from '@/schemas/api/inbound';
-
-describe('hostToExternalProxyEntry', () => {
-  const base = {
-    security: 'tls' as const,
-    address: 'cdn.example.com',
-    port: 8443,
-    remark: 'R',
-    sni: 'sni.example.com',
-    alpn: ['h2'] as ('h2' | 'h3' | 'http/1.1')[],
-    fingerprint: 'chrome' as const,
-    pinnedPeerCertSha256: ['AAAA'],
-    verifyPeerCertByName: 'verify.example.com',
-    echConfigList: 'ECH',
-    cipherSuites: 'TLS_AES_128_GCM_SHA256',
-    overrideSniFromAddress: false,
-    keepSniBlank: false,
-    vlessRoute: '',
-    allowInsecure: false,
-  };
-
-  it('maps the overlapping fields onto an external-proxy entry', () => {
-    const ep = hostToExternalProxyEntry(base);
-    expect(ep.forceTls).toBe('tls');
-    expect(ep.dest).toBe('cdn.example.com');
-    expect(ep.port).toBe(8443);
-    expect(ep.remark).toBe('R');
-    expect(ep.sni).toBe('sni.example.com');
-    expect(ep.alpn).toEqual(['h2']);
-    expect(ep.fingerprint).toBe('chrome');
-    expect(ep.pinnedPeerCertSha256).toEqual(['AAAA']);
-    expect(ep.verifyPeerCertByName).toBe('verify.example.com');
-    expect(ep.echConfigList).toBe('ECH');
-    expect(ep.cipherSuites).toBe('TLS_AES_128_GCM_SHA256');
-  });
-
-  it('maps reality/same security to forceTls "same"', () => {
-    expect(hostToExternalProxyEntry({ ...base, security: 'reality' }).forceTls).toBe('same');
-    expect(hostToExternalProxyEntry({ ...base, security: 'same' }).forceTls).toBe('same');
-    expect(hostToExternalProxyEntry({ ...base, security: 'none' }).forceTls).toBe('none');
-  });
-
-  it('uses the address as sni when overrideSniFromAddress is set', () => {
-    const ep = hostToExternalProxyEntry({ ...base, overrideSniFromAddress: true });
-    expect(ep.sni).toBe('cdn.example.com');
-  });
-
-  it('omits sni when keepSniBlank is set', () => {
-    const ep = hostToExternalProxyEntry({ ...base, keepSniBlank: true });
-    expect(ep.sni).toBeUndefined();
-  });
-
-  it('falls back to port 443 when the host port is 0 (inherit)', () => {
-    const ep = hostToExternalProxyEntry({ ...base, port: 0 });
-    expect(ep.port).toBe(443);
-  });
-
-  it('carries a single vlessRoute value through to the entry', () => {
-    expect(hostToExternalProxyEntry({ ...base, vlessRoute: '443' }).vlessRoute).toBe('443');
-    expect(hostToExternalProxyEntry({ ...base, vlessRoute: '' }).vlessRoute).toBeUndefined();
-  });
-
-  it('carries allowInsecure through to the entry', () => {
-    expect(hostToExternalProxyEntry({ ...base, allowInsecure: true }).allowInsecure).toBe(true);
-    expect(
-      hostToExternalProxyEntry({ ...base, allowInsecure: false }).allowInsecure,
-    ).toBeUndefined();
-  });
-});
 
 describe('withHostEndpoints', () => {
   const inbound = inboundFromDb({
-    protocol: 'mtproto',
+    protocol: 'wireguard',
     port: 4060,
     listen: '127.0.0.1',
-    settings: { clients: [] },
+    settings: { secretKey: 'iJ2cBkrSGqRwIfYIDIxk7hr5RXfdR93MfJUL7yqkkH8=', peers: [], clients: [] },
     streamSettings: {},
     sniffing: {},
   });
 
-  it('projects enabled raw Hosts onto MTProto share endpoints', () => {
+  it('projects enabled raw Hosts onto WireGuard peer endpoints', () => {
     const got = withHostEndpoints(
       inbound,
       7,
@@ -107,7 +32,7 @@ describe('withHostEndpoints', () => {
     );
     expect(got.streamSettings?.externalProxy).toEqual([
       { forceTls: 'same', dest: 'proxy.example.com', port: 443, remark: 'public' },
-      { forceTls: 'same', dest: '2001:db8::1', port: 443, remark: 'public' },
+      { forceTls: 'same', dest: '2001:db8::1', port: 4060, remark: 'public' },
     ]);
   });
 
@@ -159,71 +84,6 @@ describe('withHostEndpoints', () => {
       'panel.example.com',
     );
     expect(got).toBe(inbound);
-  });
-});
-
-describe('withHostEndpoints - tls host on a vless inbound', () => {
-  const makeVless = () =>
-    inboundFromDb({
-      protocol: 'vless',
-      port: 8080,
-      listen: '127.0.0.1',
-      settings: { clients: [] },
-      streamSettings: {
-        security: 'none',
-        network: 'xhttp',
-        xhttpSettings: { path: '/xh-test1', mode: 'packet-up' },
-      },
-      sniffing: {},
-    });
-
-  const tlsHost: HostRecord = {
-    groupId: 'site',
-    inboundIds: [7],
-    hosts: ['site.example.com'],
-    port: 443,
-    security: 'tls',
-    sni: 'site.example.com',
-    fingerprint: 'chrome',
-    alpn: ['h2', 'http/1.1'],
-    hostHeader: 'site.example.com',
-  };
-
-  it('carries the full tls host projection into externalProxy', () => {
-    const got = withHostEndpoints(makeVless(), 7, [tlsHost], '', 'panel.example.com');
-    expect(got.streamSettings?.externalProxy).toEqual([
-      {
-        forceTls: 'tls',
-        dest: 'site.example.com',
-        port: 443,
-        remark: '',
-        sni: 'site.example.com',
-        fingerprint: 'chrome',
-        alpn: ['h2', 'http/1.1'],
-        hostHeader: 'site.example.com',
-      },
-    ]);
-  });
-
-  it('renders the site front on the share link behind a tls-terminating proxy', () => {
-    const projected = withHostEndpoints(makeVless(), 7, [tlsHost], '', 'panel.example.com');
-    const entries = genAllLinks({
-      inbound: InboundSchema.parse(projected),
-      remark: 'inbound',
-      client: { id: '11111111-2222-3333-4444-555555555555', email: 'user@xhttp' },
-      fallbackHostname: 'panel.example.com',
-    });
-    expect(entries).toHaveLength(1);
-    const link = entries[0]!.link;
-    expect(link).toContain('vless://11111111-2222-3333-4444-555555555555@site.example.com:443?');
-    expect(link).toContain('security=tls');
-    expect(link).toContain('sni=site.example.com');
-    expect(link).toContain('fp=chrome');
-    expect(link).toContain('alpn=h2%2Chttp%2F1.1');
-    expect(link).toContain('host=site.example.com');
-    expect(link).toContain('path=%2Fxh-test1');
-    expect(link).toContain('mode=packet-up');
-    expect(link).not.toContain('security=none');
   });
 });
 

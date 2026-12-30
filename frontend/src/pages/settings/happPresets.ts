@@ -7,6 +7,34 @@ export function toBase64Utf8(str: string): string {
   );
 }
 
+export const HAPP_PRESETS = [
+  'iran-bypass',
+  'china-direct',
+  'russia-bypass',
+  'global',
+  'lan-bypass',
+  'off',
+] as const;
+
+export type HappPreset = (typeof HAPP_PRESETS)[number];
+
+export interface HappPresetChoice {
+  preset: HappPreset | null;
+  includeAdblock: boolean;
+}
+
+// Compares whole links: an edited or outdated profile can keep a preset's name.
+export function findAppliedHappPreset(routingRules: string): HappPresetChoice {
+  for (const preset of HAPP_PRESETS) {
+    for (const includeAdblock of [false, true]) {
+      if (buildHappPresetDeeplink(preset, includeAdblock) === routingRules) {
+        return { preset, includeAdblock };
+      }
+    }
+  }
+  return { preset: null, includeAdblock: false };
+}
+
 // Build standard Happ routing deeplink or special state for curated presets.
 export function buildHappPresetDeeplink(preset: string, includeAdblock = false): string {
   // Ad blocking is opt-in for each generated profile, independent of the base routing rules.
@@ -64,6 +92,53 @@ export function buildHappPresetDeeplink(preset: string, includeAdblock = false):
             DirectSites: ['geosite:private', 'geosite:cn', 'geosite:geolocation-cn'],
             DirectIp: [
               'geoip:cn',
+              'geoip:private',
+              '127.0.0.0/8',
+              '10.0.0.0/8',
+              '172.16.0.0/12',
+              '192.168.0.0/16',
+              '169.254.0.0/16',
+              '224.0.0.0/4',
+              '255.255.255.255',
+            ],
+            ProxySites: [],
+            ProxyIp: [],
+            BlockSites: blockSites,
+            BlockIp: [],
+            DomainStrategy: 'IPIfNonMatch',
+            FakeDNS: 'false',
+            UseChunkFiles: 'true',
+          }),
+        )
+      );
+    case 'russia-bypass':
+      return (
+        'happ://routing/onadd/' +
+        toBase64Utf8(
+          JSON.stringify({
+            Name: 'Russia Bypass',
+            GlobalProxy: 'true',
+            RouteOrder: 'block-proxy-direct',
+            RemoteDNSType: 'DoH',
+            RemoteDNSDomain: 'https://cloudflare-dns.com/dns-query',
+            RemoteDNSIP: '1.1.1.1',
+            DomesticDNSType: 'DoH',
+            DomesticDNSDomain: 'https://common.dot.dns.yandex.net/dns-query',
+            DomesticDNSIP: '77.88.8.8',
+            DnsHosts: {
+              'cloudflare-dns.com': '1.1.1.1',
+              'common.dot.dns.yandex.net': '77.88.8.8',
+            },
+            // domain:xn--p1ai is the .рф TLD; Xray matches the punycode form.
+            DirectSites: [
+              'geosite:private',
+              'geosite:category-ru',
+              'domain:ru',
+              'domain:su',
+              'domain:xn--p1ai',
+            ],
+            DirectIp: [
+              'geoip:ru',
               'geoip:private',
               '127.0.0.0/8',
               '10.0.0.0/8',

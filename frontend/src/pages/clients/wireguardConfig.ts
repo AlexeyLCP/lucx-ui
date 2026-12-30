@@ -1,34 +1,13 @@
-// Copyright (c) 2025 LucX-UI Project.
-// Licensed under the PolyForm Noncommercial License 1.0.0.
-// LucX-UI Component. Free for personal and educational use.
-// Commercial use (including VPN resale) requires explicit written permission from the author.
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-
 import { tunnelConfigEndpoints, tunnelEndpointLabel } from './tunnelEndpoints';
 import type { HostEndpoint } from '@/lib/hosts/host-link';
 import { formatInboundLabel } from '@/lib/inbounds/label';
-import { collapseKeepaliveForVersion, normalizeAwgTimer } from '@/lib/awg/timer';
-import {
-  awgVersionAtLeast,
-  awgVersionCeiling,
-  formatUrlHost,
-  preferPublicHost,
-  resolveShareHost,
-} from '@/lib/xray/inbound-link';
-import type { AwgVersion } from '@/lib/xray/inbound-link';
-import { joinConfLines } from '@/lib/xray/conf-lines';
+import { joinConfLines, peerAllowedIPsLine } from '@/lib/xray/conf-lines';
+import { formatUrlHost, preferPublicHost, resolveShareHost } from '@/lib/xray/inbound-link';
 import type { ClientRecord, InboundOption } from '@/hooks/useClients';
-import { WgoObfuscationSchema } from '@/schemas/protocols/inbound/wgo'; // LUCX-HOOK: wgobfs
+import { collapseKeepaliveForVersion } from '@/lib/awg/timer';
 import { instanceSection, obfuscatedEndpoint, wgosocksPhobosLink } from '@/lib/wgo/link'; // LUCX-HOOK: wgobfs
-
-function persistentKeepaliveLine(keepAlive: unknown): string | null {
-  // LUCX-HOOK: an AWG3 range never belongs in a plain WireGuard profile.
-  if (typeof keepAlive === 'string' && keepAlive.includes('-')) return null;
-  const s = normalizeAwgTimer(keepAlive);
-  if (s === '0') return null;
-  if (typeof keepAlive === 'string' && /^[0-9]+$/.test(s)) return `PersistentKeepalive = ${s}`;
-  return null;
-}
+import { awgVersionAtLeast, awgVersionCeiling, type AwgVersion } from '@/lib/xray/inbound-link';
+import { WgoObfuscationSchema } from '@/schemas/protocols/inbound/wgo';
 
 export function isWireguardClient(client: ClientRecord | null | undefined): boolean {
   if (!client) return false;
@@ -37,9 +16,7 @@ export function isWireguardClient(client: ClientRecord | null | undefined): bool
     client.publicKey ||
     client.allowedIPs ||
     client.preSharedKey ||
-    // LUCX-HOOK: a numeric keepalive is WireGuard-family evidence; an AWG3
-    // range string is not (it belongs to the AmneziaWG profile only).
-    (typeof client.keepAlive === 'string' ? !client.keepAlive.includes('-') : !!client.keepAlive)
+    typeof client.keepAlive === 'number'
   );
 }
 
@@ -52,13 +29,6 @@ export function findWireguardInbounds(
     .filter((ib): ib is InboundOption => ib?.protocol === 'wireguard');
 }
 
-export function findWireguardInbound(
-  client: ClientRecord | null | undefined,
-  inboundsById: Record<number, InboundOption>,
-): InboundOption | undefined {
-  return findWireguardInbounds(client, inboundsById)[0];
-}
-
 export function buildWireguardClientConfig(
   client: ClientRecord,
   inbound: InboundOption | undefined,
@@ -67,6 +37,8 @@ export function buildWireguardClientConfig(
   addressOverride = '',
   hostEndpoint?: HostEndpoint,
 ): string {
+  // LUCX-HOOK: an imported public-only peer has no exportable secret — emit
+  // nothing instead of a .conf with a blank PrivateKey.
   if (!client.privateKey && !/^[A-Za-z0-9+/]{43}=$/.test(client.password || '')) return '';
   const endpointHost =
     hostEndpoint?.dest ||
@@ -88,10 +60,13 @@ export function buildWireguardClientConfig(
   if (remark) lines.push(`# ${remark}`);
   lines.push('[Peer]', `PublicKey = ${inbound?.wgPublicKey || ''}`);
   if (client.preSharedKey) lines.push(`PresharedKey = ${client.preSharedKey}`);
-  lines.push('AllowedIPs = 0.0.0.0/0, ::/0', `Endpoint = ${endpoint}`);
-  const ka = persistentKeepaliveLine(client.keepAlive);
-  if (ka) lines.push(ka);
-  // joinConfLines refuses values that carry line breaks (injection guard).
+  lines.push(peerAllowedIPsLine(inbound?.wgClientAllowedIPs), `Endpoint = ${endpoint}`);
+  // LUCX-HOOK: keepAlive may arrive as a number or a numeric string (AWG lets it
+  // be a range string — that renders nothing here, matching pre-merge behavior).
+  const keepalive = Number(
+    typeof client.keepAlive === 'number' ? client.keepAlive : String(client.keepAlive ?? '').trim(),
+  );
+  if (Number.isFinite(keepalive) && keepalive > 0) lines.push(`PersistentKeepalive = ${keepalive}`);
   return joinConfLines(lines);
 }
 
@@ -183,9 +158,10 @@ export function buildAwgClientConfig(
     resolveShareHost(inbound ?? {}, inbound?.nodeAddress ?? '', preferPublicHost(host, publicHost));
   // Multi-attach: each AWG inbound has its own peer tunnel IP in settings.
   // Prefer that over the single clients-table allowedIPs (shared across attaches).
-  const email = client.email || '';
-  const peerFromInbound =
-    email && inbound?.awgPeerAddresses ? inbound.awgPeerAddresses[email] : undefined;
+  const email: string = client.email || '';
+  const peerAddresses = (inbound as { awgPeerAddresses?: Record<string, string> } | undefined)
+    ?.awgPeerAddresses;
+  const peerFromInbound = email && peerAddresses ? peerAddresses[email] : undefined;
   const address = peerFromInbound || client.allowedIPs || '10.200.0.2/32';
   const endpoint = `${formatUrlHost(endpointHost)}:${hostEndpoint?.port || inbound?.port || ''}`;
   const inboundName = inbound ? formatInboundLabel(inbound.tag, inbound.remark) : '';
@@ -199,11 +175,11 @@ export function buildAwgClientConfig(
     `DNS = ${inbound?.wgDns || '1.1.1.1, 1.0.0.1'}`,
   ];
   if (inbound?.wgMtu && inbound.wgMtu > 0) lines.push(`MTU = ${inbound.wgMtu}`);
-  const ceiling = awgVersionCeiling(inbound?.awgVersion);
+  const ceiling = awgVersionCeiling(String(inbound?.awgVersion ?? ''));
   const target =
     awgVersionExport && awgVersionAtLeast(ceiling, awgVersionExport) ? awgVersionExport : ceiling;
   if (inbound?.awgObfuscation) {
-    const trimmed = filterAwgObfuscation(inbound.awgObfuscation, target).trimEnd();
+    const trimmed = filterAwgObfuscation(String(inbound.awgObfuscation), target).trimEnd();
     if (trimmed) lines.push(trimmed);
   }
   lines.push('');

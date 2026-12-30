@@ -1,9 +1,36 @@
+import { splitCsv, splitMatcherCsv } from '@/lib/xray/csv';
+import type { RoutingRule } from './RuleFormModal';
 import type { RuleRow } from './types';
 
 export function arrJoin(v: unknown): string | undefined {
   if (v == null) return undefined;
   if (Array.isArray(v)) return v.join(',');
   return String(v);
+}
+
+export interface RuleAliasFields {
+  domain?: unknown;
+  domains?: unknown;
+  sourceIP?: unknown;
+  source?: unknown;
+}
+
+/**
+ * Resolve the effective domain matcher using Xray's `infra/conf/router.go`
+ * precedence: `domain` is parsed first and overwritten by `domains` whenever
+ * `domains` is non-null (including an explicit empty array `[]`).
+ */
+export function resolveEffectiveRuleDomain(rule: RuleAliasFields): unknown {
+  return rule.domains ?? rule.domain;
+}
+
+/**
+ * Resolve the effective source matcher using Xray's `infra/conf/router.go`
+ * precedence: `sourceIP` wins whenever non-null (including an explicit empty
+ * array `[]`), falling back to `source` only when `sourceIP` is null/absent.
+ */
+export function resolveEffectiveRuleSource(rule: RuleAliasFields): unknown {
+  return rule.sourceIP ?? rule.source;
 }
 
 /**
@@ -19,11 +46,21 @@ export function originalRuleIndex(rows: RuleRow[], positionalIndex: number): num
 }
 
 export function csv(value?: string): string[] {
-  if (!value) return [];
-  return String(value)
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
+  return splitCsv(value);
+}
+
+export { splitMatcherCsv };
+
+/**
+ * Decode a stored matcher value following Xray-core's `StringList.UnmarshalJSON`
+ * (`infra/conf/common.go`): arrays keep each entry verbatim (including `""`),
+ * while stored strings split literally on `,` (so `""` decodes to `[""]`)
+ * without trimming whitespace or honoring `{...}`/`\\`.
+ */
+export function toMatcherEntries(value: unknown): string[] {
+  if (value == null) return [];
+  if (Array.isArray(value)) return value.map((v) => String(v));
+  return String(value).split(',');
 }
 
 export function chipPreviewParts(parts: string[]): string {
@@ -33,7 +70,7 @@ export function chipPreviewParts(parts: string[]): string {
 }
 
 export function chipPreview(value?: string): string {
-  return chipPreviewParts(csv(value));
+  return chipPreviewParts(splitMatcherCsv(value));
 }
 
 /** Same lookup as RuleFormModal inbound select: remark first, else tag. */
@@ -81,6 +118,34 @@ export function inboundTagChipPreview(
   return chipPreviewParts(formatInboundTagList(tags, remarkByTag));
 }
 
+export function toRuleRow(rule: RoutingRule, key: number): RuleRow {
+  const row: RuleRow = { key };
+  row.enabled = rule.enabled !== false;
+  row.domain = arrJoin(resolveEffectiveRuleDomain(rule));
+  row.ip = arrJoin(rule.ip);
+  row.port = rule.port != null ? String(rule.port) : undefined;
+  row.sourcePort = rule.sourcePort != null ? String(rule.sourcePort) : undefined;
+  row.vlessRoute = rule.vlessRoute != null ? String(rule.vlessRoute) : undefined;
+  row.network = arrJoin(rule.network);
+  row.sourceIP = arrJoin(resolveEffectiveRuleSource(rule));
+  row.user = arrJoin(rule.user);
+  row.inboundTag = arrJoin(rule.inboundTag);
+  row.protocol = arrJoin(rule.protocol);
+  if (rule.attrs && typeof rule.attrs === 'object' && !Array.isArray(rule.attrs)) {
+    row.attrs = JSON.stringify(rule.attrs, null, 2);
+  }
+  row.localIP = arrJoin(rule.localIP);
+  row.localPort = rule.localPort != null ? String(rule.localPort) : undefined;
+  row.process = arrJoin(rule.process);
+  row.localOS = arrJoin(rule.localOS);
+  row.ruleTag = rule.ruleTag || undefined;
+  row.webhook = rule.webhook?.url || undefined;
+  row.comment = rule.comment || undefined;
+  row.outboundTag = rule.outboundTag;
+  row.balancerTag = rule.balancerTag;
+  return row;
+}
+
 /** The internal api rule (stats traffic) — its enabled state must stay locked on. */
 export function isApiRule(rule: { outboundTag?: string; inboundTag?: string | string[] }): boolean {
   if (rule.outboundTag !== 'api') return false;
@@ -99,5 +164,11 @@ export function ruleCriteriaChips(rule: RuleRow) {
   if (rule.protocol) chips.push({ label: 'Protocol', value: rule.protocol });
   if (rule.user) chips.push({ label: 'User', value: rule.user });
   if (rule.vlessRoute) chips.push({ label: 'VLESS', value: rule.vlessRoute });
+  if (rule.localIP) chips.push({ label: 'Local IP', value: rule.localIP });
+  if (rule.localPort) chips.push({ label: 'Local Port', value: rule.localPort });
+  if (rule.process) chips.push({ label: 'Process', value: rule.process });
+  if (rule.localOS) chips.push({ label: 'OS', value: rule.localOS });
+  if (rule.ruleTag) chips.push({ label: 'Tag', value: rule.ruleTag });
+  if (rule.webhook) chips.push({ label: 'Webhook', value: rule.webhook });
   return chips;
 }

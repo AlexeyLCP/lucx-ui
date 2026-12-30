@@ -2,6 +2,7 @@ package service
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 )
 
@@ -15,10 +16,7 @@ func readInboundTags(raw any) []string {
 	case []string:
 		return append([]string(nil), tags...)
 	case string:
-		if tags == "" {
-			return nil
-		}
-		return []string{tags}
+		return splitCoreStringList(tags)
 	case []any:
 		out := make([]string, 0, len(tags))
 		for _, item := range tags {
@@ -30,6 +28,11 @@ func readInboundTags(raw any) []string {
 	default:
 		return nil
 	}
+}
+
+// splitCoreStringList splits the comma form the core accepts wherever a rule takes a list.
+func splitCoreStringList(value string) []string {
+	return slices.DeleteFunc(strings.Split(value, ","), func(item string) bool { return item == "" })
 }
 
 func writeInboundTags(rule map[string]any, tags []string) {
@@ -239,6 +242,44 @@ func outboundsFromCfg(cfg map[string]any) []any {
 	return outbounds
 }
 
+// inboundTagRefCounts counts routing rules and loopback outbounds that would be
+// rewritten by a rename. Rules are counted once even when they list the tag twice.
+func inboundTagRefCounts(raw string, tag string) (routingRefs int, loopbackRefs int, err error) {
+	if tag == "" {
+		return 0, 0, nil
+	}
+	var cfg map[string]any
+	if err := json.Unmarshal([]byte(UnwrapXrayTemplateConfig(raw)), &cfg); err != nil {
+		return 0, 0, err
+	}
+	for _, rule := range routingRulesFromCfg(cfg) {
+		for _, candidate := range readInboundTags(rule["inboundTag"]) {
+			if candidate == tag {
+				routingRefs++
+				break
+			}
+		}
+	}
+	for _, outIface := range outboundsFromCfg(cfg) {
+		out, ok := outIface.(map[string]any)
+		if !ok {
+			continue
+		}
+		proto, _ := out["protocol"].(string)
+		if !strings.EqualFold(proto, "loopback") {
+			continue
+		}
+		settings, ok := out["settings"].(map[string]any)
+		if !ok {
+			continue
+		}
+		if candidate, _ := settings["inboundTag"].(string); candidate == tag {
+			loopbackRefs++
+		}
+	}
+	return routingRefs, loopbackRefs, nil
+}
+
 // PropagateInboundTagRename rewrites routing rules and loopback outbound
 // references when a panel inbound tag changes.
 func (s *XraySettingService) PropagateInboundTagRename(oldTag, newTag string) (bool, error) {
@@ -268,7 +309,7 @@ func (s *XraySettingService) PropagateInboundTagRename(oldTag, newTag string) (b
 	if err != nil || !changed {
 		return false, err
 	}
-	if err := s.SaveXraySetting(updated); err != nil {
+	if err := s.saveEditedTemplate(updated); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -305,7 +346,7 @@ func (s *XraySettingService) RemoveInboundTagReferences(deletedTag string) (bool
 	if err != nil || !changed {
 		return false, err
 	}
-	if err := s.SaveXraySetting(updated); err != nil {
+	if err := s.saveEditedTemplate(updated); err != nil {
 		return false, err
 	}
 	return true, nil

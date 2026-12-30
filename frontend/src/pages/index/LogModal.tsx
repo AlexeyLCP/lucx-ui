@@ -7,6 +7,7 @@ import { HttpUtil, FileManager, PromiseUtil } from '@/utils';
 import { activateOnKey } from '@/utils/a11y';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { parseLogLine } from './logParse';
+import './log-viewer.css';
 import './LogModal.css';
 
 interface LogModalProps {
@@ -107,7 +108,7 @@ export default function LogModal({ open, onClose }: LogModalProps) {
       footer={null}
       width={isMobile ? '100vw' : 800}
       style={isMobile ? { top: 0, paddingBottom: 0, maxWidth: '100vw' } : undefined}
-      className={isMobile ? 'logmodal-mobile' : undefined}
+      wrapClassName={isMobile ? 'logmodal-mobile' : undefined}
       onCancel={onClose}
       title={titleNode}
     >
@@ -162,7 +163,7 @@ export default function LogModal({ open, onClose }: LogModalProps) {
         </Form.Item>
       </Form>
 
-      <div className={`log-container ${isMobile ? 'log-container-mobile' : ''}`}>
+      <div className={`log-container panel-log ${isMobile ? 'log-container-mobile' : ''}`}>
         {parsedLogs.length === 0 ? (
           <div className="log-empty">No Record...</div>
         ) : isMobile ? (

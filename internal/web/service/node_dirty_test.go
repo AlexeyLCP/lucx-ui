@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -10,6 +11,29 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
 )
+
+func TestMarkNodeDirtyAdvancesRevisionPastCurrentClock(t *testing.T) {
+	setupConflictDB(t)
+	node := model.Node{
+		Name: "revision", Enable: true, ConfigDirty: true,
+		ConfigDirtyAt: time.Now().Add(time.Minute).UnixMilli(),
+	}
+	db := database.GetDB()
+	if err := db.Create(&node).Error; err != nil {
+		t.Fatal(err)
+	}
+	svc := &NodeService{}
+	if err := svc.MarkNodeDirty(node.Id); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.ClearNodeDirty(node.Id, node.ConfigDirtyAt); err != nil {
+		t.Fatal(err)
+	}
+	_, _, dirty, revision, err := svc.NodeSyncState(node.Id)
+	if err != nil || !dirty || revision <= node.ConfigDirtyAt {
+		t.Fatalf("dirty=%t revision=%d, want dirty revision newer than %d: %v", dirty, revision, node.ConfigDirtyAt, err)
+	}
+}
 
 // While a node is config-dirty (a local edit committed before it could be
 // mirrored to the node), the traffic pull must not overwrite the central
@@ -27,13 +51,14 @@ func TestSetRemoteTraffic_DirtyPreservesConfig(t *testing.T) {
 
 	const desiredSettings = `{"clients":[{"email":"a@x"}]}`
 	central := &model.Inbound{
-		UserId:   1,
-		NodeID:   &id,
-		Tag:      "in-443-tcp",
-		Enable:   true,
-		Port:     443,
-		Protocol: model.VLESS,
-		Settings: desiredSettings,
+		UserId:         1,
+		NodeID:         &id,
+		Tag:            "in-443-tcp",
+		Enable:         true,
+		Port:           443,
+		Protocol:       model.VLESS,
+		Settings:       desiredSettings,
+		OriginNodeGuid: synthNodeGuid(id),
 	}
 	if err := db.Create(central).Error; err != nil {
 		t.Fatalf("create inbound: %v", err)
@@ -304,7 +329,7 @@ func TestNodeService_UpdateMarksNodeDirty(t *testing.T) {
 		Enable:   true,
 	}
 	nodeSvc := NodeService{}
-	if err := nodeSvc.Update(node.Id, edited); err != nil {
+	if err := saveNode(node.Id, edited); err != nil {
 		t.Fatalf("Update: %v", err)
 	}
 

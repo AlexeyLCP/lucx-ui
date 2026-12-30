@@ -92,6 +92,24 @@ func TestSetRemoteTrafficKeepsOnlyTheNodesOwnClientsOnline(t *testing.T) {
 	if got, want := svc.GetOnlineClientsByGuid(), map[string][]string{"node-guid": {"kept@x"}}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("online by guid = %v, want %v", got, want)
 	}
+	for _, legacy := range []bool{true, false} {
+		snap = snapshotWithClients(t, "keep", settings, xray.ClientTraffic{Email: "kept@x", Enable: true})
+		snap.OnlineTree = map[string][]string{"node-guid": {}}
+		if legacy {
+			snap.LegacyInboundActivity = true
+		} else {
+			snap.ActiveInboundTree = map[string][]string{"node-guid": {}}
+		}
+		if _, err := svc.setRemoteTrafficLocked(1, snap, false, false); err != nil {
+			t.Fatal(err)
+		}
+		if idle := svc.GetOnlineClientsByGuid()["node-guid"]; idle == nil || len(idle) != 0 {
+			t.Fatalf("lost explicit empty node online list: %v", idle)
+		}
+		if tags, present := svc.GetActiveInboundsByGuid()["node-guid"]; !present || (tags == nil) != legacy {
+			t.Fatalf("legacy=%t: incorrect activity report %v, present=%t", legacy, tags, present)
+		}
+	}
 }
 
 // The client-IP reports feed the IP limit and fail2ban; a node must not plant rows for
@@ -99,7 +117,7 @@ func TestSetRemoteTrafficKeepsOnlyTheNodesOwnClientsOnline(t *testing.T) {
 func TestNodeClientIpReportsAreScopedToTheNode(t *testing.T) {
 	db := initTrafficTestDB(t)
 	svc := &InboundService{}
-	node := &model.Node{Id: 1, Name: "n1", Address: "127.0.0.1", Port: 2096, ApiToken: "tok", Enable: true, Guid: "node-guid"}
+	node := &model.Node{Id: 1, Name: "n1", Address: "127.0.0.1", Port: 2096, ApiToken: "tok", Enable: true, Status: "online", Guid: "node-guid"}
 	seedNodeRow(t, db, node)
 	createNodeInboundWithClient(t, db, 1, "keep", 41402, "kept@x")
 	settings := `{"clients":[{"email":"kept@x","enable":true}]}`
@@ -123,8 +141,8 @@ func TestNodeClientIpReportsAreScopedToTheNode(t *testing.T) {
 		"node-guid":    {"kept@x": {{IP: "198.51.100.3", Timestamp: future}}, "master-only@x": {{IP: "198.51.100.4", Timestamp: future}}},
 		"someone-else": {"kept@x": {{IP: "198.51.100.5", Timestamp: future}}},
 	}
-	if err := svc.MergeClientIpsByGuid(node, tree); err != nil {
-		t.Fatalf("MergeClientIpsByGuid: %v", err)
+	if err := svc.MergePolledClientIpsByGuid(t.Context(), node, tree); err != nil {
+		t.Fatalf("MergePolledClientIpsByGuid: %v", err)
 	}
 	var rows []model.NodeClientIp
 	db.Find(&rows)

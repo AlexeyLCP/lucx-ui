@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { invalidateInboundQueries } from '@/api/inboundInvalidation';
 import { HttpUtil, Msg } from '@/utils';
 import { parseMsg } from '@/utils/zodValidate';
+import type { GroupBulkScope, GroupClientSelection } from '@/api/groupClients';
 import { keys } from '@/api/queryKeys';
 import { clientManagementPath } from '@/api/client-management';
 import { markLocalInvalidate } from '@/api/invalidationTracker';
-import type { ClientDevices, LiveInbound } from '@/components/clients/ClientDevicesCell';
 import {
   ClientHydrateSchema,
   ClientPageResponseSchema,
@@ -33,9 +34,11 @@ import {
   type BulkSetEnableResult,
   type BulkDetachResult,
 } from '@/schemas/client';
-import { DefaultsPayloadSchema } from '@/schemas/defaults';
+import { defaultSettingsQuery, publicHostOf } from '@/api/queries/defaultSettings';
 import { TRAFFIC_POLL_INTERVAL_S } from '@/lib/traffic/poll-interval';
 import { ExternalLinksAppendSchema, type ExternalLinkInput } from '@/schemas/external-link';
+// LUCX-HOOK: live devices/inbounds per client (lucx.342)
+import type { ClientDevices, LiveInbound } from '@/components/clients/ClientDevicesCell';
 
 // One row sent to POST /clients/:email/externalLinks.
 export type { ExternalLinkInput } from '@/schemas/external-link';
@@ -52,8 +55,6 @@ interface SubSettings {
   subJsonEnable: boolean;
   subClashURI: string;
   subClashEnable: boolean;
-  subAwgURI: string;
-  subAwgEnable: boolean;
   publicHost: string;
 }
 
@@ -153,15 +154,6 @@ async function fetchInboundOptions(): Promise<InboundOption[]> {
   return Array.isArray(validated.obj) ? validated.obj : [];
 }
 
-async function fetchDefaults(): Promise<Record<string, unknown>> {
-  const msg = await HttpUtil.post('/panel/api/setting/defaultSettings', undefined, {
-    silent: true,
-  });
-  if (!msg?.success) throw new Error(msg?.msg || 'Failed to fetch defaults');
-  const validated = parseMsg(msg, DefaultsPayloadSchema, 'setting/defaultSettings');
-  return validated.obj || {};
-}
-
 export interface UseClientsOptions {
   // Callers that only need the mutations — the bulk modals, the groups page —
   // pass false. Mounting them used to start a second 5-second poll of the paged
@@ -169,6 +161,10 @@ export interface UseClientsOptions {
   // summary aggregate every 5 seconds for nothing.
   list?: boolean;
 }
+
+// One empty list each: a fresh [] per render is a new identity, which re-renders every table row.
+const NO_CLIENTS: ClientPageResponse['items'] = [];
+const NO_GROUPS: NonNullable<ClientPageResponse['groups']> = [];
 
 export function useClients(options: UseClientsOptions = {}) {
   const withList = options.list ?? true;
@@ -227,11 +223,7 @@ export function useClients(options: UseClientsOptions = {}) {
     staleTime: Infinity,
   });
 
-  const defaultsQuery = useQuery({
-    queryKey: keys.settings.defaults(),
-    queryFn: fetchDefaults,
-    staleTime: Infinity,
-  });
+  const defaultsQuery = useQuery(defaultSettingsQuery);
 
   const onlinesQuery = useQuery({
     queryKey: keys.clients.onlines(),
@@ -245,10 +237,10 @@ export function useClients(options: UseClientsOptions = {}) {
     staleTime: Infinity,
   });
 
-  const clients = listQuery.data?.items ?? [];
+  const clients = listQuery.data?.items ?? NO_CLIENTS;
   const total = listQuery.data?.total ?? 0;
   const filtered = listQuery.data?.filtered ?? 0;
-  const allGroups = listQuery.data?.groups ?? [];
+  const allGroups = listQuery.data?.groups ?? NO_GROUPS;
   const fetched = listQuery.data !== undefined || listQuery.isError;
   const fetchError = listQuery.error ? (listQuery.error as Error).message : '';
   // isFetching is deliberately NOT read here. Touching it makes it a tracked
@@ -260,10 +252,11 @@ export function useClients(options: UseClientsOptions = {}) {
   // table overlay so the 5s background poll doesn't flash it.
   const transitioning = listQuery.isPlaceholderData;
 
-  const inbounds = inboundOptionsQuery.data ?? [];
+  const inbounds = useMemo(() => inboundOptionsQuery.data ?? [], [inboundOptionsQuery.data]);
   const onlines = useMemo(() => onlinesQuery.data ?? [], [onlinesQuery.data]);
 
   const defaults = defaultsQuery.data ?? {};
+  const publicHost = publicHostOf(defaults);
   const subSettings: SubSettings = useMemo(
     () => ({
       enable: !!defaults.subEnable,
@@ -273,9 +266,7 @@ export function useClients(options: UseClientsOptions = {}) {
       subJsonEnable: !!defaults.subJsonEnable,
       subClashURI: (defaults.subClashURI as string) || '',
       subClashEnable: !!defaults.subClashEnable,
-      subAwgURI: (defaults.subAwgURI as string) || '',
-      subAwgEnable: defaults.subAwgEnable !== false,
-      publicHost: (defaults.subDomain as string) || (defaults.webDomain as string) || '',
+      publicHost,
     }),
     [
       defaults.subEnable,
@@ -285,10 +276,7 @@ export function useClients(options: UseClientsOptions = {}) {
       defaults.subJsonEnable,
       defaults.subClashURI,
       defaults.subClashEnable,
-      defaults.subAwgURI,
-      defaults.subAwgEnable,
-      defaults.subDomain,
-      defaults.webDomain,
+      publicHost,
     ],
   );
 
@@ -344,7 +332,7 @@ export function useClients(options: UseClientsOptions = {}) {
     markLocalInvalidate();
     return Promise.all([
       queryClient.invalidateQueries({ queryKey: keys.clients.root() }),
-      queryClient.invalidateQueries({ queryKey: keys.inbounds.root() }),
+      invalidateInboundQueries(queryClient),
       queryClient.invalidateQueries({ queryKey: keys.xray.config() }),
     ]);
   }, [queryClient]);
@@ -353,13 +341,16 @@ export function useClients(options: UseClientsOptions = {}) {
     await invalidateAll();
   }, [invalidateAll]);
 
-  const hydrate = useCallback(async (email: string): Promise<ClientHydrate | null> => {
-    if (!email) return null;
-    const msg = await HttpUtil.get(clientManagementPath('get', email));
-    if (!msg?.success || !msg.obj) return null;
-    const validated = parseMsg(msg, ClientHydrateSchema, 'clients/get');
-    return validated.obj;
-  }, []);
+  const hydrate = useCallback(
+    async (email: string, strict = false): Promise<ClientHydrate | null> => {
+      if (!email) return null;
+      const msg = await HttpUtil.get(clientManagementPath('get', email));
+      if (!msg?.success || !msg.obj) return null;
+      const validated = parseMsg(msg, ClientHydrateSchema, 'clients/get', { strict });
+      return validated.obj;
+    },
+    [],
+  );
 
   const createMut = useMutation({
     mutationFn: (payload: unknown) =>
@@ -370,15 +361,16 @@ export function useClients(options: UseClientsOptions = {}) {
   });
 
   const bulkAddToGroupMut = useMutation({
-    mutationFn: (body: { emails: string[]; group: string }) =>
-      HttpUtil.post('/panel/api/clients/groups/bulkAdd', body, JSON_HEADERS),
+    mutationFn: (
+      body: ({ emails: string[] } | { selection: GroupClientSelection }) & { group: string },
+    ) => HttpUtil.post('/panel/api/clients/groups/bulkAdd', body, JSON_HEADERS),
     onSuccess: (msg) => {
       if (msg?.success) invalidateAll();
     },
   });
 
   const bulkRemoveFromGroupMut = useMutation({
-    mutationFn: (body: { emails: string[] }) =>
+    mutationFn: (body: { emails: string[] } | { group: string; selection: GroupClientSelection }) =>
       HttpUtil.post('/panel/api/clients/groups/bulkRemove', body, JSON_HEADERS),
     onSuccess: (msg) => {
       if (msg?.success) invalidateAll();
@@ -405,10 +397,9 @@ export function useClients(options: UseClientsOptions = {}) {
   });
 
   const bulkDeleteMut = useMutation({
-    mutationFn: async (payload: {
-      emails: string[];
-      keepTraffic?: boolean;
-    }): Promise<Msg<BulkDeleteResult>> => {
+    mutationFn: async (
+      payload: ({ emails: string[] } | GroupBulkScope) & { keepTraffic?: boolean },
+    ): Promise<Msg<BulkDeleteResult>> => {
       const raw = await HttpUtil.post('/panel/api/clients/bulkDel', payload, JSON_HEADERS);
       return parseMsg(raw, BulkDeleteResultSchema, 'clients/bulkDel');
     },
@@ -428,16 +419,17 @@ export function useClients(options: UseClientsOptions = {}) {
   });
 
   const bulkAdjustMut = useMutation({
-    mutationFn: async (payload: {
-      emails: string[];
-      addDays: number;
-      addBytes: number;
-      flow?: string;
-      limitHwid?: number | null;
-      adTag?: string;
-      externalLinks?: ExternalLinkInput[];
-    }): Promise<Msg<BulkAdjustResult>> => {
-      if (payload.externalLinks !== undefined) await ExternalLinksAppendSchema.parseAsync(payload);
+    mutationFn: async (
+      payload: ({ emails: string[] } | GroupBulkScope) & {
+        addDays: number;
+        addBytes: number;
+        flow?: string;
+        limitHwid?: number | null;
+        adTag?: string;
+        externalLinks?: ExternalLinkInput[];
+      },
+    ): Promise<Msg<BulkAdjustResult>> => {
+      if (payload.externalLinks !== undefined) ExternalLinksAppendSchema.parse(payload);
       const raw = await HttpUtil.post('/panel/api/clients/bulkAdjust', payload, JSON_HEADERS);
       return parseMsg(raw, BulkAdjustResultSchema, 'clients/bulkAdjust');
     },
@@ -573,26 +565,35 @@ export function useClients(options: UseClientsOptions = {}) {
     },
   });
 
+  // Key row-action callbacks on stable mutateAsync functions rather than the
+  // mutation result object (which useMutation spreads fresh on every render).
+  const updateMutate = updateMut.mutateAsync;
+  const removeMutate = removeMut.mutateAsync;
+  const resetTrafficMutate = resetTrafficMut.mutateAsync;
+
   const create = useCallback((payload: unknown) => createMut.mutateAsync(payload), [createMut]);
   const update = useCallback(
     (email: string, client: unknown) => {
       if (!email) return Promise.resolve(null as unknown as Msg<unknown>);
-      return updateMut.mutateAsync({ email, client });
+      return updateMutate({ email, client });
     },
-    [updateMut],
+    [updateMutate],
   );
   const remove = useCallback(
     (email: string, keepTraffic = false) => {
       if (!email) return Promise.resolve(null as unknown as Msg<unknown>);
-      return removeMut.mutateAsync({ email, keepTraffic });
+      return removeMutate({ email, keepTraffic });
     },
-    [removeMut],
+    [removeMutate],
   );
   const bulkDelete = useCallback(
-    (emails: string[], keepTraffic = false) => {
-      if (!Array.isArray(emails) || emails.length === 0)
+    (scope: string[] | GroupBulkScope, keepTraffic = false) => {
+      if (Array.isArray(scope) && scope.length === 0)
         return Promise.resolve(null as unknown as Msg<BulkDeleteResult>);
-      return bulkDeleteMut.mutateAsync({ emails, keepTraffic });
+      return bulkDeleteMut.mutateAsync({
+        ...(Array.isArray(scope) ? { emails: scope } : scope),
+        keepTraffic,
+      });
     },
     [bulkDeleteMut],
   );
@@ -606,7 +607,7 @@ export function useClients(options: UseClientsOptions = {}) {
   );
   const bulkAdjust = useCallback(
     (
-      emails: string[],
+      scope: string[] | GroupBulkScope,
       addDays: number,
       addBytes: number,
       flow = '',
@@ -614,9 +615,9 @@ export function useClients(options: UseClientsOptions = {}) {
       adTag?: string,
       externalLinks?: ExternalLinkInput[],
     ) => {
-      if (!Array.isArray(emails) || emails.length === 0) return Promise.resolve(null);
+      if (Array.isArray(scope) && scope.length === 0) return Promise.resolve(null);
       return bulkAdjustMut.mutateAsync({
-        emails,
+        ...(Array.isArray(scope) ? { emails: scope } : scope),
         addDays,
         addBytes,
         flow,
@@ -644,16 +645,19 @@ export function useClients(options: UseClientsOptions = {}) {
     [bulkSetEnableMut],
   );
   const bulkAddToGroup = useCallback(
-    (emails: string[], group: string) => {
-      if (!Array.isArray(emails) || emails.length === 0) return Promise.resolve(null);
-      return bulkAddToGroupMut.mutateAsync({ emails, group });
+    (scope: string[] | GroupClientSelection, group: string) => {
+      if (Array.isArray(scope) && scope.length === 0) return Promise.resolve(null);
+      return bulkAddToGroupMut.mutateAsync({
+        ...(Array.isArray(scope) ? { emails: scope } : { selection: scope }),
+        group,
+      });
     },
     [bulkAddToGroupMut],
   );
   const bulkRemoveFromGroup = useCallback(
-    (emails: string[]) => {
-      if (!Array.isArray(emails) || emails.length === 0) return Promise.resolve(null);
-      return bulkRemoveFromGroupMut.mutateAsync({ emails });
+    (scope: string[] | { group: string; selection: GroupClientSelection }) => {
+      if (Array.isArray(scope) && scope.length === 0) return Promise.resolve(null);
+      return bulkRemoveFromGroupMut.mutateAsync(Array.isArray(scope) ? { emails: scope } : scope);
     },
     [bulkRemoveFromGroupMut],
   );
@@ -701,9 +705,9 @@ export function useClients(options: UseClientsOptions = {}) {
   const resetTraffic = useCallback(
     (client: ClientRecord) => {
       if (!client?.email) return Promise.resolve(null as unknown as Msg<unknown>);
-      return resetTrafficMut.mutateAsync(client.email);
+      return resetTrafficMutate(client.email);
     },
-    [resetTrafficMut],
+    [resetTrafficMutate],
   );
   const resetAllTraffics = useCallback(
     () => resetAllTrafficsMut.mutateAsync(),
@@ -928,9 +932,10 @@ export function useClients(options: UseClientsOptions = {}) {
     importClients,
     setEnable,
     clientSpeed,
-    clientInbounds,
-    clientDevices,
     applyTrafficEvent,
     applyClientStatsEvent,
+    // LUCX-HOOK: live devices/inbounds per client (lucx.342)
+    clientInbounds,
+    clientDevices,
   };
 }

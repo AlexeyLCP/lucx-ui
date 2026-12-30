@@ -8,6 +8,7 @@ import { HttpUtil, FileManager, IntlUtil, PromiseUtil } from '@/utils';
 import { activateOnKey } from '@/utils/a11y';
 import { useDatepicker } from '@/hooks/useDatepicker';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import './log-viewer.css';
 import './XrayLogModal.css';
 
 interface XrayLogModalProps {
@@ -169,7 +170,7 @@ export default function XrayLogModal({ open, onClose }: XrayLogModalProps) {
       footer={null}
       width={isMobile ? '100vw' : '80vw'}
       style={isMobile ? { top: 0, paddingBottom: 0, maxWidth: '100vw' } : undefined}
-      className={isMobile ? 'xraylog-modal-mobile' : undefined}
+      wrapClassName={isMobile ? 'xraylog-modal-mobile' : undefined}
       onCancel={onClose}
       title={
         <>

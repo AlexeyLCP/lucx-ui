@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -129,14 +130,25 @@ func subIDHasEnabledClient(tx *gorm.DB, subID string) (bool, error) {
 }
 
 func (s *ClientService) EnforceHwidForSubID(subID string, req HwidRequest) (HwidGateResult, error) {
+	return s.EnforceHwidForSubIDWithContext(context.Background(), subID, req)
+}
+
+// EnforceHwidForSubIDWithContext is EnforceHwidForSubID with request-local DB reads.
+func (s *ClientService) EnforceHwidForSubIDWithContext(ctx context.Context, subID string, req HwidRequest) (HwidGateResult, error) {
 	var res HwidGateResult
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return res, err
+	}
 	subID = strings.TrimSpace(subID)
 	if subID == "" {
 		res.Allowed = true
 		return res, nil
 	}
 
-	db := database.GetDB()
+	db := database.GetDB().WithContext(ctx)
 	limit, err := effectiveHwidLimitForSubID(db, subID)
 	if err != nil {
 		return res, err
@@ -267,6 +279,47 @@ func trackUnlimitedHwid(db *gorm.DB, subID string, req HwidRequest) bool {
 		logger.Warning("track HWID for unlimited subscription failed:", err)
 	}
 	return !limited
+}
+
+// HwidLimitActiveForSubID is SELECT-only and shares the gate's limit query: true
+// means EnforceHwidForSubID hands this subscription to registered devices only.
+func (s *ClientService) HwidLimitActiveForSubID(subID string) (bool, error) {
+	subID = strings.TrimSpace(subID)
+	if subID == "" {
+		return false, nil
+	}
+	limit, err := effectiveHwidLimitForSubID(database.GetDB(), subID)
+	return limit > 0, err
+}
+
+// SubConfigAccess is which of a subscription's configs a reader without a registered
+// device, such as the sub page or the Telegram bot, may be given. The zero value gives none.
+type SubConfigAccess int
+
+const (
+	SubConfigsNone SubConfigAccess = iota
+	SubConfigsHandImport
+	SubConfigsAll
+)
+
+// ConfigAccessWithoutDevice decides that access for the page and the bot alike: a device-limited
+// subscription gives none, or with subHwidManualImportOnPage the hand-imported ones; an error gives none.
+func (s *ClientService) ConfigAccessWithoutDevice(subID string) (SubConfigAccess, error) {
+	limited, err := s.HwidLimitActiveForSubID(subID)
+	if err != nil {
+		return SubConfigsNone, err
+	}
+	if !limited {
+		return SubConfigsAll, nil
+	}
+	manualImport, err := (&SettingService{}).GetSubHwidManualImportOnPage()
+	if err != nil {
+		return SubConfigsNone, err
+	}
+	if manualImport {
+		return SubConfigsHandImport, nil
+	}
+	return SubConfigsNone, nil
 }
 
 // HwidSlotStatusForSubID is SELECT-only: it must never write client_hwids or

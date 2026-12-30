@@ -8,6 +8,7 @@ import { activateOnKey } from '@/utils/a11y';
 import { useDatepicker } from '@/hooks/useDatepicker';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import type { AmneziaWGLogs } from '@/generated/types';
+import './log-viewer.css';
 import './XrayLogModal.css';
 import './AmneziaWGLogModal.css';
 
@@ -116,7 +117,7 @@ export default function AmneziaWGLogModal({ open, onClose }: AmneziaWGLogModalPr
       footer={null}
       width={isMobile ? '100vw' : '80vw'}
       style={isMobile ? { top: 0, paddingBottom: 0, maxWidth: '100vw' } : undefined}
-      className={isMobile ? 'xraylog-modal-mobile' : undefined}
+      wrapClassName={isMobile ? 'xraylog-modal-mobile' : undefined}
       onCancel={onClose}
       title={
         <>
@@ -224,7 +225,7 @@ export default function AmneziaWGLogModal({ open, onClose }: AmneziaWGLogModalPr
             </div>
           ))
         ) : (
-          <table className="xraylog-table">
+          <table className="xraylog-table awglog-table">
             <thead>
               <tr>
                 <th>{t('pages.index.amneziawgHandshake')}</th>

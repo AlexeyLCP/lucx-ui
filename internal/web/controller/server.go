@@ -1,25 +1,41 @@
 package controller
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/netsafe"
+	"github.com/mhsanaei/3x-ui/v3/internal/util/version"
+	"github.com/mhsanaei/3x-ui/v3/internal/util/wirecodec"
+	"github.com/mhsanaei/3x-ui/v3/internal/util/wirecodec/nodepb"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/entity"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/global"
+	"github.com/mhsanaei/3x-ui/v3/internal/web/middleware"
+	"github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/service/panel"
+	"github.com/mhsanaei/3x-ui/v3/internal/web/snapshotdiag"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/websocket"
+	"github.com/mhsanaei/3x-ui/v3/internal/xray"
 
 	"github.com/gin-gonic/gin"
+	"google.golang.org/protobuf/proto"
 )
+
+var oversizedNodePresenceReports atomic.Uint64
 
 var filenameRegex = regexp.MustCompile(`^[a-zA-Z0-9_\-.]+$`)
 
@@ -77,6 +93,7 @@ func (a *ServerController) initRouter(g *gin.RouterGroup) {
 
 	g.POST("/stopXrayService", a.stopXrayService)
 	g.POST("/restartXrayService", a.restartXrayService)
+	g.POST("/dropDepletedSessions", a.dropDepletedSessions)
 	g.POST("/installXray/:version", a.installXray)
 	// LUCX-HOOK: restart AWG kernel interfaces (StopAll + Reconcile)
 	g.POST("/restartAwg", a.restartAwg)
@@ -126,7 +143,65 @@ func (a *ServerController) startTask() {
 }
 
 // status returns the current server status information.
-func (a *ServerController) status(c *gin.Context) { jsonObj(c, a.serverService.CurrentStatus(), nil) }
+func (a *ServerController) status(c *gin.Context) {
+	status := service.StatusWithSampleAge(a.serverService.CurrentStatus())
+	c.Writer.Header().Add("Vary", xray.NodeOnlineHeader)
+	scope := c.GetString("api_token_scope")
+	writePlainStatus := func() {
+		writeNodeObj(c, status, nil, func() *nodepb.Envelope {
+			return &nodepb.Envelope{
+				Obj: &nodepb.Envelope_ServerStatus{
+					ServerStatus: &nodepb.ServerStatusResponse{
+						Status: service.ServerStatusToProto(status),
+					},
+				},
+			}
+		})
+	}
+	if scope != model.ApiScopeAdmin && scope != model.ApiScopeNodeSync && scope != model.ApiScopeNodeAdmin {
+		writePlainStatus()
+		return
+	}
+	c.Header(xray.NodeOnlineHeader, xray.NodeOnlineVersion)
+	if status == nil || c.GetHeader(xray.NodeOnlineHeader) != xray.NodeOnlineVersion {
+		writePlainStatus()
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	if wantsProtobufResponse(c) {
+		report := (&service.InboundService{}).HeartbeatOnlineReport(status.PanelGuid, time.Now())
+		pbReport := runtime.NodeOnlineReportToProto(&report)
+		if reportBytes := proto.Size(pbReport); reportBytes > xray.NodeOnlineMaxReportBytes {
+			if n := oversizedNodePresenceReports.Add(1); snapshotdiag.Milestone(n) {
+				logger.Warningf("node presence source outcome=report_too_large report_bytes=%d limit_bytes=%d total=%d", reportBytes, xray.NodeOnlineMaxReportBytes, n)
+			}
+			pbReport = nil
+		}
+		writeProtoEnvelope(c, http.StatusOK, &nodepb.Envelope{
+			Success: true,
+			Obj: &nodepb.Envelope_ServerStatus{
+				ServerStatus: &nodepb.ServerStatusResponse{
+					Status:     service.ServerStatusToProto(status),
+					NodeOnline: pbReport,
+				},
+			},
+		})
+		return
+	}
+	report, err := json.Marshal((&service.InboundService{}).HeartbeatOnlineReport(status.PanelGuid, time.Now()))
+	if len(report) > xray.NodeOnlineMaxReportBytes {
+		if n := oversizedNodePresenceReports.Add(1); snapshotdiag.Milestone(n) {
+			logger.Warningf("node presence source outcome=report_too_large report_bytes=%d limit_bytes=%d total=%d", len(report), xray.NodeOnlineMaxReportBytes, n)
+		}
+	}
+	if err != nil || len(report) > xray.NodeOnlineMaxReportBytes {
+		report = []byte("null")
+	}
+	c.JSON(http.StatusOK, struct {
+		entity.Msg
+		Online json.RawMessage `json:"nodeOnline"`
+	}{entity.Msg{Success: true, Obj: status}, report})
+}
 
 func (a *ServerController) getFail2banStatus(c *gin.Context) {
 	jsonObj(c, a.serverService.GetFail2banStatus(), nil)
@@ -243,7 +318,21 @@ func (a *ServerController) getXrayVersion(c *gin.Context) {
 
 // getPanelUpdateInfo retrieves the current and latest panel version.
 func (a *ServerController) getPanelUpdateInfo(c *gin.Context) {
-	info, err := a.panelService.GetUpdateInfo()
+	var (
+		info *panel.PanelUpdateInfo
+		err  error
+	)
+	switch channel := strings.TrimSpace(c.Query("channel")); channel {
+	case "":
+		info, err = a.panelService.GetUpdateInfo()
+	case string(version.ChannelStable):
+		info, err = a.panelService.GetUpdateInfoForChannel(version.ChannelStable)
+	case string(version.ChannelDev):
+		info, err = a.panelService.GetUpdateInfoForChannel(version.ChannelDev)
+	default:
+		jsonMsg(c, "invalid data", fmt.Errorf("invalid update channel %q", channel))
+		return
+	}
 	if err != nil {
 		logger.Debug("panel update check failed:", err)
 		c.JSON(http.StatusOK, entity.Msg{Success: false})
@@ -267,10 +356,47 @@ func (a *ServerController) getPanelReleaseNotes(c *gin.Context) {
 // END LUCX-HOOK
 
 // LUCX-HOOK: distinguish a failed Xray update from a successful one.
+const (
+	installXrayRoute     = "/panel/api/server/installXray/:version"
+	installXrayWriterKey = "installXrayResponseController"
+)
+
+// Transport write deadline leaves headroom past the 12m pre-swap budget for swap
+// and reply delivery; upstream reverse proxies may enforce a shorter limit.
+var (
+	installXrayWriteTimeout = 15 * time.Minute
+	installXrayReplyTimeout = 30 * time.Second
+)
+
+var updateXrayForInstall = func(s *service.ServerService, ctx context.Context, version string) error {
+	return s.UpdateXrayContext(ctx, version)
+}
+
+// CaptureInstallXrayWriter preserves access to the transport's write deadline.
+// Register it before gzip, whose writer does not expose the underlying writer.
+func CaptureInstallXrayWriter(basePath string) gin.HandlerFunc {
+	route := strings.TrimRight(basePath, "/") + installXrayRoute
+	return func(c *gin.Context) {
+		if c.FullPath() == route {
+			c.Set(installXrayWriterKey, http.NewResponseController(c.Writer))
+		}
+	}
+}
+
 // installXray installs or updates Xray to the specified version.
 func (a *ServerController) installXray(c *gin.Context) {
+	var deadlines *http.ResponseController
+	if response, ok := c.Get(installXrayWriterKey); ok {
+		deadlines, _ = response.(*http.ResponseController)
+	}
+	if deadlines == nil {
+		deadlines = http.NewResponseController(c.Writer)
+	}
+	_ = deadlines.SetWriteDeadline(time.Now().Add(installXrayWriteTimeout))
+
 	version := c.Param("version")
-	err := a.serverService.UpdateXray(version)
+	err := updateXrayForInstall(&a.serverService, c.Request.Context(), version)
+	_ = deadlines.SetWriteDeadline(time.Now().Add(installXrayReplyTimeout))
 	respondXrayUpdate(c, err)
 }
 
@@ -289,24 +415,48 @@ func respondXrayUpdate(c *gin.Context, err error) {
 // updater) overrides it for this run. The response's runId identifies this
 // update for a later getUpdateStatus poll.
 func (a *ServerController) updatePanel(c *gin.Context) {
-	devParam := c.PostForm("dev")
 	var runID int64
 	var err error
-	if devParam == "" {
-		runID, err = a.panelService.StartUpdate()
-	} else {
-		dev, perr := strconv.ParseBool(devParam)
-		if perr != nil {
+	if isProtobufRequest(c) {
+		var pbReq nodepb.UpdatePanelRequest
+		if perr := readProtoBody(c, 4096, &pbReq, nil); perr != nil {
 			jsonMsg(c, "invalid data", perr)
 			return
 		}
-		runID, err = a.panelService.StartUpdateChannel(dev)
+		if pbReq.Dev == nil {
+			runID, err = a.panelService.StartUpdate()
+		} else {
+			runID, err = a.panelService.StartUpdateChannel(*pbReq.Dev)
+		}
+	} else {
+		devParam := c.PostForm("dev")
+		if devParam == "" {
+			runID, err = a.panelService.StartUpdate()
+		} else {
+			dev, perr := strconv.ParseBool(devParam)
+			if perr != nil {
+				jsonMsg(c, "invalid data", perr)
+				return
+			}
+			runID, err = a.panelService.StartUpdateChannel(dev)
+		}
 	}
 	var obj any
+	msgKey := "pages.index.panelUpdateFailedTitle"
 	if err == nil {
+		msgKey = "pages.index.panelUpdateStartedPopover"
 		obj = gin.H{"runId": strconv.FormatInt(runID, 10)}
 	}
-	jsonMsgObj(c, I18nWeb(c, "pages.index.panelUpdateStartedPopover"), obj, err)
+	writeNodeMsgObj(c, I18nWeb(c, msgKey), obj, err, func() *nodepb.Envelope {
+		if err != nil {
+			return &nodepb.Envelope{}
+		}
+		return &nodepb.Envelope{
+			Obj: &nodepb.Envelope_UpdatePanel{
+				UpdatePanel: &nodepb.UpdatePanelResult{RunId: strconv.FormatInt(runID, 10)},
+			},
+		}
+	})
 }
 
 // getUpdateStatus reports the outcome of the most recently launched panel
@@ -358,8 +508,148 @@ func (a *ServerController) stopXrayService(c *gin.Context) {
 	)
 }
 
-// restartXrayService restarts the Xray service.
+const maxDepletionPayloadBytes = 1 << 20 // 1 MiB
+
+// decodeDepletionEmails falls back to checking the full served roster when
+// the optional client-depletion payload is unusable (#7411).
+func decodeDepletionEmails(body io.Reader, limit int64) ([]string, bool, string) {
+	if body == nil {
+		return nil, false, ""
+	}
+	raw, err := io.ReadAll(io.LimitReader(body, limit+1))
+	if err != nil {
+		return nil, true, fmt.Sprintf("read body: %v", err)
+	}
+	if int64(len(raw)) > limit {
+		return nil, true, fmt.Sprintf("payload exceeds %d bytes", limit)
+	}
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return nil, false, ""
+	}
+	var payload struct {
+		Emails []string `json:"emails"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return nil, true, fmt.Sprintf("invalid json: %v", err)
+	}
+	return payload.Emails, false, ""
+}
+
+func decodeDepletionEmailsProto(body io.Reader, limit int64) ([]string, bool, string) {
+	if body == nil {
+		return nil, false, ""
+	}
+	raw, err := io.ReadAll(io.LimitReader(body, limit+1))
+	if err != nil {
+		return nil, true, fmt.Sprintf("read body: %v", err)
+	}
+	if int64(len(raw)) > limit {
+		return nil, true, fmt.Sprintf("payload exceeds %d bytes", limit)
+	}
+	if len(raw) == 0 {
+		return nil, false, ""
+	}
+	if err := nodepb.ValidateRepeatedCount(raw, 1, 1<<20); err != nil {
+		return nil, true, fmt.Sprintf("invalid protobuf: %v", err)
+	}
+	var pbReq nodepb.DepletionEmailsRequest
+	if err := proto.Unmarshal(raw, &pbReq); err != nil {
+		return nil, true, fmt.Sprintf("invalid protobuf: %v", err)
+	}
+	return pbReq.Emails, false, ""
+}
+
+func writeDepletionCodeFailure(c *gin.Context, err error, code string) {
+	if wantsProtobufResponse(c) {
+		writeProtoEnvelope(c, http.StatusOK, &nodepb.Envelope{
+			Success: false,
+			Msg:     err.Error(),
+			Code:    code,
+		})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": false,
+		"msg":     err.Error(),
+		"obj":     nil,
+		"code":    code,
+	})
+}
+
+func (a *ServerController) dropDepletedSessions(c *gin.Context) {
+	var payload struct {
+		Guid   string   `json:"guid"`
+		Emails []string `json:"emails"`
+	}
+	if isProtobufRequest(c) {
+		var pbReq nodepb.DropDepletedSessionsRequest
+		if err := readProtoBody(c, maxDepletionPayloadBytes, &pbReq, func(raw []byte) error {
+			return nodepb.ValidateRepeatedCount(raw, 2, 1<<20)
+		}); err != nil || len(pbReq.Emails) == 0 {
+			jsonMsg(c, "", errors.New("invalid depletion cutoff payload"))
+			return
+		}
+		payload.Guid = pbReq.Guid
+		payload.Emails = pbReq.Emails
+	} else {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxDepletionPayloadBytes)
+		raw, err := io.ReadAll(c.Request.Body)
+		if err != nil || json.Unmarshal(raw, &payload) != nil || len(payload.Emails) == 0 {
+			jsonMsg(c, "", errors.New("invalid depletion cutoff payload"))
+			return
+		}
+	}
+	guid, err := (&service.SettingService{}).GetPanelGuid()
+	if err != nil || payload.Guid == "" || payload.Guid != guid {
+		jsonMsg(c, "", errors.New("depletion cutoff receiver identity mismatch"))
+		return
+	}
+	err = a.serverService.ConfirmDepletionCutoffContext(c.Request.Context(), payload.Emails)
+	switch {
+	case errors.Is(err, service.ErrDepletionDesiredStatePending):
+		writeDepletionCodeFailure(c, err, wirecodec.DepletionDesiredStatePendingCode)
+		return
+	case errors.Is(err, service.ErrDepletionReceiverBusy):
+		writeDepletionCodeFailure(c, err, wirecodec.DepletionReceiverBusyCode)
+		return
+	}
+	jsonMsg(c, "", err)
+}
+
+// restartXrayService restarts the Xray service, or coalesces a remote depletion drop.
 func (a *ServerController) restartXrayService(c *gin.Context) {
+	if c.Query("reason") == string(service.XrayOriginClientDepletion) {
+		var body io.Reader
+		if c.Request != nil {
+			body = c.Request.Body
+		}
+		var emails []string
+		var fallback bool
+		var reason string
+		if isProtobufRequest(c) {
+			emails, fallback, reason = decodeDepletionEmailsProto(body, maxDepletionPayloadBytes)
+		} else {
+			emails, fallback, reason = decodeDepletionEmails(body, maxDepletionPayloadBytes)
+		}
+		if fallback {
+			logger.Warningf("drop depleted xray sessions: %s; checking the full served roster", reason)
+		}
+		err := a.serverService.DropDepletedSessionsContext(c.Request.Context(), emails)
+		if errors.Is(err, service.ErrDepletionReceiverBusy) {
+			writeDepletionCodeFailure(c, err, wirecodec.DepletionReceiverBusyCode)
+			return
+		}
+		if err != nil {
+			jsonMsg(c, I18nWeb(c, "pages.xray.restartError"), err)
+			websocket.BroadcastXrayState("error", err.Error())
+			return
+		}
+		jsonMsg(c, I18nWeb(c, "pages.xray.restartSuccess"), nil)
+		if (&service.XrayService{}).IsXrayRunning() {
+			websocket.BroadcastXrayState("running", "")
+		}
+		return
+	}
 	successMsg := I18nWeb(c, "pages.xray.restartSuccess")
 	errorMsg := I18nWeb(c, "pages.xray.restartError")
 	// Respond before the restart runs: a synchronous restart holds the TCP
@@ -492,7 +782,8 @@ func (a *ServerController) importDB(c *gin.Context) {
 	// node identity: the safe default for the common case of moving a config to
 	// a new host. Send keepHostSettings=false to clone a machine wholesale.
 	keepHostSettings := c.Request.FormValue("keepHostSettings") != "false"
-	if err := a.serverService.ImportDB(file, keepHostSettings); err != nil {
+	middleware.ReleaseDatabaseWork(c)
+	if err := a.serverService.ImportDBContext(c.Request.Context(), file, keepHostSettings); err != nil {
 		jsonMsg(c, I18nWeb(c, "pages.index.importDatabaseError"), err)
 		return
 	}
@@ -507,7 +798,13 @@ func (a *ServerController) importDB(c *gin.Context) {
 // topology. Called by the parent via the node's API token (#4983).
 func (a *ServerController) descendants(c *gin.Context) {
 	data, err := (&service.NodeService{}).LocalDescendants()
-	jsonObj(c, data, err)
+	writeNodeObj(c, data, err, func() *nodepb.Envelope {
+		return &nodepb.Envelope{
+			Obj: &nodepb.Envelope_Descendants{
+				Descendants: runtime.NodeSummaryListToProto(data),
+			},
+		}
+	})
 }
 
 // getWebCertFiles returns this panel's own web TLS certificate and key file
@@ -525,7 +822,16 @@ func (a *ServerController) getWebCertFiles(c *gin.Context) {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
-	jsonObj(c, gin.H{"webCertFile": certFile, "webKeyFile": keyFile}, nil)
+	writeNodeObj(c, gin.H{"webCertFile": certFile, "webKeyFile": keyFile}, nil, func() *nodepb.Envelope {
+		return &nodepb.Envelope{
+			Obj: &nodepb.Envelope_WebCertFiles{
+				WebCertFiles: &nodepb.WebCertFiles{
+					WebCertFile: certFile,
+					WebKeyFile:  keyFile,
+				},
+			},
+		}
+	})
 }
 
 // getNewX25519Cert generates a new X25519 certificate.
@@ -573,7 +879,7 @@ func (a *ServerController) getCertHash(c *gin.Context) {
 // its live certificate SHA-256 hash(es) for pinning.
 func (a *ServerController) getRemoteCertHash(c *gin.Context) {
 	allowPrivate := c.PostForm("allowPrivate") == "true"
-	hashes, err := a.serverService.GetRemoteCertHash(c.PostForm("server"), allowPrivate)
+	hashes, err := a.serverService.GetRemoteCertHash(c.PostForm("server"), c.PostForm("sni"), allowPrivate)
 	if errors.Is(err, netsafe.ErrPrivateAddressBlocked) {
 		jsonMsgObj(c, "get remote cert hash", gin.H{"privateTarget": true}, err)
 		return
@@ -641,12 +947,27 @@ func (a *ServerController) getNewmlkem768(c *gin.Context) {
 
 func (a *ServerController) getClientIps(c *gin.Context) {
 	ips, err := (&service.InboundService{}).GetAllInboundClientIps()
-	jsonObj(c, ips, err)
+	writeNodeObj(c, ips, err, func() *nodepb.Envelope {
+		return &nodepb.Envelope{
+			Obj: &nodepb.Envelope_InboundClientIps{
+				InboundClientIps: runtime.InboundClientIPsToProto(ips),
+			},
+		}
+	})
 }
 
 func (a *ServerController) setClientIps(c *gin.Context) {
 	var ips []model.InboundClientIps
-	if err := c.ShouldBindJSON(&ips); err != nil {
+	if isProtobufRequest(c) {
+		var pbReq nodepb.InboundClientIpsList
+		if err := readProtoBody(c, wirecodec.MaxDecodedConfigBytes, &pbReq, func(raw []byte) error {
+			return nodepb.ValidateRepeatedCount(raw, 1, 1<<20)
+		}); err != nil {
+			jsonMsg(c, "invalid data", err)
+			return
+		}
+		ips = runtime.InboundClientIPsFromProto(&pbReq)
+	} else if err := c.ShouldBindJSON(&ips); err != nil {
 		jsonMsg(c, "invalid data", err)
 		return
 	}

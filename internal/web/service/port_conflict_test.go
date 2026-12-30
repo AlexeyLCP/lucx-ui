@@ -33,6 +33,8 @@ func setupConflictDB(t *testing.T) {
 
 	dbDir := t.TempDir()
 	t.Setenv("XUI_DB_FOLDER", dbDir)
+	restoreSessionDrop := snapshotSessionDropState(t)
+	t.Cleanup(restoreSessionDrop)
 	dbtest.InitDB(t, filepath.Join(dbDir, "x-ui.db"))
 	// Runs before t.TempDir removal (LIFO): straggler goroutines from earlier
 	// tests can recreate a WAL/journal file while RemoveAll is already
@@ -48,6 +50,23 @@ func setupConflictDB(t *testing.T) {
 			time.Sleep(10 * time.Millisecond)
 		}
 	})
+}
+
+// snapshotSessionDropState keeps a test's cutoff requests inside that test.
+func snapshotSessionDropState(t *testing.T) func() {
+	t.Helper()
+	sessionDropMu.Lock()
+	pending, process := pendingXraySessionDrop.Load(), pendingDropProcess.Load()
+	requested, covered := sessionDropRequestedGen.Load(), sessionDropCoveredGen.Load()
+	sessionDropMu.Unlock()
+	return func() {
+		sessionDropMu.Lock()
+		pendingXraySessionDrop.Store(pending)
+		pendingDropProcess.Store(process)
+		sessionDropRequestedGen.Store(requested)
+		sessionDropCoveredGen.Store(covered)
+		sessionDropMu.Unlock()
+	}
 }
 
 func seedInboundConflict(t *testing.T, tag, listen string, port int, protocol model.Protocol, streamSettings, settings string) {
@@ -66,6 +85,9 @@ func seedInboundConflictNode(t *testing.T, tag, listen string, port int, protoco
 		StreamSettings: streamSettings,
 		Settings:       settings,
 		NodeID:         nodeID,
+	}
+	if nodeID != nil {
+		in.OriginNodeGuid = synthNodeGuid(*nodeID)
 	}
 	if err := database.GetDB().Create(in).Error; err != nil {
 		t.Fatalf("seed inbound %s: %v", tag, err)
@@ -1136,6 +1158,7 @@ func TestCheckPortConflict_V6OnlyWildcardLeavesIPv4AddressFree(t *testing.T) {
 	}{
 		{"dual-stack", `{"network":"tcp"}`, true},
 		{"v6only", `{"network":"tcp","sockopt":{"v6only":true}}`, false},
+		{"V6Only as the inbound form saves it", `{"network":"tcp","sockopt":{"V6Only":true}}`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			setupConflictDB(t)

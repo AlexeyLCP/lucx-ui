@@ -1,37 +1,72 @@
 import { z } from 'zod';
 
-import { parseOutboundLink } from '@/lib/xray/outbound-link-parser';
+// The schemes link.ParseLink dispatches on. Only the scheme is checked while typing: the
+// server's parser vets the whole link when the client is saved.
+export const SHARE_LINK_SCHEMES = [
+  'aivpn',
+  'amneziawg',
+  'anytls',
+  'awg',
+  'brook',
+  'cottendns',
+  'csqtt',
+  'dnst',
+  'dnstt',
+  'freeturn',
+  'gost',
+  'hy2',
+  'hysteria',
+  'hysteria2',
+  'json',
+  'juicity',
+  'masque',
+  'masterdns',
+  'mieru',
+  'mierus',
+  'mrtt',
+  'mtproto',
+  'naive',
+  'olcrtc',
+  'openflux',
+  'phobos',
+  'qwdtt',
+  'rawline',
+  'shadowtls',
+  'slipnet',
+  'slipstream',
+  'snell',
+  'snolc',
+  'soar',
+  'ss',
+  'ssh',
+  'ssr',
+  'sstp',
+  'stormdns',
+  'tg',
+  'tproxy',
+  'trojan',
+  'trusttunnel',
+  'tt',
+  'tuic',
+  'turnable',
+  'vaydns',
+  'vless',
+  'vmess',
+  'vpn',
+  'wdtt',
+  'wg',
+  'wireguard',
+  'wireturn',
+  'wt',
+  'yptun',
+] as const;
 
-const CLIENT_DIRECTIVE_OR_SOCKS_SCHEMES = new Set([
-  'happ',
-  'incy',
-  'throne',
-  'v2rayng',
-  'v2rayn',
-  'socks',
-  'socks4',
-  'socks4a',
-  'socks5',
-  'socks5h',
-]);
-
-function isClientDirectiveOrSocksLink(value: string): boolean {
-  const sep = value.indexOf('://');
-  if (sep <= 0) return false;
-  const scheme = value.slice(0, sep).toLowerCase();
-  return CLIENT_DIRECTIVE_OR_SOCKS_SCHEMES.has(scheme) && value.slice(sep + 3).trim() !== '';
-}
-
-// Async since vpn:// keys are inflated through a stream: parse these schemas with the
-// *Async methods; a synchronous parse throws rather than passing every link.
 export const ExternalShareLinkValueSchema = z
   .string()
   .trim()
   .refine(
-    async (value) =>
-      value === '' ||
-      isClientDirectiveOrSocksLink(value) ||
-      (await parseOutboundLink(value)) !== null,
+    (value) =>
+      value === '' || SHARE_LINK_SCHEMES.some((scheme) => value.startsWith(`${scheme}://`)),
     'pages.clients.externalLinkInvalid',
   );
 export const ExternalSubscriptionValueSchema = z
@@ -56,10 +91,10 @@ export const ExternalLinkInputSchema = z
     expiryTime: z.number().int().min(0),
     namePrefix: z.string(),
   })
-  .superRefine(async (row, ctx) => {
+  .superRefine((row, ctx) => {
     const schema =
       row.kind === 'subscription' ? ExternalSubscriptionValueSchema : ExternalShareLinkValueSchema;
-    const result = await schema.safeParseAsync(row.value);
+    const result = schema.safeParse(row.value);
     if (!result.success)
       ctx.addIssue({ code: 'custom', path: ['value'], message: result.error.issues[0].message });
   });

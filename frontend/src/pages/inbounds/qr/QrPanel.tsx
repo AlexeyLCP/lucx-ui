@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, QRCode, Spin, Tag, Tooltip, message } from 'antd';
+import { Alert, Button, QRCode, Tag, Tooltip, message } from 'antd';
 import { CopyOutlined, DownloadOutlined, PictureOutlined } from '@ant-design/icons';
 
 import { ClipboardManager, FileManager } from '@/utils';
 import { activateOnKey } from '@/utils/a11y';
+// LUCX-HOOK: resolve Amnezia ?format=vpn HTTPS URLs to the vpn:// body for QR/copy.
 import { fetchSubscriptionBody, isAmneziaVpnUrl } from '@/lib/sub/fetchBody';
+import { fitsInQrCode } from './capacity';
 import './QrPanel.css';
 
 interface QrPanelProps {
@@ -66,7 +68,7 @@ export default function QrPanel({
   const { t } = useTranslation();
   const [messageApi, messageContextHolder] = message.useMessage();
   const qrRef = useRef<HTMLDivElement | null>(null);
-  // Resolve Amnezia ?format=vpn HTTPS URLs to the vpn:// body for QR/copy.
+  // LUCX-HOOK: an Amnezia-format URL resolves to its vpn:// body before QR/copy.
   const [resolved, setResolved] = useState(value);
   const [resolving, setResolving] = useState(false);
 
@@ -92,6 +94,8 @@ export default function QrPanel({
       cancelled = true;
     };
   }, [value]);
+
+  const qrFits = fitsInQrCode(resolved);
 
   async function copy() {
     try {
@@ -144,7 +148,7 @@ export default function QrPanel({
             onClick={copy}
           />
         </Tooltip>
-        {showQr && (
+        {showQr && qrFits && (
           <Tooltip title={t('downloadImage')}>
             <Button
               size="small"
@@ -165,12 +169,8 @@ export default function QrPanel({
           </Tooltip>
         )}
       </div>
-      {showQr && resolving && (
-        <div className="qr-panel-canvas" style={{ padding: 24, textAlign: 'center' }}>
-          <Spin />
-        </div>
-      )}
-      {showQr && !resolving && resolved.length <= 2953 && (
+      {showQr && !qrFits && <Alert type="info" showIcon title={t('qrTooLong')} />}
+      {showQr && qrFits && (
         <div
           ref={qrRef}
           className="qr-panel-canvas"
@@ -183,7 +183,7 @@ export default function QrPanel({
           <Tooltip title={t('copy')}>
             <QRCode
               className="qr-code"
-              value={resolved}
+              value={resolving ? '' : resolved}
               size={size}
               errorLevel="L"
               marginSize={2}
@@ -193,14 +193,6 @@ export default function QrPanel({
               bgColor="#ffffff"
             />
           </Tooltip>
-        </div>
-      )}
-      {showQr && !resolving && resolved.length > 2953 && (
-        <div
-          className="qr-panel-canvas"
-          style={{ padding: 16, textAlign: 'center', color: 'var(--ant-color-text-tertiary)' }}
-        >
-          {t('qrTooLarge')}
         </div>
       )}
     </div>

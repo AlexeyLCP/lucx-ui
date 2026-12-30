@@ -299,7 +299,7 @@ export default function DnsTab({ templateSettings, setTemplateSettings }: DnsTab
                   description={t('pages.xray.dns.tagDesc')}
                   control={
                     <Input
-                      value={dns?.tag ?? 'dns_inbound'}
+                      value={dns?.tag ?? ''}
                       onChange={(e) => setDnsField('tag', e.target.value)}
                     />
                   }
@@ -512,6 +512,7 @@ export default function DnsTab({ templateSettings, setTemplateSettings }: DnsTab
                     return i > draggedIndex ? 'drop-after' : 'drop-before';
                   }}
                   pagination={false}
+                  scroll={{ x: 'max-content' }}
                   size="small"
                   bordered
                 />
@@ -540,6 +541,7 @@ export default function DnsTab({ templateSettings, setTemplateSettings }: DnsTab
                 dataSource={fakeDnsList}
                 rowKey={(r) => r.key}
                 pagination={false}
+                scroll={{ x: 'max-content' }}
                 size="small"
                 bordered
               />

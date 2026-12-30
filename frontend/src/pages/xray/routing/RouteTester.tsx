@@ -30,12 +30,10 @@ export default function RouteTester({ inboundTags, isMobile }: RouteTesterProps)
   const [network, setNetwork] = useState('tcp');
   const [inboundTag, setInboundTag] = useState<string | undefined>(undefined);
   const [protocol, setProtocol] = useState<string | undefined>(undefined);
-  // LUCX-HOOK: the two per-client identities — the source address of the
-  // connection (an AWG client's tunnel IP) and the user email. Without them a
-  // per-client rule can never be tested.
+  const [user, setUser] = useState('');
+  // LUCX-HOOK: the connection's source address (an AWG client's tunnel IP) —
+  // without it a per-client source rule can never be tested.
   const [sourceIP, setSourceIP] = useState('');
-  const [email, setEmail] = useState('');
-  // END LUCX-HOOK
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState<RouteTestResult | null>(null);
 
@@ -55,11 +53,9 @@ export default function RouteTester({ inboundTags, isMobile }: RouteTesterProps)
         network,
         inboundTag: inboundTag || '',
         protocol: protocol || '',
-        // LUCX-HOOK: per-client identities — source address (AWG tunnel IP)
-        // and user email.
+        email: user.trim(),
+        // LUCX-HOOK: per-client identity — source address (AWG tunnel IP).
         sourceIP: sourceIP.trim(),
-        email: email.trim(),
-        // END LUCX-HOOK
       });
       if (msg?.success && msg.obj && typeof msg.obj === 'object') {
         setResult(msg.obj as RouteTestResult);
@@ -75,7 +71,7 @@ export default function RouteTester({ inboundTags, isMobile }: RouteTesterProps)
     <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
       <Alert type="info" showIcon title={t('pages.xray.routeTesterDesc')} />
       <Row gutter={[8, 8]} align="bottom">
-        <Col xs={fieldSpan} sm={7}>
+        <Col xs={fieldSpan} sm={6}>
           <Input
             aria-label={t('pages.xray.routeTesterDest')}
             placeholder={t('pages.xray.routeTesterDest')}
@@ -96,7 +92,7 @@ export default function RouteTester({ inboundTags, isMobile }: RouteTesterProps)
             onChange={(v) => setPort(v)}
           />
         </Col>
-        <Col xs={12} sm={3}>
+        <Col xs={12} sm={2}>
           <Select
             aria-label={t('pages.inbounds.network')}
             style={{ width: '100%' }}
@@ -109,6 +105,28 @@ export default function RouteTester({ inboundTags, isMobile }: RouteTesterProps)
           />
         </Col>
         <Col xs={12} sm={4}>
+          <Input
+            aria-label={t('pages.xray.ruleForm.user')}
+            placeholder={t('pages.xray.ruleForm.user')}
+            value={user}
+            onChange={(e) => setUser(e.target.value)}
+            onPressEnter={run}
+            allowClear
+          />
+        </Col>
+        {/* LUCX-HOOK: source address, so a per-client source rule can be tested. */}
+        <Col xs={12} sm={4}>
+          <Input
+            aria-label={t('pages.xray.routeTesterSourceIP')}
+            placeholder={t('pages.xray.routeTesterSourceIP')}
+            value={sourceIP}
+            onChange={(e) => setSourceIP(e.target.value)}
+            onPressEnter={run}
+            allowClear
+          />
+        </Col>
+        {/* END LUCX-HOOK */}
+        <Col xs={12} sm={3}>
           <Select
             aria-label={t('pages.xray.routeTesterInbound')}
             style={{ width: '100%' }}
@@ -121,7 +139,7 @@ export default function RouteTester({ inboundTags, isMobile }: RouteTesterProps)
               .map((tag) => ({ label: formatInboundTag(tag, remarkByTag), value: tag }))}
           />
         </Col>
-        <Col xs={12} sm={4}>
+        <Col xs={12} sm={3}>
           <Select
             aria-label={t('pages.xray.routeTesterProtocol')}
             style={{ width: '100%' }}
@@ -145,36 +163,12 @@ export default function RouteTester({ inboundTags, isMobile }: RouteTesterProps)
           </Button>
         </Col>
       </Row>
-      {/* LUCX-HOOK: source address + user, so a per-client rule can be tested. */}
-      <Row gutter={[8, 8]} align="bottom">
-        <Col xs={12} sm={6}>
-          <Input
-            aria-label={t('pages.xray.routeTesterSourceIP')}
-            placeholder={t('pages.xray.routeTesterSourceIP')}
-            value={sourceIP}
-            onChange={(e) => setSourceIP(e.target.value)}
-            onPressEnter={run}
-            allowClear
-          />
-        </Col>
-        <Col xs={12} sm={6}>
-          <Input
-            aria-label={t('pages.xray.routeTesterUser')}
-            placeholder={t('pages.xray.routeTesterUser')}
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            onPressEnter={run}
-            allowClear
-          />
-        </Col>
-      </Row>
-      {/* END LUCX-HOOK */}
 
       {/* LUCX-HOOK: both identities at once is a synthetic shape — the core
           ANDs sourceIP with user, and no real connection carries both (a
           tunnel leg has no user, a proxied leg does not dial from the
           tunnel IP). */}
-      {sourceIP.trim() && email.trim() && (
+      {sourceIP.trim() && user.trim() && (
         <Alert type="warning" showIcon title={t('pages.xray.routeTesterAndNote')} />
       )}
       {/* END LUCX-HOOK */}

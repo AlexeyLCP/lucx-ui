@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -48,16 +49,17 @@ func (t *Tgbot) screenClientHome(chatID, userID int64, delivery ...screenDeliver
 	// one row each. Either way this is the client's top level, so no back button.
 	var rows [][]telego.InlineKeyboardButton
 	if len(traffics) == 1 {
+		setupRow := tu.InlineKeyboardRow(t.btn("tgbot.buttons.setupGuide", cbClientGuide))
+		if !t.configsWithheldFrom(chatID, traffics[0].Email) {
+			setupRow = slices.Insert(setupRow, 0, t.btn("tgbot.buttons.getOneConfig", "client_one_link"))
+		}
 		rows = append(rows,
 			tu.InlineKeyboardRow(
 				t.btn("tgbot.buttons.links", "client_sub_links"),
 				// LUCX-HOOK: label covers AWG .conf download + classic QR for other protos
 				tu.InlineKeyboardButton(t.I18nBot("tgbot.buttons.qrCode")+" / .conf").WithCallbackData(t.encodeQuery("client_qr_links")),
 			),
-			tu.InlineKeyboardRow(
-				t.btn("tgbot.buttons.getOneConfig", "client_one_link"),
-				t.btn("tgbot.buttons.setupGuide", cbClientGuide),
-			),
+			setupRow,
 		)
 	} else {
 		for _, traffic := range traffics {
@@ -78,23 +80,21 @@ func (t *Tgbot) homeSummary() string {
 		logger.Warning("Unable to load inbounds for the menu:", err)
 	}
 	clients := 0
-	online := 0
-	traffic := int64(0)
+	var up, down int64
 	for _, ib := range inbounds {
 		clients += len(ib.ClientStats)
-		traffic += ib.Up + ib.Down
+		up += ib.Up
+		down += ib.Down
 	}
-	if process := xrayProcessOrNil(); process != nil {
-		online = len(process.GetOnlineClients())
-	}
+	online := len(t.inboundService.GetOnlineClients())
 	body := ""
 	body += t.I18nBot("tgbot.messages.hostname", "Hostname=="+hostname)
 	body += t.I18nBot("tgbot.messages.version", "Version=="+panelVersion())
 	body += t.I18nBot("tgbot.messages.inboundsCount", "Count=="+strconv.Itoa(len(inbounds)))
 	body += t.I18nBot("tgbot.messages.clientsCount", "Count=="+strconv.Itoa(clients))
 	body += t.I18nBot("tgbot.messages.onlinesCount", "Count=="+strconv.Itoa(online))
-	body += t.I18nBot("tgbot.messages.traffic", "Total=="+common.FormatTraffic(traffic),
-		"Upload=="+common.FormatTraffic(traffic), "Download=="+common.FormatTraffic(0))
+	body += t.I18nBot("tgbot.messages.traffic", "Total=="+common.FormatTraffic(up+down),
+		"Upload=="+common.FormatTraffic(up), "Download=="+common.FormatTraffic(down))
 	return body
 }
 
@@ -111,18 +111,16 @@ func (t *Tgbot) screenServer(chatID int64, delivery ...screenDelivery) {
 // screenOnlines lists who is connected right now; client names are plain text
 // (the inline browser takes over the per-client pick next).
 func (t *Tgbot) screenOnlines(chatID int64) {
-	process := xrayProcessOrNil()
-	if process == nil {
-		t.renderScreen(chatID, t.newScreen("onlines", t.I18nBot("tgbot.wentWrong"),
-			tu.InlineKeyboardRow(t.btn("tgbot.buttons.refresh", cbOnlines)), t.backRow()))
-		return
+	onlines := t.inboundService.GetOnlineClients()
+	remarks, err := t.inboundService.InboundRemarksByEmail(onlines)
+	if err != nil {
+		logger.Warning("Unable to load the inbounds of the online clients:", err)
 	}
-	onlines := process.GetOnlineClients()
 	body := t.I18nBot("tgbot.messages.onlinesCount", "Count=="+strconv.Itoa(len(onlines)))
 	for _, online := range onlines {
 		label := online
-		if _, inbound, err := t.inboundService.GetClientInboundByEmail(online); err == nil && inbound != nil && inbound.Remark != "" {
-			label = online + " · " + inbound.Remark
+		if remark := remarks[online]; remark != "" {
+			label += " · " + remark
 		}
 		body += "• " + html.EscapeString(label) + "\n"
 	}

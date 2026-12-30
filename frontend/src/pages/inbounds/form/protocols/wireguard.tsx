@@ -1,9 +1,9 @@
-import { useState } from 'react'; // LUCX-HOOK: kernel import preview
-import { useFormContext } from 'react-hook-form'; // LUCX-HOOK: kernel backend fields
-import { z } from 'zod'; // LUCX-HOOK: import response validation
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, Button, Form, Input, InputNumber, message, Modal, Space, Switch } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
+import { useFormContext } from 'react-hook-form'; // LUCX-HOOK: kernel backend fields
+import { z } from 'zod'; // LUCX-HOOK: import response validation
 
 import { FormField } from '@/components/form/rhf';
 import { HttpUtil } from '@/utils'; // LUCX-HOOK: authenticated config preview
@@ -17,6 +17,7 @@ interface WireguardFieldsProps {
 
 export default function WireguardFields({ wgPubKey, regenInboundWg }: WireguardFieldsProps) {
   const { t } = useTranslation();
+  const uid = useId();
   // LUCX-HOOK: explicit kernel selection never modifies an existing client profile.
   const form = useFormContext();
   const kernel = form.watch('settings.kernel') === true;
@@ -109,10 +110,10 @@ export default function WireguardFields({ wgPubKey, regenInboundWg }: WireguardF
         </>
       )}
       {/* END LUCX-HOOK */}
-      <Form.Item label={t('pages.xray.wireguard.secretKey')}>
+      <Form.Item htmlFor={`${uid}-secretKey`} label={t('pages.xray.wireguard.secretKey')}>
         <Space.Compact block>
           <FormField name={['settings', 'secretKey']} noStyle>
-            <Input style={{ width: 'calc(100% - 32px)' }} />
+            <Input id={`${uid}-secretKey`} style={{ width: 'calc(100% - 32px)' }} />
           </FormField>
           <Button
             aria-label={t('regenerate')}
@@ -121,8 +122,8 @@ export default function WireguardFields({ wgPubKey, regenInboundWg }: WireguardF
           />
         </Space.Compact>
       </Form.Item>
-      <Form.Item label={t('pages.xray.wireguard.publicKey')}>
-        <Input value={wgPubKey} disabled />
+      <Form.Item htmlFor={`${uid}-publicKey`} label={t('pages.xray.wireguard.publicKey')}>
+        <Input id={`${uid}-publicKey`} value={wgPubKey} disabled />
       </Form.Item>
       {!kernel && (
         <>
@@ -139,6 +140,13 @@ export default function WireguardFields({ wgPubKey, regenInboundWg }: WireguardF
       </FormField>
       <FormField name={['settings', 'dns']} label={t('pages.inbounds.info.dns')}>
         <Input placeholder="1.1.1.1, 1.0.0.1" />
+      </FormField>
+      <FormField
+        name={['settings', 'clientAllowedIPs']}
+        label={t('pages.inbounds.info.clientAllowedIPs')}
+        extra={t('pages.inbounds.info.clientAllowedIPsHint')}
+      >
+        <Input placeholder="0.0.0.0/0, ::/0" />
       </FormField>
       {!kernel && (
         <FormField

@@ -1,20 +1,22 @@
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Form, Input, InputNumber, Select, Switch, Typography } from 'antd';
-import { Controller, useFormContext, useWatch } from 'react-hook-form';
+import { AutoComplete, Form, Input, InputNumber, Select, Switch, Typography } from 'antd';
+import { useFormContext, useWatch } from 'react-hook-form';
 
 import { FormField } from '@/components/form/rhf';
 import { SockoptCustomField } from '@/lib/xray/forms/fields';
 import { DOMAIN_STRATEGY_OPTION, TCP_CONGESTION_OPTION } from '@/schemas/primitives';
-import {
-  HappyEyeballsSchema,
-  SockoptStreamSettingsSchema,
-} from '@/schemas/protocols/stream/sockopt';
+import { HappyEyeballsSchema, newSockoptSettings } from '@/schemas/protocols/stream/sockopt';
 
+import { outboundTagOptions } from '@/lib/xray/outbound-tag-options';
 import { ADDRESS_PORT_STRATEGY_OPTIONS } from '../outbound-form-constants';
 
 interface SockoptFormProps {
   outboundTags?: string[];
+  disabledTags?: ReadonlySet<string>;
+  dialerProxyMode?: 'select' | 'text';
+  dialerProxyPlaceholder?: string;
+  dialerProxyHint?: string;
   // Only valid where outboundTags is the set the dial actually resolves against.
   warnMissingDialerProxy?: boolean;
   showDomainStrategy?: boolean;
@@ -24,6 +26,10 @@ interface SockoptFormProps {
 // this field rather than letting two controls fight over one value.
 export default function SockoptForm({
   outboundTags,
+  disabledTags,
+  dialerProxyMode = 'select',
+  dialerProxyPlaceholder,
+  dialerProxyHint,
   warnMissingDialerProxy = false,
   showDomainStrategy = true,
 }: SockoptFormProps) {
@@ -38,13 +44,16 @@ export default function SockoptForm({
   const hasHe = happyEyeballs != null;
   // Unknown tags (still loading) must not read as missing, so only warn on a real list.
   const dialerProxyMissing =
+    dialerProxyMode === 'select' &&
     warnMissingDialerProxy &&
     !!dialerProxy &&
     !!outboundTags &&
     !outboundTags.includes(dialerProxy);
-  const dialerProxyOptions = Array.from(
-    new Set([...(outboundTags ?? []), dialerProxy].filter(Boolean)),
-  ).map((tg) => ({ value: tg, label: tg }));
+  const dialerProxyOptions = outboundTagOptions(
+    Array.from(new Set([...(outboundTags ?? []), dialerProxy].filter(Boolean))),
+    disabledTags,
+    t('disabled'),
+  );
   return (
     <>
       <Form.Item label={t('pages.xray.outboundForm.sockopts')} htmlFor={`${uid}-sockopt`}>
@@ -52,10 +61,7 @@ export default function SockoptForm({
           id={`${uid}-sockopt`}
           checked={hasSockopt}
           onChange={(checked) => {
-            setValue(
-              'streamSettings.sockopt',
-              checked ? SockoptStreamSettingsSchema.parse({}) : undefined,
-            );
+            setValue('streamSettings.sockopt', checked ? newSockoptSettings() : undefined);
           }}
         />
       </Form.Item>
@@ -64,7 +70,7 @@ export default function SockoptForm({
           <FormField
             label={t('pages.inbounds.form.dialerProxy')}
             name={['streamSettings', 'sockopt', 'dialerProxy']}
-            tooltip={t('pages.xray.outboundForm.dialerProxyHint')}
+            tooltip={dialerProxyHint ?? t('pages.xray.outboundForm.dialerProxyHint')}
             extra={
               dialerProxyMissing && (
                 <Typography.Text type="warning">
@@ -73,12 +79,16 @@ export default function SockoptForm({
               )
             }
           >
-            <Select
-              allowClear
-              showSearch
-              placeholder={t('pages.xray.outboundForm.dialerProxyPlaceholder')}
-              options={dialerProxyOptions}
-            />
+            {dialerProxyMode === 'text' ? (
+              <Input allowClear placeholder={dialerProxyPlaceholder} />
+            ) : (
+              <Select
+                allowClear
+                showSearch
+                placeholder={t('pages.xray.outboundForm.dialerProxyPlaceholder')}
+                options={dialerProxyOptions}
+              />
+            )}
           </FormField>
           {showDomainStrategy && (
             <FormField
@@ -103,7 +113,7 @@ export default function SockoptForm({
             label={t('pages.xray.outboundForm.keepAliveInterval')}
             name={['streamSettings', 'sockopt', 'tcpKeepAliveInterval']}
           >
-            <InputNumber min={0} />
+            <InputNumber min={-2_147_483_648} max={2_147_483_647} precision={0} />
           </FormField>
           <FormField
             label={t('pages.inbounds.form.tcpFastOpen')}
@@ -151,11 +161,10 @@ export default function SockoptForm({
             label={t('pages.inbounds.form.tcpCongestion')}
             name={['streamSettings', 'sockopt', 'tcpcongestion']}
           >
-            <Select
-              options={Object.values(TCP_CONGESTION_OPTION).map((v) => ({
-                value: v,
-                label: v,
-              }))}
+            <AutoComplete
+              allowClear
+              options={Object.values(TCP_CONGESTION_OPTION).map((v) => ({ value: v, label: v }))}
+              placeholder={t('pages.inbounds.form.systemDefault')}
             />
           </FormField>
           <FormField
@@ -168,7 +177,7 @@ export default function SockoptForm({
             label={t('pages.xray.outboundForm.tcpKeepAliveIdleS')}
             name={['streamSettings', 'sockopt', 'tcpKeepAliveIdle']}
           >
-            <InputNumber min={0} />
+            <InputNumber min={-2_147_483_648} max={2_147_483_647} precision={0} />
           </FormField>
           <FormField
             label={t('pages.inbounds.form.tcpMaxSeg')}
@@ -224,13 +233,9 @@ export default function SockoptForm({
               </FormField>
             </>
           )}
-          <Controller
-            control={control}
-            name="streamSettings.sockopt.customSockopt"
-            render={({ field }) => (
-              <SockoptCustomField value={field.value} onChange={field.onChange} />
-            )}
-          />
+          <FormField name={['streamSettings', 'sockopt', 'customSockopt']} noStyle>
+            <SockoptCustomField />
+          </FormField>
         </>
       )}
     </>

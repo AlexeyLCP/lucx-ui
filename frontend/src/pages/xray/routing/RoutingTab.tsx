@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert, Button, Dropdown, Modal, Space, Table, Tabs, message } from 'antd';
+import { Button, Dropdown, Modal, Space, Table, Tabs, message } from 'antd';
 import {
   AimOutlined,
   ControlOutlined,
@@ -16,15 +16,21 @@ import PromptModal from '@/components/feedback/PromptModal';
 import TextModal from '@/components/feedback/TextModal';
 import { isBalancerLoopbackTag } from '../balancers/balancer-loopback';
 import RoutingBasic from './RoutingBasic';
+import MasterRoutingNotice from './MasterRoutingNotice';
 import RouteTester from './RouteTester';
 import RuleFormModal from './RuleFormModal';
 import type { RoutingRule } from './RuleFormModal';
 import RuleCardList from './RuleCardList';
 import { useRoutingColumns } from './useRoutingColumns';
-import { arrJoin, originalRuleIndex } from './helpers';
+import { originalRuleIndex, toMatcherEntries, toRuleRow } from './helpers';
 import type { RuleRow } from './types';
 import type { XraySettingsValue, SetTemplate } from '@/hooks/useXraySetting';
 import type { RuleObject } from '@/schemas/routing';
+import {
+  lostRuleTarget,
+  resolveOutboundAvailability,
+  type ExternalOutbounds,
+} from '@/lib/xray/outbound-availability';
 import { usePointerRowReorder } from '@/hooks/usePointerRowReorder';
 import './RoutingTab.css';
 
@@ -33,13 +39,8 @@ interface RoutingTabProps {
   setTemplateSettings: SetTemplate;
   inboundTags: string[];
   clientReverseTags: string[];
+  externalOutbounds?: ExternalOutbounds;
   subscriptionOutboundTags?: string[];
-  // LUCX-HOOK: AWG outbound — tags of enabled AWG outbounds, surfaced by the
-  // xray config controller so the outboundTag dropdown can list them. AWG
-  // outbounds are injected into the generated config, not the template, so
-  // without this the routing rules UI cannot reference them.
-  awgOutboundTags?: string[];
-  // END LUCX-HOOK
   isMobile: boolean;
 }
 
@@ -48,10 +49,8 @@ export default function RoutingTab({
   setTemplateSettings,
   inboundTags,
   clientReverseTags,
+  externalOutbounds,
   subscriptionOutboundTags,
-  // LUCX-HOOK: AWG outbound — see interface comment.
-  awgOutboundTags,
-  // END LUCX-HOOK
   isMobile,
 }: RoutingTabProps) {
   const { t } = useTranslation();
@@ -62,7 +61,6 @@ export default function RoutingTab({
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const rulesContainerRef = useRef<HTMLDivElement>(null);
 
-  const routingScript = templateSettings?.routing?.script ?? '';
   const rules = useMemo(
     () => (templateSettings?.routing?.rules || []) as RoutingRule[],
     [templateSettings?.routing?.rules],
@@ -70,35 +68,22 @@ export default function RoutingTab({
   const rulesRef = useRef(rules);
   const rowsRef = useRef<RuleRow[]>([]);
 
+  const availability = useMemo(
+    () => resolveOutboundAvailability(templateSettings, externalOutbounds),
+    [templateSettings, externalOutbounds],
+  );
+
   const rows: RuleRow[] = useMemo(
     () =>
       rules
-        .map((rule, idx) => {
-          const r: RuleRow = { key: idx };
-          r.enabled = rule.enabled !== false;
-          r.domain = arrJoin(rule.domain);
-          r.ip = arrJoin(rule.ip);
-          r.port = rule.port != null ? String(rule.port) : undefined;
-          r.sourcePort = rule.sourcePort != null ? String(rule.sourcePort) : undefined;
-          r.vlessRoute = rule.vlessRoute != null ? String(rule.vlessRoute) : undefined;
-          r.network = rule.network;
-          r.sourceIP = arrJoin(rule.sourceIP);
-          r.user = arrJoin(rule.user);
-          r.inboundTag = arrJoin(rule.inboundTag);
-          r.protocol = arrJoin(rule.protocol);
-          if (rule.attrs && typeof rule.attrs === 'object' && !Array.isArray(rule.attrs)) {
-            r.attrs = JSON.stringify(rule.attrs, null, 2);
-          }
-          r.comment = rule.comment || undefined;
-          r.outboundTag = rule.outboundTag;
-          r.balancerTag = rule.balancerTag;
-          return r;
-        })
+        .map((rule, index) => ({
+          ...toRuleRow(rule, index),
+          lostTarget: lostRuleTarget(rule, availability) || undefined,
+        }))
         .filter((r) => {
-          const inboundTags = (rules[r.key]?.inboundTag || []) as string[];
-          return !inboundTags.some(isBalancerLoopbackTag);
+          return !toMatcherEntries(rules[r.key]?.inboundTag).some(isBalancerLoopbackTag);
         }),
-    [rules],
+    [rules, availability],
   );
 
   useEffect(() => {
@@ -154,14 +139,8 @@ export default function RoutingTab({
     for (const tag of subscriptionOutboundTags || []) {
       if (tag) out.add(tag);
     }
-    // LUCX-HOOK: AWG outbound — include AWG outbound tags (injected at runtime,
-    // same shape as subscription outbound tags).
-    for (const tag of awgOutboundTags || []) {
-      if (tag) out.add(tag);
-    }
-    // END LUCX-HOOK
     return [...out];
-  }, [templateSettings?.outbounds, clientReverseTags, subscriptionOutboundTags, awgOutboundTags]);
+  }, [templateSettings?.outbounds, clientReverseTags, subscriptionOutboundTags]);
 
   const balancerTagOptions = useMemo(() => {
     const out: string[] = [''];
@@ -299,7 +278,7 @@ export default function RoutingTab({
   const draggedIndex = drag?.from ?? null;
   const dropTargetIndex = drag?.to ?? null;
 
-  const hasSource = rows.some((r) => r.sourceIP || r.sourcePort || r.vlessRoute);
+  const hasSource = rows.some((r) => r.sourceIP || r.sourcePort || r.vlessRoute || r.process);
   const hasBalancer = rows.some((r) => r.balancerTag);
 
   const desktopColumns = useRoutingColumns({
@@ -324,14 +303,6 @@ export default function RoutingTab({
     <>
       {modalContextHolder}
       {messageContextHolder}
-      {routingScript.trim() !== '' && (
-        <Alert
-          type="warning"
-          showIcon
-          style={{ marginBottom: 12 }}
-          title={t('pages.xray.routingScriptActive', { section: t('pages.xray.basicTemplate') })}
-        />
-      )}
       <Tabs
         defaultActiveKey="basic"
         items={[
@@ -346,6 +317,7 @@ export default function RoutingTab({
               <RoutingBasic
                 templateSettings={templateSettings}
                 setTemplateSettings={setTemplateSettings}
+                externalOutbounds={externalOutbounds}
               />
             ),
           },
@@ -358,6 +330,7 @@ export default function RoutingTab({
             ),
             children: (
               <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
+                <MasterRoutingNotice availability={availability} />
                 <Space wrap>
                   <Button type="primary" icon={<PlusOutlined aria-hidden />} onClick={openAdd}>
                     {t('pages.xray.Routings')}
@@ -438,6 +411,10 @@ export default function RoutingTab({
         inboundTags={inboundTagOptions}
         outboundTags={outboundTagOptions}
         balancerTags={balancerTagOptions}
+        availability={availability}
+        takenRuleTags={rules.flatMap((rule, i) =>
+          rule.ruleTag && i !== editingIndex ? [rule.ruleTag] : [],
+        )}
         onClose={() => setRuleModalOpen(false)}
         onConfirm={onRuleConfirm}
       />

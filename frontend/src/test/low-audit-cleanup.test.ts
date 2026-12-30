@@ -12,7 +12,10 @@ describe('LOW audit cleanup regressions', () => {
     vi.unstubAllGlobals();
   });
 
-  it('preserves explicit inboundPort suffix over record.port and rejects :0', () => {
+  // Upstream resolved the same audit finding by falling back to inboundPort;
+  // its audit-hardening test covers that path, so only the address-stripping
+  // and explicit-port-beats-default halves stay here.
+  it('keeps an explicit suffix over the default and rejects :0', () => {
     const endpoints = hostEndpointsFor(
       [
         {
@@ -31,9 +34,9 @@ describe('LOW audit cleanup regressions', () => {
     expect(endpoints[0]?.dest).toBe('edge.example.com');
     expect(endpoints[0]?.port).toBe(443);
     expect(endpoints[1]?.dest).toBe('zero.example.com');
-    expect(endpoints[1]?.port).toBe(8443);
+    expect(endpoints[1]?.port).toBe(443);
     expect(endpoints[2]?.dest).toBe('2001:db8::1');
-    expect(endpoints[2]?.port).toBe(8443);
+    expect(endpoints[2]?.port).toBe(443);
   });
 
   it('accepts STUN masking in Wgosocks inbound settings schema', () => {

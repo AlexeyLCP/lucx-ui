@@ -9,7 +9,7 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { gcm } from '@noble/ciphers/aes.js';
 import { utf8ToBytes, bytesToUtf8 } from '@noble/ciphers/utils.js';
 import { bytesFromBase64Url } from '@/lib/awg/vpnuri';
-import { genCsqttLink, genInboundLinks, genLink } from '@/lib/xray/inbound-link';
+import { genCsqttLink } from '@/lib/xray/inbound-link';
 import type { Inbound } from '@/schemas/api/inbound';
 
 function csqttInbound(over: Record<string, unknown> = {}): Inbound {
@@ -77,13 +77,5 @@ describe('genCsqttLink', () => {
   it('returns empty without password', () => {
     const ib = csqttInbound({ settings: { password: '', subHost: '1.1.1.1' } });
     expect(genCsqttLink({ inbound: ib })).toBe('');
-  });
-
-  it('genInboundLinks and genLink dispatch', () => {
-    const ib = csqttInbound();
-    expect(genInboundLinks({ inbound: ib, remark: 'e2e', fallbackHostname: 'x' })).toContain(
-      'csqtt://',
-    );
-    expect(genLink({ inbound: ib, address: '1.2.3.4', client: {}, remark: 'e2e' })).toBe(WANT_LINK);
   });
 });

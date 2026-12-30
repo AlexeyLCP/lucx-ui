@@ -80,8 +80,11 @@ func NewHTTPClient(proxyURL string, timeout time.Duration) (*http.Client, error)
 }
 
 func baseTransport() *http.Transport {
+	var transport *http.Transport
 	if base, ok := http.DefaultTransport.(*http.Transport); ok {
-		return base.Clone()
+		transport = base.Clone()
+	} else {
+		transport = &http.Transport{}
 	}
-	return &http.Transport{}
+	return transport
 }

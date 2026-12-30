@@ -3,6 +3,7 @@ package sub
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -25,43 +26,68 @@ import (
 
 const (
 	subscriptionCacheTTL      = 5 * time.Minute
+	subscriptionFetchTimeout  = 6 * time.Second
+	subscriptionStatusTimeout = time.Second
 	subscriptionMaxBytes      = 2 << 20 // 2 MiB
 	subscriptionMaxLinks      = 1000
 	subscriptionCacheCapacity = 256
 )
 
-// The provider picks every redirect target, so each hop is resolved, checked and dialed by
-// the SSRF guard; its headers are bounded like its body.
-var subscriptionHTTPClient = &http.Client{
-	Timeout: 6 * time.Second,
-	Transport: &http.Transport{
-		DialContext:            netsafe.SSRFGuardedDialContext,
-		TLSHandshakeTimeout:    5 * time.Second,
-		MaxResponseHeaderBytes: 64 << 10,
-		IdleConnTimeout:        90 * time.Second,
-	},
+type resolvedProxyContextKey struct{}
+
+func resolvedProxyFromContext(r *http.Request) (*url.URL, error) {
+	if u, ok := r.Context().Value(resolvedProxyContextKey{}).(*url.URL); ok && u != nil {
+		return u, nil
+	}
+	return nil, errors.New("proxied transport invoked without a resolved proxy URL")
+}
+
+// ssrfAwareProxyTransport evaluates the host proxy per hop so an unproxied redirect
+// from a proxied host still dials through the SSRF-guarded direct transport.
+type ssrfAwareProxyTransport struct {
+	direct  *http.Transport
+	proxied *http.Transport
+}
+
+func (t *ssrfAwareProxyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	proxyURL, err := subscriptionProxy(req)
+	if err != nil {
+		return nil, err
+	}
+	if proxyURL != nil {
+		req = req.WithContext(context.WithValue(req.Context(), resolvedProxyContextKey{}, proxyURL))
+		return t.proxied.RoundTrip(req)
+	}
+	return t.direct.RoundTrip(req)
+}
+
+func (t *ssrfAwareProxyTransport) CloseIdleConnections() {
+	t.direct.CloseIdleConnections()
+	t.proxied.CloseIdleConnections()
 }
 
 // subscriptionProxy is the host's proxy setting: the proxy is the operator's and does the
-// dialling, so a proxied fetch goes through it as the default transport did.
+// dialling, so a proxied hop goes through it while direct hops stay SSRF-guarded.
 var subscriptionProxy = http.ProxyFromEnvironment
 
-var proxiedSubscriptionHTTPClient = &http.Client{
-	Timeout: 6 * time.Second,
-	Transport: &http.Transport{
-		Proxy:                  func(r *http.Request) (*url.URL, error) { return subscriptionProxy(r) },
-		TLSHandshakeTimeout:    5 * time.Second,
-		MaxResponseHeaderBytes: 64 << 10,
-		IdleConnTimeout:        90 * time.Second,
+// The provider picks every redirect target, so each hop is resolved, checked and dialed by
+// the SSRF guard unless the host's proxy covers that hop; headers are bounded like the body.
+var subscriptionHTTPClient = &http.Client{
+	Timeout: subscriptionFetchTimeout,
+	Transport: &ssrfAwareProxyTransport{
+		direct: &http.Transport{
+			DialContext:            netsafe.SSRFGuardedDialContext,
+			TLSHandshakeTimeout:    5 * time.Second,
+			MaxResponseHeaderBytes: 64 << 10,
+			IdleConnTimeout:        90 * time.Second,
+		},
+		proxied: &http.Transport{
+			Proxy:                  resolvedProxyFromContext,
+			TLSHandshakeTimeout:    5 * time.Second,
+			MaxResponseHeaderBytes: 64 << 10,
+			IdleConnTimeout:        90 * time.Second,
+		},
 	},
-}
-
-// subscriptionClientFor picks the proxied client when the host's proxy setting covers req.
-func subscriptionClientFor(req *http.Request) *http.Client {
-	if proxyURL, err := subscriptionProxy(req); err == nil && proxyURL != nil {
-		return proxiedSubscriptionHTTPClient
-	}
-	return subscriptionHTTPClient
 }
 
 // operatorChosePrivateHost reports a URL naming a private address itself: the operator picked
@@ -79,6 +105,7 @@ type subscriptionCacheEntry struct {
 type subscriptionFetch struct {
 	done  chan struct{}
 	links []string
+	err   error
 }
 
 var subscriptionCache = struct {
@@ -90,12 +117,9 @@ var subscriptionCache = struct {
 	inflight: make(map[string]*subscriptionFetch),
 }
 
-// subscriptionFetchResult reports whether this caller performed the network
-// fetch, so only it records status and cache hits stay read-only.
 type subscriptionFetchResult struct {
-	links   []string
-	fetched bool
-	err     error
+	links []string
+	err   error
 }
 
 // fetchSubscriptionLinks returns the share links contained in a remote
@@ -103,6 +127,16 @@ type subscriptionFetchResult struct {
 // last cached value (if present) or nil — never an error, so the rest of the
 // client's subscription still renders.
 func fetchSubscriptionLinks(rawURL string) subscriptionFetchResult {
+	return fetchSubscriptionLinksContext(context.Background(), rawURL)
+}
+
+func fetchSubscriptionLinksContext(ctx context.Context, rawURL string) subscriptionFetchResult {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return subscriptionFetchResult{err: err}
+	}
 	rawURL = strings.TrimSpace(rawURL)
 	if rawURL == "" {
 		return subscriptionFetchResult{}
@@ -114,35 +148,55 @@ func fetchSubscriptionLinks(rawURL string) subscriptionFetchResult {
 		subscriptionCache.Unlock()
 		return subscriptionFetchResult{links: cached.links}
 	}
-	if fetch, waiting := subscriptionCache.inflight[rawURL]; waiting {
-		subscriptionCache.Unlock()
-		<-fetch.done
-		return subscriptionFetchResult{links: fetch.links}
+	fetch, waiting := subscriptionCache.inflight[rawURL]
+	if !waiting {
+		fetch = &subscriptionFetch{done: make(chan struct{})}
+		subscriptionCache.inflight[rawURL] = fetch
 	}
-	fetch := &subscriptionFetch{done: make(chan struct{})}
-	subscriptionCache.inflight[rawURL] = fetch
 	subscriptionCache.Unlock()
-	defer func() {
-		subscriptionCache.Lock()
-		close(fetch.done)
-		delete(subscriptionCache.inflight, rawURL)
-		subscriptionCache.Unlock()
-	}()
 
-	links, err := doFetchSubscriptionLinks(rawURL)
-	if err != nil {
-		if ok {
-			fetch.links = cached.links
+	if !waiting {
+		common.GoRecover("external-subscription-fetch", func() {
+			var links []string
+			var err error
+			defer func() {
+				subscriptionCache.Lock()
+				fetch.links = links
+				fetch.err = err
+				delete(subscriptionCache.inflight, rawURL)
+				close(fetch.done)
+				subscriptionCache.Unlock()
+			}()
+			fetchCtx, cancel := context.WithTimeout(context.Background(), subscriptionFetchTimeout)
+			defer cancel()
+			links, err = doFetchSubscriptionLinksContext(fetchCtx, rawURL)
+			// Record the shared attempt before releasing the flight. Its status
+			// belongs to the provider request, even after every caller has left.
+			statusCtx, cancelStatus := context.WithTimeout(context.Background(), subscriptionStatusTimeout)
+			defer cancelStatus()
+			recordExternalSubscriptionFetchContext(statusCtx, rawURL, err)
+			if err != nil {
+				if ok {
+					links = cached.links
+				}
+				return
+			}
+			subscriptionCache.Lock()
+			subscriptionCache.m[rawURL] = subscriptionCacheEntry{links: links, fetchedAt: time.Now()}
+			trimSubscriptionCacheLocked(rawURL)
+			subscriptionCache.Unlock()
+		})
+	}
+
+	select {
+	case <-fetch.done:
+		if err := ctx.Err(); err != nil {
+			return subscriptionFetchResult{err: err}
 		}
-		return subscriptionFetchResult{links: fetch.links, fetched: true, err: err}
+		return subscriptionFetchResult{links: fetch.links, err: fetch.err}
+	case <-ctx.Done():
+		return subscriptionFetchResult{err: ctx.Err()}
 	}
-
-	subscriptionCache.Lock()
-	subscriptionCache.m[rawURL] = subscriptionCacheEntry{links: links, fetchedAt: time.Now()}
-	trimSubscriptionCacheLocked(rawURL)
-	subscriptionCache.Unlock()
-	fetch.links = links
-	return subscriptionFetchResult{links: links, fetched: true}
 }
 
 func trimSubscriptionCacheLocked(keep string) {
@@ -165,18 +219,28 @@ func trimSubscriptionCacheLocked(keep string) {
 	}
 }
 
-// recordExternalSubscriptionFetch stamps status on every row holding this URL,
-// keyed by value because row ids churn on save and the cache is per URL.
-func recordExternalSubscriptionFetch(rawURL string, fetchErr error) {
+// recordExternalSubscriptionFetchContext stamps status on every row holding this URL.
+// Row IDs churn on save, while the cache and fetch status use the URL as their key.
+func recordExternalSubscriptionFetchContext(ctx context.Context, rawURL string, fetchErr error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return
+	}
 	rawURL = strings.TrimSpace(rawURL)
 	if rawURL == "" {
 		return
 	}
+	db := database.GetDB()
+	if db == nil {
+		return
+	}
 	lastFetchError := ""
 	if fetchErr != nil {
-		lastFetchError = common.TruncateStatusText(service.WithoutRequestURL(fetchErr).Error())
+		lastFetchError = common.TruncateStatusText(netsafe.WithoutRequestURL(fetchErr).Error())
 	}
-	if err := database.GetDB().
+	if err := db.WithContext(ctx).
 		Model(&model.ClientExternalLink{}).
 		Where("kind = ? AND value = ?", model.ExternalLinkKindSubscription, rawURL).
 		Updates(map[string]any{
@@ -188,22 +252,33 @@ func recordExternalSubscriptionFetch(rawURL string, fetchErr error) {
 }
 
 func doFetchSubscriptionLinks(rawURL string) ([]string, error) {
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, rawURL, nil)
+	return doFetchSubscriptionLinksContext(context.Background(), rawURL)
+}
+
+func doFetchSubscriptionLinksContext(ctx context.Context, rawURL string) ([]string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
-		return nil, service.WithoutRequestURL(err)
+		return nil, netsafe.WithoutRequestURL(err)
 	}
 	// A provider on the operator's own network is fetched; the hops a public provider picks by
 	// redirecting stay held to public addresses.
 	req = req.WithContext(netsafe.ContextWithAllowPrivate(req.Context(), operatorChosePrivateHost(req.URL)))
 	// Some providers gate the link body on a known client User-Agent.
-	req.Header.Set("User-Agent", externalSubUserAgent())
+	req.Header.Set("User-Agent", externalSubUserAgentContext(ctx))
 	// A 3x-ui donor with an HWID limit answers 404 when the header is empty (#6559).
-	if hwid := service.ExternalSubscriptionHwid(); hwid != "" {
+	hwid, err := service.ExternalSubscriptionHwidContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if hwid != "" {
 		req.Header.Set("X-HWID", hwid)
 	}
-	resp, err := subscriptionClientFor(req).Do(req)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	resp, err := subscriptionHTTPClient.Do(req)
 	if err != nil {
-		return nil, service.WithoutRequestURL(err)
+		return nil, netsafe.WithoutRequestURL(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
@@ -236,6 +311,23 @@ func externalSubUserAgent() string {
 		return service.DefaultExternalSubUserAgent
 	}
 	ua, err := (&service.SettingService{}).GetExternalSubUserAgent()
+	if err != nil {
+		return service.DefaultExternalSubUserAgent
+	}
+	return ua
+}
+
+func externalSubUserAgentContext(ctx context.Context) string {
+	if ctx == nil {
+		return externalSubUserAgent()
+	}
+	if err := ctx.Err(); err != nil {
+		return service.DefaultExternalSubUserAgent
+	}
+	if database.GetDB() == nil {
+		return service.DefaultExternalSubUserAgent
+	}
+	ua, err := (&service.SettingService{}).GetExternalSubUserAgentWithContext(ctx)
 	if err != nil {
 		return service.DefaultExternalSubUserAgent
 	}

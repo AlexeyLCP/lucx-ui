@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -173,13 +174,15 @@ func (t *Tgbot) screenClientLinks(chatID int64, email string) {
 		body += t.I18nBot("tgbot.messages.jsonURL", "URL=="+subJSON)
 	}
 	body += t.I18nBot("tgbot.messages.refreshedOn", "Time=="+time.Now().Format("2006-01-02 15:04:05"))
-	rows := [][]telego.InlineKeyboardButton{
-		tu.InlineKeyboardRow(t.btn("tgbot.buttons.individualLinks", t.encodeQuery("client_individual_links "+email))),
-		// LUCX-HOOK: label covers AWG .conf download + classic QR for other protos
-		tu.InlineKeyboardRow(
-			t.btn("tgbot.buttons.getOneConfig", t.encodeQuery("client_one_link "+email)),
-			tu.InlineKeyboardButton(t.I18nBot("tgbot.buttons.qrCode")+" / .conf").WithCallbackData(t.encodeQuery("client_qr_links "+email)),
-		),
+	qrButton := t.btn("tgbot.buttons.qrCode", t.encodeQuery("client_qr_links "+email))
+	// LUCX-HOOK: label covers AWG .conf download + classic QR for other protos
+	qrConfButton := tu.InlineKeyboardButton(t.I18nBot("tgbot.buttons.qrCode") + " / .conf").WithCallbackData(t.encodeQuery("client_qr_links " + email))
+	rows := [][]telego.InlineKeyboardButton{tu.InlineKeyboardRow(qrButton)}
+	if !t.configsWithheldFrom(chatID, email) {
+		rows = [][]telego.InlineKeyboardButton{
+			tu.InlineKeyboardRow(t.btn("tgbot.buttons.individualLinks", t.encodeQuery("client_individual_links "+email))),
+			tu.InlineKeyboardRow(t.btn("tgbot.buttons.getOneConfig", t.encodeQuery("client_one_link "+email)), qrConfButton),
+		}
 	}
 	// The client card is admin-only; a client's own usage is already above.
 	if own == nil {
@@ -198,7 +201,7 @@ func (t *Tgbot) screenIndividualLinks(chatID int64, email string) {
 		t.sendNotice(chatID, t.I18nBot("tgbot.answers.errorOperation"))
 		return
 	}
-	links, err := t.clientSubLinks(email, subURL)
+	links, err := t.clientSubLinks(chatID, email, subURL)
 	if err != nil || len(links) == 0 {
 		t.sendNotice(chatID, t.I18nBot("tgbot.noResult"))
 		return
@@ -228,13 +231,14 @@ func (t *Tgbot) screenClientQR(chatID int64, email string) {
 	}
 	body := t.clientScreenBody(email, t.I18nBot("tgbot.answers.qrCodeForClient", "Email=="+email))
 	body += t.I18nBot("tgbot.messages.subURL", "URL=="+subURL)
-	rows := [][]telego.InlineKeyboardButton{
-		tu.InlineKeyboardRow(t.btn("tgbot.buttons.individualLinks", t.encodeQuery("client_individual_links "+email))),
-		t.backRow(),
+	rows := [][]telego.InlineKeyboardButton{t.backRow()}
+	if !t.configsWithheldFrom(chatID, email) {
+		rows = slices.Insert(rows, 0,
+			tu.InlineKeyboardRow(t.btn("tgbot.buttons.individualLinks", t.encodeQuery("client_individual_links "+email))))
 	}
 	// One picture carrying every code the bot once sent as separate documents;
 	// tiles carry no text (they are scanned), so the caption legend numbers them.
-	codes := t.subscriptionQRCodes(email, subURL)
+	codes := t.subscriptionQRCodes(chatID, email, subURL)
 	if len(codes) == 0 {
 		t.sendNotice(chatID, t.I18nBot("tgbot.answers.errorOperation"))
 		return
@@ -266,9 +270,13 @@ func (t *Tgbot) renderPickerOnClient(chatID int64, email string, picker [][]tele
 // renderDraftPicker redraws the add-client draft with a value picker's rows
 // appended: the wizard's own card stays visible while a value is chosen.
 func (t *Tgbot) renderDraftPicker(chatID int64, draft *clientDraft, picker [][]telego.InlineKeyboardButton) {
-	rows := append([][]telego.InlineKeyboardButton{}, t.getCommonClientButtons(draft)...)
+	t.renderDraftPickerWithSnapshot(chatID, draft, picker, t.resolveDraftFlow(draft.receiverInboundIDs))
+}
+
+func (t *Tgbot) renderDraftPickerWithSnapshot(chatID int64, draft *clientDraft, picker [][]telego.InlineKeyboardButton, snap draftFlowSnapshot) {
+	rows := append([][]telego.InlineKeyboardButton{}, t.getCommonClientButtonsWithSnapshot(draft, snap)...)
 	rows = append(rows, picker...)
-	t.renderScreen(chatID, t.newScreen("wizard", t.BuildClientDraftMessage(draft), rows...))
+	t.renderScreen(chatID, t.newScreen("wizard", t.buildClientDraftMessage(draft, snap), rows...))
 }
 
 // adoptScreen marks the message the user is looking at as this chat's screen,
@@ -313,7 +321,8 @@ func (t *Tgbot) sendNoticeNoKeyboard(chatID int64, text string) {
 // wizardPrompt asks for a text value on the draft screen itself: the wizard owns
 // one message, so the question replaces the card; the reply keyboard is untouched.
 func (t *Tgbot) wizardPrompt(chatID int64, draft *clientDraft, prompt string) {
-	rows := append([][]telego.InlineKeyboardButton{}, t.getCommonClientButtons(draft)...)
+	snap := t.resolveDraftFlow(draft.receiverInboundIDs)
+	rows := append([][]telego.InlineKeyboardButton{}, t.getCommonClientButtonsWithSnapshot(draft, snap)...)
 	rows = append(rows, tu.InlineKeyboardRow(t.btn("tgbot.buttons.use_default", "add_client_default_info")))
 	t.renderScreen(chatID, t.newScreen("wizard", prompt, rows...))
 }
@@ -321,10 +330,11 @@ func (t *Tgbot) wizardPrompt(chatID int64, draft *clientDraft, prompt string) {
 // wizardInvalidInput redraws the draft with a rejection hint: the wizard keeps
 // ONE message, so a retry does not stack a hint under a stale card.
 func (t *Tgbot) wizardInvalidInput(chatID int64, draft *clientDraft) {
-	rows := append([][]telego.InlineKeyboardButton{}, t.getCommonClientButtons(draft)...)
+	snap := t.resolveDraftFlow(draft.receiverInboundIDs)
+	rows := append([][]telego.InlineKeyboardButton{}, t.getCommonClientButtonsWithSnapshot(draft, snap)...)
 	rows = append(rows, tu.InlineKeyboardRow(t.btn("tgbot.buttons.use_default", "add_client_default_info")))
 	t.renderScreen(chatID, t.newScreen("wizard",
-		t.BuildClientDraftMessage(draft)+"\n\n"+t.I18nBot("tgbot.messages.incorrect_input"), rows...))
+		t.buildClientDraftMessage(draft, snap)+"\n\n"+t.I18nBot("tgbot.messages.incorrect_input"), rows...))
 }
 
 // screenInviteLink draws the invite link of a client as instructions plus the

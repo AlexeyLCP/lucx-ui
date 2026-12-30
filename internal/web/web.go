@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/amneziawgkern"
@@ -72,6 +73,10 @@ var startTime = time.Now()
 
 // A scheduler reload must retain the unacknowledged sample and its collector baselines.
 var xrayTrafficJob = job.NewXrayTrafficJob()
+
+func init() {
+	service.SetOutgoingTrafficCollector(xrayTrafficJob.CollectOutgoingCore)
+}
 
 // cronPanicLogger adapts the package logger to cron's Printf-style logger so a
 // panicking scheduled job is recovered and logged instead of crashing the panel.
@@ -145,6 +150,9 @@ type Server struct {
 
 	bus                  *eventbus.Bus
 	cron                 *cron.Cron
+	cronGuard            *cronClockGuard
+	nodeTrafficJob       *job.NodeTrafficSyncJob
+	nodeHeartbeatJob     *job.NodeHeartbeatJob
 	discordNotifyEntryID cron.EntryID
 	wechatNotifyEntryID  cron.EntryID
 	cpuAlarmEntryID      cron.EntryID
@@ -173,7 +181,7 @@ func NewServer(subLinkProvider service.SubLinkProvider) *Server {
 const panelMaxRequestBodyBytes = 10 << 20 // 10 MiB
 
 // panelMaxBodyBytesMiddleware caps panel request bodies while exempting large
-// DB restore, plugin ZIP, and tunnel/sidecar upload endpoints.
+// DB restore, plugin ZIP, tunnel/sidecar upload, and inbound-move staging endpoints.
 func panelMaxBodyBytesMiddleware() gin.HandlerFunc {
 	return middleware.MaxBodyBytes(panelMaxRequestBodyBytes,
 		"/panel/api/server/importDB",
@@ -197,11 +205,24 @@ func panelMaxBodyBytesMiddleware() gin.HandlerFunc {
 		"/panel/api/sidecar-outbounds/upload/naive",
 		"/panel/api/sidecar-outbounds/upload/mieru",
 		"/panel/api/sidecar-outbounds/upload/trusttunnel",
+		runtime.InboundMovePeerPath+"/apply",
+		runtime.InboundMovePeerPath+"/preflight",
 	)
 }
 
 // initRouter initializes Gin, registers middleware, templates, static
 // assets, controllers and returns the configured engine.
+func gateDatabaseJob(next cron.Job) cron.Job {
+	return cron.FuncJob(func() {
+		end, ok := service.BeginDatabaseWork()
+		if !ok {
+			return
+		}
+		defer end()
+		next.Run()
+	})
+}
+
 func (s *Server) initRouter() (*gin.Engine, error) {
 	if config.IsDebug() {
 		gin.SetMode(gin.DebugMode)
@@ -215,6 +236,7 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 	directHTTPS := s.settingService.DirectHTTPSConfigured()
 	sendHSTS := directHTTPS && !config.IsSkipHSTS()
 	engine.Use(middleware.SecurityHeadersMiddleware(sendHSTS))
+	engine.Use(middleware.DatabaseWork(service.BeginDatabaseWork))
 
 	// Cap request bodies on state-changing requests so a stolen session/API
 	// token or a buggy client can't force large allocations or long DB
@@ -232,7 +254,11 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 	}
 
 	if webDomain != "" {
-		engine.Use(middleware.DomainValidatorMiddleware(webDomain))
+		trustedProxyCIDRs := service.DefaultTrustedProxyCIDRs
+		if value, err := s.settingService.GetTrustedProxyCIDRs(); err == nil && strings.TrimSpace(value) != "" {
+			trustedProxyCIDRs = value
+		}
+		engine.Use(middleware.DomainValidatorMiddleware(webDomain, trustedProxyCIDRs))
 	}
 
 	secret, err := s.settingService.GetSecret()
@@ -245,6 +271,8 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 		return nil, err
 	}
 	assetsBasePath := basePath + "assets/"
+	engine.Use(controller.CaptureInboundPeerExportWriter(basePath))
+	engine.Use(controller.CaptureInstallXrayWriter(basePath))
 	// The bundles are served below from a gzip copy made once per file: compressing them
 	// per request lets every stalled download pin its own compressor until WriteTimeout.
 	engine.Use(gzip.Gzip(gzip.DefaultCompression, gzip.WithExcludedPaths([]string{assetsBasePath})))
@@ -375,7 +403,15 @@ const (
 	// stacks overlapping samplers; subscribers rate-limit alerts to 1/min anyway.
 	cadenceCPUAlarm    = "@every 1m"
 	cadenceMemoryAlarm = "@every 1m"
+	// On the quarter of the hour, as job.TrafficResetStep asks.
+	cadenceTrafficResets = "0 */15 * * * *"
 )
+
+func (s *Server) alignResetZones() {
+	if err := (&service.InboundService{}).AlignResetZones(); err != nil {
+		logger.Warning("give the nodes' reset schedules this panel's time zone:", err)
+	}
+}
 
 // startTask schedules background jobs (Xray checks, traffic jobs, cron
 // jobs) which the panel relies on for periodic maintenance and monitoring.
@@ -386,6 +422,12 @@ func (s *Server) startTask(restartXray bool, loc *time.Location) {
 			logger.Warning("start xray failed:", err)
 		}
 	}
+	s.alignResetZones()
+	// At once, for a period that began while the panel was down, and before a node reports what it did then.
+	resetJob := job.NewPeriodicTrafficResetJob(loc)
+	common.GoRecover("missed-traffic-resets", gateDatabaseJob(resetJob).Run)
+	_, _ = s.cron.AddJob(cadenceTrafficResets, resetJob)
+
 	// Check whether xray is running every second
 	_, _ = s.cron.AddJob(cadenceXrayRunning, job.NewCheckXrayRunningJob())
 
@@ -394,50 +436,63 @@ func (s *Server) startTask(restartXray bool, loc *time.Location) {
 		s.xrayService.ApplyPendingRestart()
 	})
 
-	go func() {
-		time.Sleep(time.Second * 5)
-		_, _ = s.cron.AddJob(cadenceXrayTraffic, xrayTrafficJob)
-	}()
+	s.startXrayTraffic(xrayTrafficJob)
 
 	// Reconcile mtproto (mtg) sidecars and scrape their traffic
 	mtJob := job.NewMtprotoJob()
 	_, _ = s.cron.AddJob(cadenceMtproto, mtJob)
-	go mtJob.Run()
+	go gateDatabaseJob(mtJob).Run()
 	// LUCX-HOOK: Reconcile AWG kernel-interface sidecars and scrape their traffic
 	awgJob := job.NewAwgJob()
 	_, _ = s.cron.AddJob(cadenceAwg, awgJob)
-	go awgJob.Run()
+	go gateDatabaseJob(awgJob).Run()
 	kernelWGJob := job.NewKernelWireguardJob()
 	_, _ = s.cron.AddJob(cadenceAwg, kernelWGJob)
-	go kernelWGJob.Run()
+	go gateDatabaseJob(kernelWGJob).Run()
 	// END LUCX-HOOK
 	// LUCX-HOOK: Reconcile tunnel sidecars (NaiveProxy caddy) and revive crashes
 	tunnelJob := job.NewTunnelJob()
 	_, _ = s.cron.AddJob(cadenceTunnel, tunnelJob)
-	go tunnelJob.Run()
+	go gateDatabaseJob(tunnelJob).Run()
 	// END LUCX-HOOK
 	// LUCX-HOOK: Scanner guard — re-ensure ipset INPUT rules (they die with
 	// iptables flush / reboot) and refresh the blocklists on cadence.
 	scanguardJob := job.NewScanguardJob()
 	_, _ = s.cron.AddJob(cadenceScanguard, scanguardJob)
-	go scanguardJob.Run()
+	go gateDatabaseJob(scanguardJob).Run()
 	// END LUCX-HOOK
 
 	// Reconcile embedded AmneziaWG interfaces; traffic rides Xray's own stats
 	amneziawgJob := job.NewAmneziaWGJob()
 	_, _ = s.cron.AddJob(cadenceAmneziaWG, amneziawgJob)
-	go amneziawgJob.Run()
+	go gateDatabaseJob(amneziawgJob).Run()
 
 	tuicJob := job.NewTuicJob()
 	_, _ = s.cron.AddJob(cadenceTuic, tuicJob)
-	go tuicJob.Run()
+	go gateDatabaseJob(tuicJob).Run()
 
 	// check client ips from log file every 10 sec
 	_, _ = s.cron.AddJob(cadenceClientIPScan, job.NewCheckClientIpJob())
 
-	_, _ = s.cron.AddJob(cadenceNodeHeartbeat, job.NewNodeHeartbeatJob())
+	s.nodeHeartbeatJob = job.NewNodeHeartbeatJob()
+	_, _ = s.cron.AddJob(cadenceNodeHeartbeat, s.nodeHeartbeatJob)
 
-	_, _ = s.cron.AddJob(cadenceNodeTraffic, job.NewNodeTrafficSyncJob())
+	s.nodeTrafficJob = job.NewNodeTrafficSyncJob()
+	_, _ = s.cron.AddJob(cadenceNodeTraffic, s.nodeTrafficJob)
+
+	// The cadence is the job's own period: its window counts checks, not seconds.
+	_, _ = s.cron.AddJob("@every "+job.ClientTrafficAlertPeriod.String(), job.NewClientTrafficAlertJob())
+	_, _ = s.cron.AddJob("@every "+job.SubLeakAlertPeriod.String(), job.NewSubLeakAlertJob())
+	var moveRunning atomic.Bool
+	_, _ = s.cron.AddFunc("@every 2s", func() {
+		if !moveRunning.CompareAndSwap(false, true) {
+			return
+		}
+		defer moveRunning.Store(false)
+		if err := service.RunOneDisabledInboundMove(s.ctx); err != nil && s.ctx.Err() == nil {
+			logger.Warning("Inbound move paused:", err)
+		}
+	})
 
 	// Outbound subscription auto-refresh (respects per-sub updateInterval)
 	_, _ = s.cron.AddJob(cadenceOutboundSub, job.NewOutboundSubscriptionJob())
@@ -449,7 +504,8 @@ func (s *Server) startTask(restartXray bool, loc *time.Location) {
 	// latency-sensitive subscription request path.
 	remoteRoutingJob := job.NewRemoteRoutingJob()
 	_, _ = s.cron.AddJob(cadenceRemoteRouting, remoteRoutingJob)
-	common.GoRecover("remote-routing-warm", remoteRoutingJob.Run)
+	common.GoRecover("remote-routing-warm", gateDatabaseJob(remoteRoutingJob).Run)
+	_, _ = s.cron.AddJob("@every "+job.PostgresClientsBloatCheckInterval.String(), job.NewPostgresClientsBloatJob(s.ctx))
 
 	// check client ips from log file every day
 	_, _ = s.cron.AddJob("@daily", job.NewClearLogsJob())
@@ -460,15 +516,7 @@ func (s *Server) startTask(restartXray bool, loc *time.Location) {
 	_, _ = s.cron.AddJob("@hourly", job.NewWarpIpJob())
 	_, _ = s.cron.AddJob(cadenceRealityWatch, job.NewRealityWatchJob())
 
-	// Inbound traffic reset jobs
-	// Run every hour
-	_, _ = s.cron.AddJob("@hourly", job.NewPeriodicTrafficResetJob("hourly", loc))
-	// Run once a day, midnight
-	_, _ = s.cron.AddJob("@daily", job.NewPeriodicTrafficResetJob("daily", loc))
-	// Run once a week, midnight between Sat/Sun
-	_, _ = s.cron.AddJob("@weekly", job.NewPeriodicTrafficResetJob("weekly", loc))
-	// Check monthly reset days at midnight
-	_, _ = s.cron.AddJob("@daily", job.NewPeriodicTrafficResetJob("monthly", loc))
+	_, _ = s.cron.AddFunc(cadenceTrafficResets, s.alignResetZones)
 
 	// LDAP sync scheduling
 	if ldapEnabled, _ := s.settingService.GetLdapEnable(); ldapEnabled {
@@ -509,6 +557,11 @@ func (s *Server) startTask(restartXray bool, loc *time.Location) {
 			job.NewMemoryReleaseJob().Run()
 		}()
 	}
+}
+
+// startXrayTraffic registers periodic traffic polling immediately without the legacy 5s sleep.
+func (s *Server) startXrayTraffic(trafficJob cron.Job) {
+	_, _ = s.cron.AddJob(cadenceXrayTraffic, trafficJob)
 }
 
 // cpuAlarmWanted reports whether any notifier is configured to receive cpu.high
@@ -634,9 +687,11 @@ func (s *Server) start(restartXray bool, startTgBot bool) (err error) {
 		cron.WithChain(
 			cron.SkipIfStillRunning(cron.DiscardLogger),
 			cron.Recover(cron.PrintfLogger(cronPanicLogger{})),
+			gateDatabaseJob,
 		),
 	)
 	s.cron.Start()
+	s.cronGuard = startCronClockGuard(s.ctx, s.cron)
 
 	// Wire the inbound-runtime manager once so InboundService can route
 	// add/update/delete to either the local xray or a remote node panel.
@@ -738,6 +793,7 @@ func (s *Server) start(restartXray bool, startTgBot bool) (err error) {
 
 	// Create event bus before startTask so jobs can use it
 	s.bus = eventbus.New(eventbus.DefaultBufferSize)
+	service.SetServerContext(s.ctx)
 	service.SetEventBus(s.bus)
 	job.EventBus = s.bus
 	tgbot.EventBus = s.bus
@@ -783,21 +839,21 @@ func (s *Server) start(restartXray bool, startTgBot bool) (err error) {
 	// Register email subscriber (always — it checks smtpEnable at runtime)
 	emailService := email.NewEmailService(s.settingService)
 	emailSub := email.NewSubscriber(s.settingService, emailService)
-	s.bus.Subscribe("email-notifier", emailSub.HandleEvent)
+	s.bus.SubscribeAlerts("email-notifier", emailSub.HandleEvent)
 
 	// Wire email service to controller for test endpoint
 	controller.SetEmailService(emailService)
 
 	s.wechatService = wechat.NewService(s.settingService)
 	wechatSub := wechat.NewSubscriber(s.settingService, s.wechatService)
-	s.bus.Subscribe("wechat-notifier", wechatSub.HandleEvent)
+	s.bus.SubscribeAlerts("wechat-notifier", wechatSub.HandleEvent)
 	controller.SetWechatService(s.wechatService)
 	controller.SetReloadWechatFunc(s.reloadWechatJobs)
 
 	// Register discord subscriber (always — it checks discordBotEnable at runtime)
 	s.discordService = discord.NewDiscordService(s.settingService)
 	discordSub := discord.NewSubscriber(s.settingService, s.discordService)
-	s.bus.Subscribe("discord-notifier", discordSub.HandleEvent)
+	s.bus.SubscribeAlerts("discord-notifier", discordSub.HandleEvent)
 
 	// Wire discord service to controller for test endpoint
 	controller.SetDiscordService(s.discordService)
@@ -873,7 +929,7 @@ func (s *Server) start(restartXray bool, startTgBot bool) (err error) {
 			return
 		}
 		if s.bus != nil {
-			s.bus.Subscribe("tg-notifier", s.tgbotService.HandleEvent)
+			s.bus.SubscribeAlerts("tg-notifier", s.tgbotService.HandleEvent)
 		}
 	})
 
@@ -885,7 +941,7 @@ func (s *Server) start(restartXray bool, startTgBot bool) (err error) {
 			tgBot := s.tgbotService.NewTgbot()
 			_ = tgBot.Start(i18nFS)
 			// Subscribe Telegram notifications for event bus
-			s.bus.Subscribe("tg-notifier", s.tgbotService.HandleEvent)
+			s.bus.SubscribeAlerts("tg-notifier", s.tgbotService.HandleEvent)
 		}
 	}
 
@@ -899,24 +955,52 @@ func (s *Server) start(restartXray bool, startTgBot bool) (err error) {
 
 // Stop gracefully shuts down the web server, stops Xray, cron jobs, and Telegram bot.
 func (s *Server) Stop() error {
-	return s.stop(true, true)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return s.stop(ctx, true, true)
 }
 
-func (s *Server) StopPanelOnly() error {
-	return s.stop(false, true)
+func (s *Server) StopPanelOnly(ctx context.Context) error {
+	return s.stop(ctx, false, true)
 }
 
-func (s *Server) stop(stopXray bool, stopTgBot bool) error {
+func (s *Server) stop(ctx context.Context, stopXray bool, stopTgBot bool) error {
 	s.cancel()
 	var err1 error
 	var err2 error
 	if s.httpServer != nil {
-		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
-		err1 = s.httpServer.Shutdown(shutdownCtx)
-		shutdownCancel()
+		err1 = runPanelStopPhase("http drain", func() error {
+			return s.httpServer.Shutdown(ctx)
+		})
+		service.ClearServerContext(s.ctx)
+		if err1 != nil && !stopXray {
+			return fmt.Errorf("drain old panel HTTP requests: %w", err1)
+		}
+	} else {
+		service.ClearServerContext(s.ctx)
 	}
-	if s.cron != nil {
-		<-s.cron.Stop().Done()
+	if s.cronGuard != nil {
+		_ = runPanelStopPhase("cron drain", func() error {
+			s.cronGuard.stop()
+			return nil
+		})
+	} else if s.cron != nil {
+		_ = runPanelStopPhase("cron drain", func() error {
+			<-s.cron.Stop().Done()
+			return nil
+		})
+	}
+	if s.nodeHeartbeatJob != nil {
+		_ = runPanelStopPhase("node heartbeat drain", func() error {
+			s.nodeHeartbeatJob.Close()
+			return nil
+		})
+	}
+	if s.nodeTrafficJob != nil {
+		_ = runPanelStopPhase("node traffic drain", func() error {
+			s.nodeTrafficJob.Close()
+			return nil
+		})
 	}
 	if stopXray {
 		tuic.GetManager().StopAll()
@@ -939,15 +1023,22 @@ func (s *Server) stop(stopXray bool, stopTgBot bool) error {
 		if err := s.xrayService.StopXrayFrom(service.XrayOriginPanelShutdown); err != nil && !errors.Is(err, service.ErrXrayNotRunning) {
 			err2 = common.Combine(err2, err)
 		}
+		if err := xrayTrafficJob.FlushStoppedTraffic(); err != nil {
+			logger.Warning("persist final Xray traffic on shutdown failed:", err)
+			err2 = common.Combine(err2, err)
+		}
 	}
 	// Before the bus: its Telegram notifier may sit in a send only StopBot ends.
 	if stopTgBot && s.tgbotService.IsRunning() {
 		s.tgbotService.Stop()
 	}
 	if s.bus != nil {
-		s.bus.Stop()
+		_ = runPanelStopPhase("event subscribers", func() error {
+			s.bus.Stop()
+			return nil
+		})
 	}
-	if err := service.PersistSystemMetrics(); err != nil {
+	if err := runPanelStopPhase("system metrics", service.PersistSystemMetrics); err != nil {
 		logger.Warning("persist system metrics on shutdown failed:", err)
 	}
 	if stopXray {
@@ -967,6 +1058,14 @@ func (s *Server) stop(stopXray bool, stopTgBot bool) error {
 		}
 	}
 	return common.Combine(err1, err2)
+}
+
+func runPanelStopPhase(name string, run func() error) error {
+	started := time.Now()
+	logger.Infof("panel stop phase=%s state=started", name)
+	err := run()
+	logger.Infof("panel stop phase=%s state=finished duration=%s error=%v", name, time.Since(started), err)
+	return err
 }
 
 // GetCtx returns the server's context for cancellation and deadline management.

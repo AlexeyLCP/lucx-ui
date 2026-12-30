@@ -1,27 +1,17 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, Divider, Modal, Space, Tabs, Tag, Tooltip } from 'antd';
+import { Button, Divider, Modal, Spin, Tabs, Tag, Tooltip } from 'antd';
 import { CopyOutlined, SyncOutlined, DeleteOutlined, DownloadOutlined } from '@ant-design/icons';
 
-import { HttpUtil, IntlUtil, SizeFormatter, ColorUtils, Wireguard } from '@/utils';
+import { HttpUtil, IntlUtil, SizeFormatter, ColorUtils } from '@/utils';
 import { activateOnKey } from '@/utils/a11y';
 import { Protocols } from '@/schemas/primitives';
 import { InfinityIcon } from '@/components/ui';
 import { useDatepicker } from '@/hooks/useDatepicker';
-import {
-  genAllLinks,
-  genAmneziaWGPeerConfigs,
-  genAmneziaWGPeerLinks,
-  genWireguardPeerConfigs,
-  genWireguardPeerLinks,
-  preferPublicHost,
-} from '@/lib/xray/inbound-link';
-import { inboundFromDb } from '@/lib/xray/inbound-from-db';
-// LUCX-HOOK: lucx protocol labels + sub links join the upstream host helpers
-import { hostLinksClosed, withHostEndpoints } from '@/lib/hosts/host-link';
-import { protocolLabel } from '@/lib/xray/protocol-label';
-import { buildSubLinks } from '@/lib/sub/links';
-// END LUCX-HOOK
+import { delayedDaysLabel } from '@/lib/clients/delayed-start';
+import { wireguardServerPublicKey } from '@/lib/xray/inbound-link';
+import MixedProxyLinks from './MixedProxyLinks';
+import { infoLinkInput, tunnelInfoOutputs } from './peerLinks';
 
 import {
   buildInboundInfo,
@@ -29,7 +19,6 @@ import {
   downloadText,
   formatIpInfo,
   hasShareLink,
-  isSingleCredTunnel,
   peerConfFileName,
   statsColor,
 } from './helpers';
@@ -43,6 +32,10 @@ export default function InboundInfoModal({
   onClose,
   dbInbound,
   clientIndex = 0,
+  peerOffset = 0,
+  peerTools,
+  feedback,
+  loading = false,
   expireDiff = 0,
   trafficDiff = 0,
   ipLimitEnable = false,
@@ -58,193 +51,29 @@ export default function InboundInfoModal({
   const [inbound, setInbound] = useState<InboundInfo | null>(null);
   const [clientSettings, setClientSettings] = useState<ClientSetting | null>(null);
   const [clientStats, setClientStats] = useState<ClientStats | null>(null);
-  const [links, setLinks] = useState<{ remark?: string; link: string }[]>([]);
-  const [wireguardConfigs, setWireguardConfigs] = useState<string[][]>([]);
-  const [wireguardLinks, setWireguardLinks] = useState<string[][]>([]);
-  const [amneziawgConfigs, setAmneziawgConfigs] = useState<string[][]>([]);
-  const [amneziawgLinks, setAmneziawgLinks] = useState<string[][]>([]);
+  const [peerConfigs, setPeerConfigs] = useState<string[][]>([]);
+  const [peerLinks, setPeerLinks] = useState<string[][]>([]);
   const [subLink, setSubLink] = useState('');
   const [subJsonLink, setSubJsonLink] = useState('');
-  const [subClashLink, setSubClashLink] = useState('');
-  const [subAwgLink, setSubAwgLink] = useState('');
-  const [subAwgVpnLink, setSubAwgVpnLink] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [clientIpsArray, setClientIpsArray] = useState<string[]>([]);
   const [clientIpsText, setClientIpsText] = useState('');
   const [activeTab, setActiveTab] = useState('client');
 
-  const loadClientIps = useCallback(async () => {
-    if (!clientStats?.email) return;
-    setRefreshing(true);
-    try {
-      const msg = await HttpUtil.post(
-        `/panel/api/clients/ips/${encodeURIComponent(clientStats.email)}`,
-      );
-      if (!msg?.success) {
-        setClientIpsText((msg?.obj as string) || 'No IP record');
-        setClientIpsArray([]);
-        return;
-      }
-      let ips: unknown = msg.obj;
-      if (typeof ips === 'string') {
-        try {
-          ips = JSON.parse(ips);
-        } catch {
-          setClientIpsText(String(ips));
-          setClientIpsArray([String(ips)]);
-          return;
-        }
-      }
-      if (ips && !Array.isArray(ips) && typeof ips === 'object') ips = [ips];
-      if (Array.isArray(ips) && ips.length > 0) {
-        const arr = (ips as unknown[]).map(formatIpInfo).filter(Boolean) as string[];
-        setClientIpsArray(arr);
-        setClientIpsText(arr.join(' | '));
-      } else {
-        setClientIpsArray([]);
-        setClientIpsText(String(ips || t('tgbot.noIpRecord')));
-      }
-    } finally {
-      setRefreshing(false);
-    }
-  }, [clientStats, t]);
-
-  const clearClientIps = useCallback(async () => {
-    if (!clientStats?.email) return;
-    const msg = await HttpUtil.post(
-      `/panel/api/clients/clearIps/${encodeURIComponent(clientStats.email)}`,
-    );
-    if (msg?.success) {
-      setClientIpsArray([]);
-      setClientIpsText(t('tgbot.noIpRecord'));
-    }
-  }, [clientStats, t]);
-
-  // The panel's contents are a pure function of the props, so they are adopted
-  // during render; only the IP lookup below stays asynchronous.
-  const [syncedProps, setSyncedProps] = useState<{
-    dbInbound: typeof dbInbound;
-    clientIndex: typeof clientIndex;
-    nodeAddress: typeof nodeAddress;
-    subSettings: typeof subSettings;
-    hosts: typeof hosts;
-    ipLimitEnable: typeof ipLimitEnable;
-  } | null>(null);
-  if (
-    open &&
-    dbInbound &&
-    (syncedProps === null ||
-      syncedProps.dbInbound !== dbInbound ||
-      syncedProps.clientIndex !== clientIndex ||
-      syncedProps.nodeAddress !== nodeAddress ||
-      syncedProps.subSettings !== subSettings ||
-      syncedProps.hosts !== hosts ||
-      syncedProps.ipLimitEnable !== ipLimitEnable)
-  ) {
-    setSyncedProps({ dbInbound, clientIndex, nodeAddress, subSettings, hosts, ipLimitEnable });
-    const info = buildInboundInfo(dbInbound);
-    setInbound(info);
-    setActiveTab(info.clients.length > 0 ? 'client' : 'inbound');
-
-    const idx = clientIndex ?? 0;
-    const clientSet = info.clients.length > 0 ? info.clients[idx] || null : null;
-    setClientSettings(clientSet);
-    const stats = clientSet
-      ? (dbInbound.clientStats || []).find((s) => s.email === clientSet.email) || null
-      : null;
-    setClientStats(stats);
-
-    const fallbackHostname = preferPublicHost(
-      window.location.hostname,
-      subSettings?.publicHost ?? '',
-    );
-    const baseInbound = inboundFromDb(dbInbound);
-    const inboundForLinks = withHostEndpoints(
-      baseInbound,
-      dbInbound.id,
-      hosts,
-      nodeAddress,
-      fallbackHostname,
-    );
-    if (hostLinksClosed(dbInbound.id, hosts)) {
-      setWireguardConfigs([]);
-      setWireguardLinks([]);
-      setAmneziawgConfigs([]);
-      setAmneziawgLinks([]);
-      setLinks([]);
-    } else if (info.protocol === Protocols.WIREGUARD) {
-      setWireguardConfigs(
-        genWireguardPeerConfigs({
-          inbound: inboundForLinks,
-          remark: dbInbound.remark,
-          hostOverride: nodeAddress,
-          fallbackHostname,
-        }),
-      );
-      setWireguardLinks(
-        genWireguardPeerLinks({
-          inbound: inboundForLinks,
-          remark: dbInbound.remark,
-          hostOverride: nodeAddress,
-          fallbackHostname,
-        }),
-      );
-      setAmneziawgConfigs([]);
-      setAmneziawgLinks([]);
-      setLinks([]);
-    } else if (info.protocol === Protocols.AMNEZIAWG) {
-      setAmneziawgConfigs(
-        genAmneziaWGPeerConfigs({
-          inbound: inboundForLinks,
-          remark: dbInbound.remark,
-          hostOverride: nodeAddress,
-          fallbackHostname,
-        }),
-      );
-      setAmneziawgLinks(
-        genAmneziaWGPeerLinks({
-          inbound: inboundForLinks,
-          remark: dbInbound.remark,
-          hostOverride: nodeAddress,
-          fallbackHostname,
-        }),
-      );
-      setWireguardConfigs([]);
-      setWireguardLinks([]);
-      setLinks([]);
-    } else {
-      setLinks(
-        genAllLinks({
-          inbound: inboundForLinks,
-          remark: dbInbound.remark,
-          client: (clientSet ?? {}) as Parameters<typeof genAllLinks>[0]['client'],
-          hostOverride: nodeAddress,
-          fallbackHostname,
-        }),
-      );
-      setWireguardConfigs([]);
-      setWireguardLinks([]);
-      setAmneziawgConfigs([]);
-      setAmneziawgLinks([]);
-    }
-
-    {
-      const L = buildSubLinks(subSettings, clientSet?.subId);
-      setSubLink(L.sub);
-      setSubJsonLink(L.json);
-      setSubClashLink(L.clash);
-      setSubAwgLink(L.amnezia);
-      setSubAwgVpnLink(L.amneziaVpn);
-    }
-
-    setClientIpsArray([]);
-    setClientIpsText('');
-
-    if (ipLimitEnable && (clientSet?.limitIp ?? 0) > 0 && stats?.email) {
-      const email = encodeURIComponent(stats.email);
-      void HttpUtil.post(`/panel/api/clients/ips/${email}`).then((msg) => {
+  const loadClientIps = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!clientStats?.email) return;
+      setRefreshing(true);
+      try {
+        const msg = await HttpUtil.post(
+          `/panel/api/clients/ips/${encodeURIComponent(clientStats.email)}`,
+          undefined,
+          { signal },
+        );
+        if (signal?.aborted) return;
         if (!msg?.success) {
           setClientIpsText((msg?.obj as string) || 'No IP record');
+          setClientIpsArray([]);
           return;
         }
         let ips: unknown = msg.obj;
@@ -263,11 +92,100 @@ export default function InboundInfoModal({
           setClientIpsArray(arr);
           setClientIpsText(arr.join(' | '));
         } else {
+          setClientIpsArray([]);
           setClientIpsText(String(ips || t('tgbot.noIpRecord')));
         }
-      });
+      } finally {
+        if (!signal?.aborted) setRefreshing(false);
+      }
+    },
+    [clientStats, t],
+  );
+
+  const clearClientIps = useCallback(async () => {
+    if (!clientStats?.email) return;
+    const msg = await HttpUtil.post(
+      `/panel/api/clients/clearIps/${encodeURIComponent(clientStats.email)}`,
+    );
+    if (msg?.success) {
+      setClientIpsArray([]);
+      setClientIpsText(t('tgbot.noIpRecord'));
     }
+  }, [clientStats, t]);
+
+  // The panel's contents are a pure function of the props, so they are adopted
+  // during render; only the IP lookup below stays asynchronous.
+  const [syncedProps, setSyncedProps] = useState<{
+    dbInbound: typeof dbInbound;
+    clientIndex: typeof clientIndex;
+    peerOffset: typeof peerOffset;
+    nodeAddress: typeof nodeAddress;
+    subSettings: typeof subSettings;
+    hosts: typeof hosts;
+    ipLimitEnable: typeof ipLimitEnable;
+  } | null>(null);
+  if (
+    open &&
+    dbInbound &&
+    (syncedProps === null ||
+      syncedProps.dbInbound !== dbInbound ||
+      syncedProps.clientIndex !== clientIndex ||
+      syncedProps.peerOffset !== peerOffset ||
+      syncedProps.nodeAddress !== nodeAddress ||
+      syncedProps.subSettings !== subSettings ||
+      syncedProps.hosts !== hosts ||
+      syncedProps.ipLimitEnable !== ipLimitEnable)
+  ) {
+    setSyncedProps({
+      dbInbound,
+      clientIndex,
+      peerOffset,
+      nodeAddress,
+      subSettings,
+      hosts,
+      ipLimitEnable,
+    });
+    const info = buildInboundInfo(dbInbound);
+    setInbound(info);
+    const tunnel = info.protocol === Protocols.WIREGUARD || info.protocol === Protocols.AMNEZIAWG;
+    setActiveTab(!tunnel && info.clients.length > 0 ? 'client' : 'inbound');
+
+    const idx = clientIndex ?? 0;
+    const clientSet = info.clients.length > 0 ? info.clients[idx] || null : null;
+    setClientSettings(clientSet);
+    const stats = clientSet
+      ? (dbInbound.clientStats || []).find((s) => s.email === clientSet.email) || null
+      : null;
+    setClientStats(stats);
+
+    const input = infoLinkInput(dbInbound, hosts, nodeAddress, subSettings?.publicHost, peerOffset);
+    const outputs = tunnelInfoOutputs(input);
+    setPeerConfigs(outputs.configs);
+    setPeerLinks(outputs.links);
+
+    if (clientSet?.subId) {
+      setSubLink((subSettings?.subURI || '') + clientSet.subId);
+      setSubJsonLink(
+        subSettings?.subJsonEnable ? (subSettings?.subJsonURI || '') + clientSet.subId : '',
+      );
+    } else {
+      setSubLink('');
+      setSubJsonLink('');
+    }
+
+    setClientIpsArray([]);
+    setClientIpsText('');
   }
+
+  useEffect(() => {
+    if (!open || !ipLimitEnable || !(clientSettings?.limitIp && clientSettings.limitIp > 0)) return;
+    const controller = new AbortController();
+    // Give the cleanup a chance to cancel a superseded request before it starts.
+    queueMicrotask(() => {
+      if (!controller.signal.aborted) void loadClientIps(controller.signal);
+    });
+    return () => controller.abort();
+  }, [open, ipLimitEnable, clientSettings?.limitIp, loadClientIps]);
 
   // The expiry tag colours against the current time; a state-backed clock keeps
   // render pure and still refreshes the tag while the modal stays open.
@@ -302,7 +220,7 @@ export default function InboundInfoModal({
   const isWireguard = !!dbInbound?.isWireguard;
   const wgSecretKey = inbound?.settings?.secretKey as string | undefined;
   const wgPubKey = useMemo(
-    () => (isWireguard ? Wireguard.derivePublicKey(wgSecretKey) : ''),
+    () => (isWireguard ? wireguardServerPublicKey(wgSecretKey) : ''),
     [isWireguard, wgSecretKey],
   );
 
@@ -321,10 +239,7 @@ export default function InboundInfoModal({
   const encryptionLabel = (inbound?.settings?.encryption as string) || '';
   const serverNameLabel = inbound?.serverName || '';
   const showClientTab = !!clientSettings;
-  const showSubscriptionTab = !!(
-    clientSettings?.subId &&
-    (subLink || subJsonLink || subClashLink || subAwgLink)
-  );
+  const showSubscriptionTab = !!(subSettings?.enable && clientSettings?.subId);
 
   if (!dbInbound || !inbound) {
     return (
@@ -334,7 +249,10 @@ export default function InboundInfoModal({
         title={t('pages.inbounds.inboundInfo')}
         footer={null}
         width={640}
-      />
+      >
+        {feedback}
+        {peerTools}
+      </Modal>
     );
   }
 
@@ -534,9 +452,7 @@ export default function InboundInfoModal({
                   {IntlUtil.formatDate(clientSettings!.expiryTime!, datepicker)}
                 </Tag>
               ) : (clientSettings?.expiryTime ?? 0) < 0 ? (
-                <Tag color="green">
-                  {clientSettings!.expiryTime! / -86400000} {t('day')}
-                </Tag>
+                <Tag color="green">{delayedDaysLabel(clientSettings!.expiryTime!)}</Tag>
               ) : (
                 <Tag color="purple">
                   <InfinityIcon />
@@ -564,28 +480,6 @@ export default function InboundInfoModal({
         </>
       )}
 
-      {hasShareLink(dbInbound.protocol) && links.length > 0 && (
-        <>
-          <Divider>{t('pages.inbounds.copyLink')}</Divider>
-          {links.map((link, idx) => (
-            <div key={idx} className="link-panel">
-              <div className="link-panel-header">
-                <Tag color="green">{link.remark || `Link ${idx + 1}`}</Tag>
-                <Tooltip title={t('copy')}>
-                  <Button
-                    size="small"
-                    icon={<CopyOutlined aria-hidden />}
-                    aria-label={t('copy')}
-                    onClick={() => copyText(link.link, t)}
-                  />
-                </Tooltip>
-              </div>
-              <code className="link-panel-text">{link.link}</code>
-            </div>
-          ))}
-        </>
-      )}
-
       {showSubscriptionTab && (
         <>
           <Divider>{t('subscription.title')}</Divider>
@@ -610,10 +504,10 @@ export default function InboundInfoModal({
               {subLink}
             </a>
           </div>
-          {subJsonLink && (
+          {subSettings?.subJsonEnable && subJsonLink && (
             <div className="link-panel">
               <div className="link-panel-header">
-                <Tag color="purple">JSON</Tag>
+                <Tag color="green">JSON</Tag>
                 <Tooltip title={t('copy')}>
                   <Button
                     size="small"
@@ -633,75 +527,6 @@ export default function InboundInfoModal({
               </a>
             </div>
           )}
-          {subClashLink && (
-            <div className="link-panel">
-              <div className="link-panel-header">
-                <Tag color="gold">CLASH</Tag>
-                <Tooltip title={t('copy')}>
-                  <Button
-                    size="small"
-                    icon={<CopyOutlined aria-hidden />}
-                    aria-label={t('copy')}
-                    onClick={() => copyText(subClashLink, t)}
-                  />
-                </Tooltip>
-              </div>
-              <a
-                href={subClashLink}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="link-panel-anchor"
-              >
-                {subClashLink}
-              </a>
-            </div>
-          )}
-          {subAwgLink && (
-            <div className="link-panel">
-              <div className="link-panel-header">
-                <Tag color="magenta">AMNEZIA</Tag>
-                <Tooltip title={t('copy')}>
-                  <Button
-                    size="small"
-                    icon={<CopyOutlined aria-hidden />}
-                    aria-label={t('copy')}
-                    onClick={() => copyText(subAwgLink, t)}
-                  />
-                </Tooltip>
-              </div>
-              <a
-                href={subAwgLink}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="link-panel-anchor"
-              >
-                {subAwgLink}
-              </a>
-            </div>
-          )}
-          {subAwgVpnLink && (
-            <div className="link-panel">
-              <div className="link-panel-header">
-                <Tag color="volcano">vpn://</Tag>
-                <Tooltip title={t('copy')}>
-                  <Button
-                    size="small"
-                    icon={<CopyOutlined aria-hidden />}
-                    aria-label={t('copy')}
-                    onClick={() => copyText(subAwgVpnLink, t)}
-                  />
-                </Tooltip>
-              </div>
-              <a
-                href={subAwgVpnLink}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="link-panel-anchor"
-              >
-                {subAwgVpnLink}
-              </a>
-            </div>
-          )}
         </>
       )}
     </>
@@ -713,7 +538,7 @@ export default function InboundInfoModal({
         <div className="info-row">
           <dt>{t('pages.inbounds.protocol')}</dt>
           <dd>
-            <Tag color="purple">{protocolLabel(dbInbound.protocol)}</Tag>
+            <Tag color="purple">{dbInbound.protocol}</Tag>
           </dd>
         </div>
         <div className="info-row">
@@ -1036,17 +861,13 @@ export default function InboundInfoModal({
           <div className="info-row">
             <dt>{t('pages.inbounds.info.auth')}</dt>
             <dd>
-              <Tag color={inbound.settings.auth === 'password' ? 'green' : 'orange'}>
-                {inbound.settings.auth as string}
-              </Tag>
+              <Tag>{inbound.settings.auth as string}</Tag>
             </dd>
           </div>
           <div className="info-row">
             <dt>UDP</dt>
             <dd>
-              <Tag color={inbound.settings.udp ? 'green' : 'red'}>
-                {inbound.settings.udp ? t('enabled') : t('disabled')}
-              </Tag>
+              <Tag>{inbound.settings.udp ? t('enabled') : t('disabled')}</Tag>
             </dd>
           </div>
           {(inbound.settings.ip as string) && (
@@ -1057,118 +878,16 @@ export default function InboundInfoModal({
               </dd>
             </div>
           )}
-          {inbound.settings.auth === 'password' && Array.isArray(inbound.settings.accounts) && (
-            <>
-              {(inbound.settings.accounts as { user: string; pass: string }[]).map(
-                (account, idx) => (
-                  <div key={idx} className="info-row">
-                    <dt>
-                      {t('username')} #{idx + 1}
-                    </dt>
-                    <dd className="account-row">
-                      <Tag color="green" className="value-tag">
-                        {account.user}
-                      </Tag>
-                      <span className="account-sep">:</span>
-                      <Tag className="value-tag">{account.pass}</Tag>
-                      <Tooltip title={t('copy')}>
-                        <Button
-                          size="small"
-                          type="text"
-                          icon={<CopyOutlined aria-hidden />}
-                          aria-label={t('copy')}
-                          onClick={() => copyText(`${account.user}:${account.pass}`, t)}
-                        />
-                      </Tooltip>
-                      <Space size={4} wrap className="share-buttons">
-                        <Tooltip
-                          title={`socks5://${account.user}:${account.pass}@${dbInbound.address}:${dbInbound.port}`}
-                        >
-                          <Button
-                            size="small"
-                            onClick={() =>
-                              copyText(
-                                `socks5://${account.user}:${account.pass}@${dbInbound.address}:${dbInbound.port}`,
-                                t,
-                              )
-                            }
-                          >
-                            SOCKS5
-                          </Button>
-                        </Tooltip>
-                        <Tooltip
-                          title={`http://${account.user}:${account.pass}@${dbInbound.address}:${dbInbound.port}`}
-                        >
-                          <Button
-                            size="small"
-                            onClick={() =>
-                              copyText(
-                                `http://${account.user}:${account.pass}@${dbInbound.address}:${dbInbound.port}`,
-                                t,
-                              )
-                            }
-                          >
-                            HTTP
-                          </Button>
-                        </Tooltip>
-                        <Tooltip title="https://t.me/socks?server=...&port=...&user=...&pass=...">
-                          <Button
-                            size="small"
-                            onClick={() =>
-                              copyText(
-                                `https://t.me/socks?server=${encodeURIComponent(dbInbound.address)}&port=${dbInbound.port}&user=${encodeURIComponent(account.user)}&pass=${encodeURIComponent(account.pass)}`,
-                                t,
-                              )
-                            }
-                          >
-                            Telegram
-                          </Button>
-                        </Tooltip>
-                      </Space>
-                    </dd>
-                  </div>
-                ),
-              )}
-            </>
-          )}
-          {inbound.settings.auth === 'noauth' && (
-            <div className="info-row">
-              <dt>{t('copy')}</dt>
-              <dd>
-                <Space size={4} wrap className="share-buttons">
-                  <Tooltip title={`socks5://${dbInbound.address}:${dbInbound.port}`}>
-                    <Button
-                      size="small"
-                      onClick={() => copyText(`socks5://${dbInbound.address}:${dbInbound.port}`, t)}
-                    >
-                      SOCKS5
-                    </Button>
-                  </Tooltip>
-                  <Tooltip title={`http://${dbInbound.address}:${dbInbound.port}`}>
-                    <Button
-                      size="small"
-                      onClick={() => copyText(`http://${dbInbound.address}:${dbInbound.port}`, t)}
-                    >
-                      HTTP
-                    </Button>
-                  </Tooltip>
-                  <Tooltip title="https://t.me/socks?server=...&port=...">
-                    <Button
-                      size="small"
-                      onClick={() =>
-                        copyText(
-                          `https://t.me/socks?server=${encodeURIComponent(dbInbound.address)}&port=${dbInbound.port}`,
-                          t,
-                        )
-                      }
-                    >
-                      Telegram
-                    </Button>
-                  </Tooltip>
-                </Space>
-              </dd>
-            </div>
-          )}
+          <MixedProxyLinks
+            key={dbInbound.id}
+            inboundId={dbInbound.id}
+            revision={JSON.stringify([
+              dbInbound.listen,
+              dbInbound.port,
+              dbInbound.settings,
+              dbInbound.streamSettings,
+            ])}
+          />
         </dl>
       )}
 
@@ -1224,27 +943,29 @@ export default function InboundInfoModal({
                 <Tag>{inbound.settings.mtu as number}</Tag>
               </dd>
             </div>
-            <div className="info-row">
-              <dt>{t('pages.inbounds.info.noKernelTun')}</dt>
-              <dd>
-                <Tag color={inbound.settings.noKernelTun ? 'green' : 'default'}>
-                  {String(inbound.settings.noKernelTun)}
-                </Tag>
-              </dd>
-            </div>
           </dl>
-          {Array.isArray(inbound.settings.peers) &&
+          {(Array.isArray(inbound.settings.clients) && inbound.settings.clients.length
+            ? inbound.settings.clients
+            : Array.isArray(inbound.settings.peers)
+              ? inbound.settings.peers
+              : []
+          ).map(
             (
-              inbound.settings.peers as {
-                privateKey: string;
-                publicKey: string;
-                psk: string;
+              peer: {
+                privateKey?: string;
+                publicKey?: string;
+                psk?: string;
+                preSharedKey?: string;
+                email?: string;
                 allowedIPs?: string[];
                 keepAlive?: number;
-              }[]
-            ).map((peer, idx) => (
-              <Fragment key={idx}>
-                <Divider>{t('pages.inbounds.info.peerNumber', { n: idx + 1 })}</Divider>
+              },
+              idx,
+            ) => (
+              <Fragment key={`${peer.publicKey || peer.email || 'peer'}-${peerOffset + idx}`}>
+                <Divider>
+                  {t('pages.inbounds.info.peerNumber', { n: peerOffset + idx + 1 })}
+                </Divider>
                 <dl className="info-list info-list-block">
                   <div className="info-row">
                     <dt>{t('pages.xray.wireguard.secretKey')}</dt>
@@ -1261,13 +982,13 @@ export default function InboundInfoModal({
                   <div className="info-row">
                     <dt>PSK</dt>
                     <dd>
-                      <Tag className="value-tag">{peer.psk}</Tag>
+                      <Tag className="value-tag">{peer.psk ?? peer.preSharedKey}</Tag>
                     </dd>
                   </div>
                   <div className="info-row">
                     <dt>{t('pages.xray.wireguard.allowedIPs')}</dt>
                     <dd>
-                      {(peer.allowedIPs || []).map((ip, j) => (
+                      {(Array.isArray(peer.allowedIPs) ? peer.allowedIPs : []).map((ip, j) => (
                         <Tag key={`wg-ip-${idx}-${j}`} className="value-tag">
                           {ip}
                         </Tag>
@@ -1281,13 +1002,13 @@ export default function InboundInfoModal({
                     </dd>
                   </div>
                 </dl>
-                {(wireguardConfigs[idx] ?? []).map(
+                {(peerConfigs[idx] ?? []).map(
                   (cfg, j, all) =>
                     cfg && (
                       <div key={`wg-cfg-${j}`} className="link-panel">
                         <div className="link-panel-header">
-                          <Tag color="green">
-                            {t('pages.inbounds.info.peerNumberConfig', { n: idx + 1 })}
+                          <Tag>
+                            {t('pages.inbounds.info.peerNumberConfig', { n: peerOffset + idx + 1 })}
                           </Tag>
                           <Tooltip title={t('copy')}>
                             <Button
@@ -1303,7 +1024,7 @@ export default function InboundInfoModal({
                               icon={<DownloadOutlined aria-hidden />}
                               aria-label={t('download')}
                               onClick={() =>
-                                downloadText(cfg, peerConfFileName(idx, j, all.length))
+                                downloadText(cfg, peerConfFileName(peerOffset + idx, j, all.length))
                               }
                             />
                           </Tooltip>
@@ -1312,12 +1033,12 @@ export default function InboundInfoModal({
                       </div>
                     ),
                 )}
-                {(wireguardLinks[idx] ?? []).map(
+                {(peerLinks[idx] ?? []).map(
                   (link, j) =>
                     link && (
                       <div key={`wg-link-${j}`} className="link-panel">
                         <div className="link-panel-header">
-                          <Tag color="green">Peer {idx + 1} link</Tag>
+                          <Tag>Peer {peerOffset + idx + 1} link</Tag>
                           <Tooltip title={t('copy')}>
                             <Button
                               size="small"
@@ -1332,22 +1053,23 @@ export default function InboundInfoModal({
                     ),
                 )}
               </Fragment>
-            ))}
+            ),
+          )}
         </>
       )}
 
-      {inbound?.protocol === Protocols.AMNEZIAWG && amneziawgConfigs.length > 0 && (
+      {inbound?.protocol === Protocols.AMNEZIAWG && peerConfigs.length > 0 && (
         <>
           <Divider>{t('pages.inbounds.copyLink')}</Divider>
-          {amneziawgConfigs.map((peerConfigs, idx) => (
-            <Fragment key={idx}>
+          {peerConfigs.map((peerConfigs, idx) => (
+            <Fragment key={`${inbound.clients[idx]?.email ?? 'peer'}-${peerOffset + idx}`}>
               {peerConfigs.map(
                 (cfg, j, all) =>
                   cfg && (
                     <div key={`awg-cfg-${j}`} className="link-panel">
                       <div className="link-panel-header">
-                        <Tag color="green">
-                          {t('pages.inbounds.info.peerNumberConfig', { n: idx + 1 })}
+                        <Tag>
+                          {t('pages.inbounds.info.peerNumberConfig', { n: peerOffset + idx + 1 })}
                         </Tag>
                         <Tooltip title={t('copy')}>
                           <Button
@@ -1362,7 +1084,9 @@ export default function InboundInfoModal({
                             size="small"
                             icon={<DownloadOutlined aria-hidden />}
                             aria-label={t('download')}
-                            onClick={() => downloadText(cfg, peerConfFileName(idx, j, all.length))}
+                            onClick={() =>
+                              downloadText(cfg, peerConfFileName(peerOffset + idx, j, all.length))
+                            }
                           />
                         </Tooltip>
                       </div>
@@ -1370,12 +1094,12 @@ export default function InboundInfoModal({
                     </div>
                   ),
               )}
-              {(amneziawgLinks[idx] ?? []).map(
+              {(peerLinks[idx] ?? []).map(
                 (link, j) =>
                   link && (
                     <div key={`awg-link-${j}`} className="link-panel">
                       <div className="link-panel-header">
-                        <Tag color="green">Peer {idx + 1} link</Tag>
+                        <Tag>Peer {peerOffset + idx + 1} link</Tag>
                         <Tooltip title={t('copy')}>
                           <Button
                             size="small"
@@ -1391,31 +1115,6 @@ export default function InboundInfoModal({
               )}
             </Fragment>
           ))}
-        </>
-      )}
-
-      {/* LUCX-HOOK: qWDTT/olcRTC — no clients tab; share URI lives on inbound tab */}
-      {isSingleCredTunnel(dbInbound.protocol) && links.filter((l) => l.link).length > 0 && (
-        <>
-          <Divider>{t('pages.inbounds.copyLink')}</Divider>
-          {links
-            .filter((l) => l.link)
-            .map((link, idx) => (
-              <div key={idx} className="link-panel">
-                <div className="link-panel-header">
-                  <Tag color="green">{link.remark || dbInbound.protocol}</Tag>
-                  <Tooltip title={t('copy')}>
-                    <Button
-                      size="small"
-                      icon={<CopyOutlined aria-hidden />}
-                      aria-label={t('copy')}
-                      onClick={() => copyText(link.link, t)}
-                    />
-                  </Tooltip>
-                </div>
-                <code className="link-panel-text">{link.link}</code>
-              </div>
-            ))}
         </>
       )}
     </>
@@ -1436,7 +1135,16 @@ export default function InboundInfoModal({
       width={640}
       destroyOnHidden
     >
-      <Tabs activeKey={activeTab} onChange={setActiveTab} items={tabItems} />
+      {feedback}
+      {peerTools}
+      <Spin spinning={loading} aria-live="off">
+        <Tabs
+          className="inbound-info-tabs"
+          activeKey={activeTab}
+          onChange={setActiveTab}
+          items={tabItems}
+        />
+      </Spin>
     </Modal>
   );
 }

@@ -130,6 +130,8 @@ func (s *UserService) BumpLoginEpoch() error {
 
 var ErrUserEpochConflict = errors.New("user session epoch changed; please sign in again")
 
+// UpdateUserWithEpoch commits credentials and their 2FA reset only at the
+// authenticated epoch, returning the epoch created by this write.
 func (s *UserService) UpdateUser(id int, username string, password string) error {
 	var user model.User
 	if err := database.GetDB().First(&user, id).Error; err != nil {
@@ -171,6 +173,8 @@ func (s *UserService) UpdateUserWithEpoch(id int, expectedEpoch int64, username,
 	if err != nil {
 		return 0, err
 	}
+	service.InvalidateSettingKey("twoFactorEnable")
+	service.InvalidateSettingKey("twoFactorToken")
 	return nextEpoch, nil
 }
 

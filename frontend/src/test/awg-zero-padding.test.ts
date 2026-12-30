@@ -117,7 +117,7 @@ describe('AWG S1-S4 = 0 survives into every artifact', () => {
   });
 });
 
-describe('AmneziaWG S1-S4 = 0 survives into every artifact', () => {
+describe('AmneziaWG S1-S4 = 0 renders like the backend', () => {
   const server = {
     publicKey: 'serverPubKey==',
     primaryDns: '8.8.8.8',
@@ -164,8 +164,10 @@ describe('AmneziaWG S1-S4 = 0 survives into every artifact', () => {
     awgServer: server,
   } as unknown as InboundOption;
 
-  // AmneziaWG settings carry no awgVersion, so S3/S4 are unconditional here.
-  const want = ['S1 = 0', 'S2 = 0', 'S3 = 0', 'S4 = 0'];
+  // Upstream semantics (mirrors internal/sub/service.go): the native
+  // AmneziaWG profile writes S3/S4 only when > 0; 0 means "off", the client
+  // falls back to its own defaults. S1/S2 always render.
+  const want = ['S1 = 0', 'S2 = 0'];
 
   it('the share-link emitter carries all four zeros', () => {
     const conf = genAmneziaWGConfig({

@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AutoComplete,
@@ -24,16 +24,17 @@ import dayjs from 'dayjs';
 import type { Dayjs } from 'dayjs';
 import { FormProvider, useForm, useWatch, type FieldPath } from 'react-hook-form';
 
-import { HttpUtil, IntlUtil, RandomUtil, Wireguard } from '@/utils';
+import { deriveWireguardPublicKey, HttpUtil, IntlUtil, RandomUtil, Wireguard } from '@/utils';
+import { delayedDaysFromExpiry, delayedExpiry } from '@/lib/clients/delayed-start';
 import { formatInboundLabel } from '@/lib/inbounds/label';
 import { generateMtprotoSecret } from '@/lib/xray/inbound-defaults';
 import { normalizeClientIps, type ClientIpInfo } from '@/lib/clients/ip-log';
 import { ExternalLinksFormSchema, type ExternalLinkRow } from '@/schemas/external-link';
 import ClientExternalLinksFields from './ClientExternalLinksFields';
 import { useDatepicker } from '@/hooks/useDatepicker';
-import { useCoarsePointer } from '@/hooks/useCoarsePointer';
 import { useClientHwids } from '@/hooks/useClientHwids';
 import { useRawHostsQuery } from '@/api/queries/useRawHostsQuery';
+import { parseOutboundLink } from '@/api/outboundLink';
 import { DateTimePicker, SelectAllClearButtons, selectTagRender } from '@/components/form';
 import { FormField, rhfZodValidate } from '@/components/form/rhf';
 import ClientHwidListModal from '@/components/clients/ClientHwidList';
@@ -68,22 +69,6 @@ const MULTI_CLIENT_PROTOCOLS = new Set([
   'mtproto',
   'amneziawg',
   'tuic',
-  'awg',
-  'naive',
-  'mieru',
-  'trusttunnel',
-  'qwdtt',
-  'csqtt',
-  'mrtt',
-  'masterdns',
-  'aivpn',
-  'openflux',
-  'olcrtc',
-  'anytls',
-  'wgosocks',
-  'tproxy',
-  'cover',
-  'gateway',
   'masque',
 ]);
 
@@ -121,6 +106,8 @@ interface ClientFormModalProps {
   open: boolean;
   mode: Mode;
   client: ClientRecord | null;
+  /** Add mode only: an existing client whose limits and attachments seed the new one. */
+  cloneOf?: ClientRecord | null;
   inbounds: InboundOption[];
   attachedExternalLinks?: ExternalLink[];
   attachedIds?: number[];
@@ -145,10 +132,9 @@ type Values = ClientFormValues & {
   wgPublicKey: string;
   wgPreSharedKey: string;
   wgAllowedIPs: string;
-  // LUCX-HOOK: PersistentKeepalive (peer); AWG3 accepts range "15-25"; "0" = off
-  wgKeepAlive: number | string | undefined;
   awgAllowedIPs: string;
   awgForwardedPorts: string;
+  wgKeepAlive: number | string | undefined;
   secret: string;
   adTag: string;
 };
@@ -175,7 +161,8 @@ const EMPTY: Values = {
   trafficResetDay: 1,
   limitIp: 0,
   limitHwid: 0,
-  neverLogIps: false, // LUCX-HOOK: "Never log IPs" (lucx.342)
+  // LUCX-HOOK: "Never log IPs" (lucx.342)
+  neverLogIps: false,
   wgDeviceLimit: 5,
   tgId: 0,
   group: '',
@@ -187,9 +174,9 @@ const EMPTY: Values = {
   wgPublicKey: '',
   wgPreSharedKey: '',
   wgAllowedIPs: '',
-  wgKeepAlive: '25',
   awgAllowedIPs: '',
   awgForwardedPorts: '',
+  wgKeepAlive: 25,
   secret: '',
   adTag: '',
 };
@@ -255,10 +242,47 @@ export function resolveTotalBytes(
   return gbToBytes(displayedGB);
 }
 
+const MTPROTO_AD_TAG = /^[0-9a-fA-F]{32}$/;
+
+function clientPolicySeed(source: ClientRecord, attachedIds: number[]) {
+  const et = Number(source.expiryTime) || 0;
+  return {
+    flow: source.flow || '',
+    security:
+      !source.security || source.security === 'none' || source.security === 'zero'
+        ? 'auto'
+        : source.security,
+    totalGB: bytesToGB(source.totalGB || 0),
+    reset: Number(source.reset) || 0,
+    resetDay: Number(source.resetDay) || 0,
+    resetWeekday: Number(source.resetWeekday) || 0,
+    resetMax: Number(source.resetMax) || 0,
+    trafficReset: (source.trafficReset as ClientFormValues['trafficReset']) || 'never',
+    trafficResetDay: Number(source.trafficResetDay) || 1,
+    limitIp: source.limitIp || 0,
+    limitHwid: source.limitHwid || 0,
+    neverLogIps: !!source.neverLogIps, // LUCX-HOOK (lucx.342)
+    wgDeviceLimit: source.wgDeviceLimit || 5,
+    group: source.group || '',
+    comment: source.comment || '',
+    enable: !!source.enable,
+    delayedStart: et < 0,
+    delayedDays: et < 0 ? delayedDaysFromExpiry(et) : 0,
+    expiryDate: et > 0 ? et : 0,
+    inboundIds: Array.isArray(attachedIds) ? [...attachedIds] : [],
+    clientHostRuleIds: [
+      ...new Set((source.clientHostRuleIds || []).filter((id) => Number.isInteger(id) && id > 0)),
+    ],
+    wgKeepAlive: source.keepAlive,
+    adTag: source.adTag || '',
+  };
+}
+
 export default function ClientFormModal({
   open,
   mode,
   client,
+  cloneOf,
   inbounds,
   attachedExternalLinks = [],
   attachedIds = [],
@@ -295,7 +319,6 @@ export default function ClientFormModal({
   const limitIp = useWatch({ control: methods.control, name: 'limitIp' });
   // LUCX-HOOK: "Never log IPs" warning visibility (lucx.342)
   const neverLogIps = useWatch({ control: methods.control, name: 'neverLogIps' });
-  // END LUCX-HOOK
 
   const [submitting, setSubmitting] = useState(false);
   const [activeTab, setActiveTab] = useState('basic');
@@ -318,7 +341,6 @@ export default function ClientFormModal({
   const [hwidsModalOpen, setHwidsModalOpen] = useState(false);
   const [usageHistoryOpen, setUsageHistoryOpen] = useState(false);
   const { datepicker } = useDatepicker();
-  const touch = useCoarsePointer(); // LUCX-HOOK: touch screens (lucx.342)
   const hwidDateLabel = (ts: number) =>
     !ts || ts <= 0 ? '-' : IntlUtil.formatDate(ts, datepicker);
   const fail2ban = useFail2banStatusQuery();
@@ -357,12 +379,22 @@ export default function ClientFormModal({
     }
   }
 
+  // Closing or unmounting the form drops a share-link check still in flight.
+  const linkCheck = useRef<AbortController | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    return () => {
+      linkCheck.current?.abort();
+      linkCheck.current = null;
+    };
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
 
     if (isEdit && client) {
-      const et = Number(client.expiryTime) || 0;
-      const seedIds = Array.isArray(attachedIds) ? attachedIds : [];
+      const policies = clientPolicySeed(client, attachedIds);
+      const seedIds = policies.inboundIds;
       const attachedWireguardId = seedIds.find((id) => wireguardIds.has(id));
       const attachedAmneziawgId = seedIds.find((id) => amneziawgIds.has(id));
       const wgTunnelIPs =
@@ -376,33 +408,9 @@ export default function ClientFormModal({
         uuid: client.uuid || '',
         password: client.password || '',
         auth: client.auth || '',
-        flow: client.flow || '',
-        security:
-          !client.security || client.security === 'none' || client.security === 'zero'
-            ? 'auto'
-            : client.security,
+        ...policies,
         reverseTag: client.reverse?.tag || '',
-        clientHostRuleIds: [
-          ...new Set(
-            (client.clientHostRuleIds || []).filter((id) => Number.isInteger(id) && id > 0),
-          ),
-        ],
-        totalGB: bytesToGB(client.totalGB || 0),
-        reset: Number(client.reset) || 0,
-        resetDay: Number(client.resetDay) || 0,
-        resetWeekday: Number(client.resetWeekday) || 0,
-        resetMax: Number(client.resetMax) || 0,
-        trafficReset: (client.trafficReset as ClientFormValues['trafficReset']) || 'never',
-        trafficResetDay: Number(client.trafficResetDay) || 1,
-        limitIp: client.limitIp || 0,
-        limitHwid: client.limitHwid || 0,
-        neverLogIps: !!client.neverLogIps, // LUCX-HOOK (lucx.342)
-        wgDeviceLimit: client.wgDeviceLimit || 5,
         tgId: Number(client.tgId) || 0,
-        group: client.group || '',
-        comment: client.comment || '',
-        enable: !!client.enable,
-        inboundIds: Array.isArray(attachedIds) ? [...attachedIds] : [],
         externalLinks: toExternalLinkRows(attachedExternalLinks),
         wgPrivateKey: client.privateKey || '',
         wgPublicKey: client.publicKey || '',
@@ -410,24 +418,28 @@ export default function ClientFormModal({
         wgAllowedIPs: wgTunnelIPs ?? client.allowedIPs ?? '',
         awgAllowedIPs: awgTunnelIPs ?? client.allowedIPs ?? '',
         awgForwardedPorts: client.forwardedPorts || '',
-        wgKeepAlive: client.keepAlive,
         secret: client.secret || '',
-        adTag: client.adTag || '',
       };
-      if (et < 0) {
-        seed.delayedStart = true;
-        seed.delayedDays = Math.round(et / -86400000);
-        seed.expiryDate = 0;
-      } else {
-        seed.delayedStart = false;
-        seed.delayedDays = 0;
-        seed.expiryDate = et > 0 ? et : 0;
-      }
       methods.reset(seed);
       void loadIps();
       void loadHwids();
     } else {
       const wgKeypair = Wireguard.generateKeypair();
+      let policies: Partial<Values> = {};
+      if (cloneOf) {
+        const source = clientPolicySeed(cloneOf, attachedIds);
+        const keepAliveSchema = source.inboundIds.some((id) => wireguardIds.has(id))
+          ? OptionalNumericKeepAliveInputSchema
+          : OptionalAmneziaWGKeepAliveInputSchema;
+        const keepAlive = keepAliveSchema.safeParse(source.wgKeepAlive);
+        policies = {
+          ...source,
+          wgKeepAlive: keepAlive.success
+            ? (keepAlive.data ?? EMPTY.wgKeepAlive)
+            : EMPTY.wgKeepAlive,
+          adTag: MTPROTO_AD_TAG.test(source.adTag.trim()) ? source.adTag : '',
+        };
+      }
       methods.reset({
         ...EMPTY,
         email: RandomUtil.randomLowerAndNum(10),
@@ -437,12 +449,20 @@ export default function ClientFormModal({
         auth: RandomUtil.randomLowerAndNum(16),
         wgPrivateKey: wgKeypair.privateKey,
         wgPublicKey: wgKeypair.publicKey,
-        wgPreSharedKey: Wireguard.keyToBase64(Wireguard.generatePresharedKey()),
+        ...policies,
       });
     }
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, isEdit]);
+
+  const flowCapableIds = useMemo(() => {
+    const ids = new Set<number>();
+    for (const row of inbounds || []) {
+      if (row?.tlsFlowCapable) ids.add(row.id);
+    }
+    return ids;
+  }, [inbounds]);
 
   const vlessLikeIds = useMemo(() => {
     const ids = new Set<number>();
@@ -467,16 +487,6 @@ export default function ClientFormModal({
     }
     return ids;
   }, [inbounds]);
-
-  // LUCX-HOOK: AWG — which inbound ids are AWG (so we can show AWG key fields).
-  const awgIds = useMemo(() => {
-    const ids = new Set<number>();
-    for (const row of inbounds || []) {
-      if (row && row.protocol === 'awg') ids.add(row.id);
-    }
-    return ids;
-  }, [inbounds]);
-  // END LUCX-HOOK
 
   const mtprotoDomain = useMemo(() => {
     for (const id of inboundIds || []) {
@@ -504,6 +514,11 @@ export default function ClientFormModal({
     );
   }
 
+  const showFlow = useMemo(
+    () => (inboundIds || []).some((id) => flowCapableIds.has(id)),
+    [inboundIds, flowCapableIds],
+  );
+
   const showReverseTag = useMemo(
     () => (inboundIds || []).some((id) => vlessLikeIds.has(id)),
     [inboundIds, vlessLikeIds],
@@ -529,47 +544,6 @@ export default function ClientFormModal({
     [inboundIds, mtprotoIds],
   );
 
-  // LUCX-HOOK: AWG — show AWG key fields when at least one selected inbound is AWG.
-  const showAwg = useMemo(
-    () => (inboundIds || []).some((id) => awgIds.has(id)),
-    [inboundIds, awgIds],
-  );
-  const awg3Selected = useMemo(
-    () =>
-      (inboundIds || []).some((id) => {
-        const ib = (inbounds || []).find((row) => row.id === id);
-        return ib?.protocol === 'awg' && (ib.awgVersion === '3' || ib.awgVersion === '3.1');
-      }),
-    [inboundIds, inbounds],
-  );
-  // LUCX-HOOK: AWG — derive the allowedIPs placeholder from the selected
-  // AWG inbound's tunnel subnet (awgServerAddress, e.g. "10.10.0.1/24" →
-  // "10.10.0.2/32"). A stale hardcoded placeholder misled users on non-default
-  // subnets into thinking the client would get an address from a different
-  // pool than the one the server routes (caught by a tester on 10.10.0.1/24).
-  // The backend (defaultAwgClients, lucx.34) already allocates from the
-  // inbound's subnet when the field is left blank — this only fixes the hint.
-  const awgAllowedIPsPlaceholder = useMemo(() => {
-    for (const id of inboundIds || []) {
-      const ib = (inbounds || []).find((row) => row.id === id);
-      if (ib?.protocol !== 'awg') continue;
-      const addr = (ib.awgServerAddress || '').trim();
-      if (!addr) continue;
-      const slash = addr.indexOf('/');
-      const ip = slash >= 0 ? addr.slice(0, slash) : addr;
-      const parts = ip.split('.');
-      if (parts.length !== 4) break;
-      return `${parts[0]}.${parts[1]}.${parts[2]}.2/32`;
-    }
-    return '10.200.0.2/32';
-  }, [inboundIds, inbounds]);
-
-  useEffect(() => {
-    if (!open || isEdit || !showAwg) return;
-    methods.setValue('wgKeepAlive', awg3Selected ? '15-25' : '25');
-  }, [open, isEdit, showAwg, awg3Selected, methods]);
-  // END LUCX-HOOK
-
   function regenerateWireguardKeys() {
     const kp = Wireguard.generateKeypair();
     methods.setValue('wgPrivateKey', kp.privateKey);
@@ -579,17 +553,21 @@ export default function ClientFormModal({
   function regenerateWireguardPresharedKey() {
     methods.setValue('wgPreSharedKey', Wireguard.keyToBase64(Wireguard.generatePresharedKey()));
   }
-  // LUCX-HOOK: AWG — regenerate client Curve25519 keypair (AWG uses the same base keypair as WireGuard).
-  function regenerateAwgKeys() {
-    const kp = Wireguard.generateKeypair();
-    methods.setValue('wgPrivateKey', kp.privateKey);
-    methods.setValue('wgPublicKey', kp.publicKey);
-  }
-  // END LUCX-HOOK
 
   function regenerateMtprotoSecret() {
     methods.setValue('secret', generateMtprotoSecret(mtprotoDomain));
   }
+
+  useEffect(() => {
+    // Only clear the flow once we actually have inbound options to judge
+    // capability from. While the options list is momentarily empty (e.g. the
+    // options query is (re)loading and `inbounds` falls back to `[]`), showFlow
+    // is a false negative, so clearing here would silently drop a valid
+    // xtls-rprx-vision flow the user picked for a Reality/TLS inbound.
+    if (inbounds.length > 0 && !showFlow && flow) {
+      methods.setValue('flow', '');
+    }
+  }, [inbounds, showFlow, flow, methods]);
 
   useEffect(() => {
     if (!showReverseTag && reverseTag) {
@@ -748,11 +726,43 @@ export default function ClientFormModal({
     }
   }
 
+  // The client and its links go in separate requests, so the server's parser vets every
+  // share link first: a refused one must not leave a client saved without its links.
+  async function refuseBrokenShareLinks(rows: Values['externalLinks']): Promise<boolean> {
+    const links = rows.flatMap((row, index) =>
+      row.kind === 'link' && row.value.trim() !== '' ? [{ index, value: row.value.trim() }] : [],
+    );
+    linkCheck.current?.abort();
+    const controller = new AbortController();
+    linkCheck.current = controller;
+    let verdicts;
+    try {
+      verdicts = await Promise.all(
+        links.map(({ value }) => parseOutboundLink(value, { signal: controller.signal })),
+      );
+    } finally {
+      if (linkCheck.current === controller) linkCheck.current = null;
+    }
+    // Closing the form cut the check short, so the save stops too.
+    if (controller.signal.aborted) return true;
+    let refused = false;
+    verdicts.forEach((verdict, i) => {
+      if (verdict.ok) return;
+      refused = true;
+      methods.setError(`externalLinks.${links[i].index}.value`, {
+        type: 'validate',
+        message: verdict.error,
+      });
+    });
+    if (refused) setActiveTab('links');
+    return refused;
+  }
+
   async function onSubmit() {
     await methods.trigger('externalLinks');
     const values = methods.getValues();
     if (showWireguard && !(await methods.trigger('wgDeviceLimit'))) return;
-    const externalValidation = await ExternalLinksFormSchema.safeParseAsync(values);
+    const externalValidation = ExternalLinksFormSchema.safeParse(values);
     if (!externalValidation.success) {
       for (const issue of externalValidation.error.issues) {
         methods.setError(issue.path.join('.') as FieldPath<Values>, {
@@ -817,9 +827,10 @@ export default function ClientFormModal({
       return;
     }
     const expiryTime = values.delayedStart
-      ? -86400000 * (Number(values.delayedDays) || 0)
+      ? delayedExpiry(Number(values.delayedDays))
       : values.expiryDate || 0;
-    const totalBytes = resolveTotalBytes(client ? (client.totalGB ?? 0) : null, values.totalGB);
+    const originalBytes = (isEdit ? client : cloneOf)?.totalGB ?? null;
+    const totalBytes = resolveTotalBytes(originalBytes, values.totalGB);
     const clientPayload: Record<string, unknown> = {
       email: values.email.trim(),
       subId: values.subId,
@@ -827,7 +838,7 @@ export default function ClientFormModal({
       uuid: values.uuid,
       password: values.password,
       auth: values.auth,
-      flow: values.flow || '',
+      flow: showFlow ? values.flow || '' : '',
       security: showSecurity ? values.security || 'auto' : 'auto',
       // An empty list clears the override.
       clientHostRuleIds: Array.isArray(values.clientHostRuleIds)
@@ -855,8 +866,11 @@ export default function ClientFormModal({
     const reverseTagValue = showReverseTag ? (values.reverseTag || '').trim() : '';
     clientPayload.reverse = reverseTagValue ? { tag: reverseTagValue } : null;
 
-    if (showWireguard || showAmneziawg || showAwg) {
-      // LUCX-HOOK: AWG reuses the WireGuard client payload
+    if (showWireguard || showAmneziawg) {
+      // AmneziaWG peers are wire-identical to WireGuard peers (same
+      // privateKey/publicKey/preSharedKey/allowedIPs fields on model.Client),
+      // so both protocols share this one field set — see wgPrivateKey etc.
+      // below and the AmneziaWG-labeled variants of the same inputs.
       clientPayload.privateKey = values.wgPrivateKey;
       if (!unchangedLegacyKeepAlive && values.wgKeepAlive !== undefined) {
         clientPayload.keepAlive = values.wgKeepAlive;
@@ -887,20 +901,14 @@ export default function ClientFormModal({
       }
       // Port-forwarding has no WireGuard equivalent — Xray-native WireGuard
       // has no host-level iptables layer to hang per-client DNAT off of.
-      if (showAmneziawg || showAwg) {
+      if (showAmneziawg) {
         clientPayload.forwardedPorts = values.awgForwardedPorts.trim();
       }
-      // PersistentKeepalive: peer-level; AWG3 range ok; unchanged legacy and
-      // cleared values ride the omitted key so the stored value survives
-      // (upstream 3.11 omission-preserves semantics).
-      if (showAmneziawg && !unchangedLegacyKeepAlive && values.wgKeepAlive !== undefined) {
-        clientPayload.keepAlive = values.wgKeepAlive;
-      }
-    } // END LUCX-HOOK
+    }
 
     if (showMtproto) {
       const adTag = values.adTag.trim();
-      if (adTag !== '' && !/^[0-9a-fA-F]{32}$/.test(adTag)) {
+      if (adTag !== '' && !MTPROTO_AD_TAG.test(adTag)) {
         messageApi.error(t('pages.inbounds.form.mtgAdTagInvalid'));
         return;
       }
@@ -921,6 +929,7 @@ export default function ClientFormModal({
 
     setSubmitting(true);
     try {
+      if (await refuseBrokenShareLinks(values.externalLinks)) return;
       let msg;
       if (isEdit && client) {
         const original = new Set(attachedIds || []);
@@ -956,15 +965,6 @@ export default function ClientFormModal({
         className="client-form-modal"
         width={720}
         zIndex={CLIENT_FORM_MODAL_Z_INDEX}
-        style={{ top: 20 }}
-        styles={{
-          // LUCX-HOOK: dvh — the visible height, so Safari's toolbars can't hide the footer (lucx.342)
-          body: {
-            maxHeight: 'min(calc(100vh - 160px), calc(100dvh - 160px))',
-            overflowY: 'auto',
-            overflowX: 'hidden',
-          },
-        }}
         onCancel={close}
         afterClose={() => setActiveTab('basic')}
         footer={
@@ -1010,7 +1010,7 @@ export default function ClientFormModal({
         }
       >
         <FormProvider {...methods}>
-          <Form layout="vertical">
+          <Form className="compact-form" layout="vertical">
             <Tabs
               activeKey={activeTab}
               onChange={setActiveTab}
@@ -1241,15 +1241,14 @@ export default function ClientFormModal({
                             </FormField>
                           </Col>
                         )}
+                        <ClientRenewalFields
+                          active={open}
+                          delayedStart={delayedStart}
+                          expiryTime={delayedStart ? delayedExpiry(delayedDays) : expiryDate || 0}
+                          resetCount={client?.traffic?.resetCount || 0}
+                          setExpiry={(expiry) => methods.setValue('expiryDate', expiry)}
+                        />
                       </Row>
-
-                      <ClientRenewalFields
-                        active={open}
-                        delayedStart={delayedStart}
-                        expiryTime={delayedStart ? -86400000 * (delayedDays || 0) : expiryDate || 0}
-                        resetCount={client?.traffic?.resetCount || 0}
-                        setExpiry={(expiry) => methods.setValue('expiryDate', expiry)}
-                      />
 
                       <Row gutter={16}>
                         <Col xs={24} md={12}>
@@ -1290,17 +1289,12 @@ export default function ClientFormModal({
                               placement="topLeft"
                               listHeight={220}
                               allowClear
-                              // LUCX-HOOK: touch screens — the keyboard would resize the page and hide the list (lucx.342)
-                              showSearch={
-                                touch
-                                  ? false
-                                  : {
-                                      filterOption: (input, option) =>
-                                        ((option?.label as string) || '')
-                                          .toLowerCase()
-                                          .includes(input.toLowerCase()),
-                                    }
-                              }
+                              showSearch={{
+                                filterOption: (input, option) =>
+                                  ((option?.label as string) || '')
+                                    .toLowerCase()
+                                    .includes(input.toLowerCase()),
+                              }}
                             />
                           </Form.Item>
                         </Col>
@@ -1311,10 +1305,7 @@ export default function ClientFormModal({
                             </FormField>
                           </Col>
                         )}
-                      </Row>
-
-                      {tgBotEnable && (
-                        <Row gutter={16}>
+                        {tgBotEnable && (
                           <Col xs={24} md={12}>
                             <FormField
                               name="tgId"
@@ -1329,8 +1320,8 @@ export default function ClientFormModal({
                               />
                             </FormField>
                           </Col>
-                        </Row>
-                      )}
+                        )}
+                      </Row>
 
                       <Form.Item
                         label={t('pages.clients.attachedInbounds')}
@@ -1352,17 +1343,12 @@ export default function ClientFormModal({
                           placeholder={t('pages.clients.selectInbound')}
                           placement="topLeft"
                           listHeight={220}
-                          // LUCX-HOOK: touch screens — the keyboard would resize the page and hide the list (lucx.342)
-                          showSearch={
-                            touch
-                              ? false
-                              : {
-                                  filterOption: (input, option) =>
-                                    ((option?.label as string) || '')
-                                      .toLowerCase()
-                                      .includes(input.toLowerCase()),
-                                }
-                          }
+                          showSearch={{
+                            filterOption: (input, option) =>
+                              ((option?.label as string) || '')
+                                .toLowerCase()
+                                .includes(input.toLowerCase()),
+                          }}
                         />
                       </Form.Item>
 
@@ -1474,16 +1460,16 @@ export default function ClientFormModal({
                         </span>
                       </Form.Item>
 
-                      <Form.Item label={t('pages.clients.flow')}>
-                        <Select
-                          value={flow || ''}
-                          options={[
-                            { value: '', label: t('none') },
-                            ...FLOW_OPTIONS.map((k) => ({ value: k, label: k })),
-                          ]}
-                          onChange={(v) => methods.setValue('flow', v)}
-                        />
-                      </Form.Item>
+                      {showFlow && (
+                        <FormField name="flow" label={t('pages.clients.flow')}>
+                          <Select
+                            options={[
+                              { value: '', label: t('none') },
+                              ...FLOW_OPTIONS.map((k) => ({ value: k, label: k })),
+                            ]}
+                          />
+                        </FormField>
+                      )}
                       {showSecurity && (
                         <FormField name="security" label={t('pages.clients.vmessSecurity')}>
                           <Select
@@ -1491,7 +1477,7 @@ export default function ClientFormModal({
                           />
                         </FormField>
                       )}
-                      {(showWireguard || showAmneziawg || showAwg) && (
+                      {(showWireguard || showAmneziawg) && (
                         <>
                           <Form.Item
                             htmlFor={`${uid}-wg-private-key`}
@@ -1509,13 +1495,13 @@ export default function ClientFormModal({
                                 onChange={(e) => {
                                   const priv = e.target.value;
                                   methods.setValue('wgPrivateKey', priv);
-                                  methods.setValue('wgPublicKey', Wireguard.derivePublicKey(priv));
+                                  methods.setValue('wgPublicKey', deriveWireguardPublicKey(priv));
                                 }}
                               />
                               <Button
                                 aria-label={t('regenerate')}
                                 icon={<ReloadOutlined aria-hidden />}
-                                onClick={showAwg ? regenerateAwgKeys : regenerateWireguardKeys}
+                                onClick={regenerateWireguardKeys}
                               />
                             </Space.Compact>
                           </Form.Item>
@@ -1555,9 +1541,7 @@ export default function ClientFormModal({
                                 label={t('pages.clients.wireguardAllowedIPs')}
                                 extra={t('pages.clients.wireguardAllowedIPsHint')}
                               >
-                                <Input
-                                  placeholder={showAwg ? awgAllowedIPsPlaceholder : '10.0.0.2/32'}
-                                />
+                                <Input placeholder="10.0.0.2/32" />
                               </FormField>
                               <FormField
                                 name="awgAllowedIPs"
@@ -1581,9 +1565,7 @@ export default function ClientFormModal({
                                   : 'pages.clients.wireguardAllowedIPsHint',
                               )}
                             >
-                              <Input
-                                placeholder={showAwg ? awgAllowedIPsPlaceholder : '10.8.1.2/32'}
-                              />
+                              <Input placeholder="10.8.1.2/32" />
                             </FormField>
                           )}
                           <FormField
@@ -1618,7 +1600,7 @@ export default function ClientFormModal({
                               <InputNumber min={0} max={65535} style={{ width: '100%' }} />
                             )}
                           </FormField>
-                          {(showAmneziawg || showAwg) && (
+                          {showAmneziawg && (
                             <FormField
                               name="awgForwardedPorts"
                               label={t('pages.clients.amneziaWgForwardedPorts')}
@@ -1627,17 +1609,6 @@ export default function ClientFormModal({
                               <Input placeholder="80, 443, 8000-8100" />
                             </FormField>
                           )}
-                          <FormField
-                            name="wgKeepAlive"
-                            label={t('pages.inbounds.info.keepAlive')}
-                            extra={
-                              showAwg
-                                ? 'PersistentKeepalive (sec). 0 = off. AWG3: range e.g. 15-25'
-                                : 'PersistentKeepalive (sec). 0 = off'
-                            }
-                          >
-                            <Input placeholder={showAwg ? '0 or 15-25' : '0'} />
-                          </FormField>
                         </>
                       )}
                       {showMtproto && (

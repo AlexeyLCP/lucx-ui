@@ -1,5 +1,5 @@
 import { NativeSelect } from '@/components/form/NativeSelect';
-import { useEffect, useMemo, useRef, useState, useId } from 'react'; // LUCX-HOOK: useMemo (lucx tabs)
+import { useEffect, useMemo, useRef, useState, useId } from 'react';
 import type { KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -19,7 +19,14 @@ import {
 } from 'antd';
 import { Controller, FormProvider, useForm, useWatch } from 'react-hook-form';
 
-import { HttpUtil, NumberFormatter, RandomUtil, SizeFormatter, Wireguard } from '@/utils';
+import {
+  deriveWireguardPublicKey,
+  HttpUtil,
+  NumberFormatter,
+  RandomUtil,
+  SizeFormatter,
+  Wireguard,
+} from '@/utils';
 import type { RealityScanResult, RealityWatchEntry } from '@/generated/types';
 import {
   rawInboundToFormValues,
@@ -27,13 +34,14 @@ import {
   withoutClients,
 } from '@/lib/xray/inbound-form-adapter';
 import { createDefaultInboundSettings } from '@/lib/xray/inbound-defaults';
-import { generateAwgObfuscation } from '@/lib/xray/amneziawg-obfuscation';
 import { composeInboundTag, isAutoInboundTag, type InboundTagInput } from '@/lib/xray/inbound-tag';
 import {
   canEnableReality,
   canEnableSniffing,
   canEnableStream,
   canEnableTls,
+  canEnableTlsFlow,
+  isProxyInbound,
   isSS2022,
 } from '@/lib/xray/protocol-capabilities';
 import {
@@ -44,14 +52,26 @@ import {
 } from '@/schemas/forms/inbound-form';
 import { FormField, rhfZodValidate } from '@/components/form/rhf';
 import { Protocols, TRAFFIC_RESETS } from '@/schemas/primitives';
-import { SockoptStreamSettingsSchema } from '@/schemas/protocols/stream/sockopt';
+import { newSockoptSettings } from '@/schemas/protocols/stream/sockopt';
 import { HysteriaStreamSettingsSchema } from '@/schemas/protocols/stream/hysteria';
 import {
   createHysteriaTlsSettingsWithDefaultCert,
   createMasqueTlsSettingsWithDefaultCert,
 } from '@/lib/xray/inbound-tls-defaults';
 import { MASQUE_DEFAULT_PATH } from '@/schemas/protocols/stream/masque';
-import { VLESS_AUTH_LABEL_KEYS, vlessEncryptionAuthKind } from '@/lib/xray/vless-encryption';
+// LUCX-HOOK: per-node LucX protocol feature gate
+import { filterNodesForProtocol, isProtocolNodeEligible } from '@/lib/xray/node-protocol';
+// LUCX-HOOK: AWG free-subnet suggest
+import { maskSubnet, suggestFreeAwgAddress } from '@/lib/awg/subnet';
+// LUCX-HOOK: LucX protocol display marks
+import { protocolLabel } from '@/lib/xray/protocol-label';
+import {
+  VLESS_AUTH_LABEL_KEYS,
+  setVlessEncryptionRttMode,
+  vlessEncryptionAuthKind,
+  vlessEncryptionRttMode,
+  type VlessRttMode,
+} from '@/lib/xray/vless-encryption';
 import { SniffingSchema } from '@/schemas/primitives/sniffing';
 import { TcpStreamSettingsSchema } from '@/schemas/protocols/stream/tcp';
 import { KcpStreamSettingsSchema } from '@/schemas/protocols/stream/kcp';
@@ -68,14 +88,8 @@ import './InboundFormModal.css';
 import { AdvancedAllEditor, AdvancedSliceEditor } from './advanced-editors';
 // LUCX-HOOK: AWG — context publishing the editing inbound id to LucX protocol fields
 import { AwgInboundIdProvider } from './awg-inbound-id-context';
-// END LUCX-HOOK
+import InboundTagPreview from './InboundTagPreview';
 import { formatInboundIssue, formatInboundValidation } from './formatValidationError';
-import {
-  awgIFieldGrammarRefused,
-  awgIFieldSetFrom,
-  awgIFieldSetRefused,
-  awgSavedIFieldSet,
-} from './awgIFieldBudget';
 import {
   AmneziawgFields,
   HttpFields,
@@ -84,29 +98,30 @@ import {
   MasqueStreamFields,
   MixedFields,
   MtprotoFields,
-  TelemtFields, // LUCX-HOOK: Telemt
-  AwgFields, // LUCX-HOOK: AWG
-  NaiveFields, // LUCX-HOOK: Naive
-  OlcrtcFields, // LUCX-HOOK: olcRTC
-  QwdttFields, // LUCX-HOOK: qWDTT
-  CsqttFields, // LUCX-HOOK: CSQTT
-  MrttFields, // LUCX-HOOK: MRTT
-  MasterdnsFields, // LUCX-HOOK: MasterDNSVPN
-  AivpnFields, // LUCX-HOOK: AIVPN
-  OpenfluxFields, // LUCX-HOOK: OpenFlux
-  MieruFields, // LUCX-HOOK: mieru
-  TrustTunnelFields, // LUCX-HOOK: TrustTunnel
-  AnytlsFields, // LUCX-HOOK: AnyTLS
-  WgosocksFields, // LUCX-HOOK: wgobfs SOCKS5-exit
-  TproxyFields, // LUCX-HOOK: Telegram WEB proxy
-  CoverFields, // LUCX-HOOK: cover site
-  GatewayFields, // LUCX-HOOK: nginx SNI mux
   ShadowsocksFields,
   TuicFields,
   TunFields,
   TunnelFields,
   VlessFields,
   WireguardFields,
+  // LUCX-HOOK: LucX protocol forms
+  AwgFields,
+  NaiveFields,
+  OlcrtcFields,
+  QwdttFields,
+  CsqttFields,
+  MrttFields,
+  MasterdnsFields,
+  AivpnFields,
+  OpenfluxFields,
+  MieruFields,
+  TrustTunnelFields,
+  TelemtFields,
+  AnytlsFields,
+  WgosocksFields,
+  TproxyFields,
+  CoverFields,
+  GatewayFields,
 } from './protocols';
 import {
   GrpcForm,
@@ -124,10 +139,8 @@ import FallbacksCard from './FallbacksCard';
 import SniffingTab from './SniffingTab';
 
 import type { DBInbound } from '@/models/dbinbound';
+// LUCX-HOOK: AWG subnet collision feed
 import { coerceInboundJsonField } from '@/models/dbinbound';
-import { maskSubnet, suggestFreeAwgAddress } from '@/lib/awg/subnet';
-import { filterNodesForProtocol, isProtocolNodeEligible } from '@/lib/xray/node-protocol';
-import { protocolLabel } from '@/lib/xray/protocol-label';
 import type { NodeRecord } from '@/api/queries/useNodesQuery';
 
 const PROTOCOL_OPTIONS = Object.values(Protocols).map((p) => ({ value: p, label: p }));
@@ -137,7 +150,7 @@ const SHARE_ADDR_HOSTNAME_RE =
 
 function inboundPopupContainer(trigger?: HTMLElement): HTMLElement {
   return (
-    trigger?.closest<HTMLElement>('.ant-modal-body') ?? trigger?.parentElement ?? document.body
+    trigger?.closest<HTMLElement>('.ant-modal-container') ?? trigger?.parentElement ?? document.body
   );
 }
 
@@ -218,6 +231,7 @@ interface InboundFormModalProps {
   open: boolean;
   onClose: () => void;
   onSaved: () => void;
+  isCurrentView?: () => boolean;
   mode: 'add' | 'edit';
   dbInbound: DBInbound | null;
   dbInbounds: DBInbound[];
@@ -276,6 +290,7 @@ export default function InboundFormModal({
   open,
   onClose,
   onSaved,
+  isCurrentView,
   mode,
   dbInbound,
   dbInbounds,
@@ -294,36 +309,8 @@ export default function InboundFormModal({
   const savedInboundId = useRef<number | null>(null);
   const [scanning, setScanning] = useState(false);
   const [scanResult, setScanResult] = useState<RealityScanResult | null>(null);
+  const [formSession, setFormSession] = useState(0);
   const [activeTab, setActiveTab] = useState('basic');
-  const {
-    fallbacks,
-    hasStoredFallbacks,
-    fallbacksLoaded,
-    fallbackChildOptions,
-    loadFallbacks,
-    saveFallbacks,
-    addFallback,
-    updateFallback,
-    removeFallback,
-    moveFallback,
-    addAllFallbacks,
-  } = useInboundFallbacks(dbInbound, dbInbounds);
-
-  const maskedByGateway = useMemo(() => {
-    if (mode !== 'edit' || !dbInbound?.id) return false;
-    const gw = dbInbounds.find((ib) => ib.protocol === 'gateway');
-    if (!gw) return false;
-    const snap = coerceInboundJsonField(gw.settings).snapshot;
-    return (
-      Array.isArray(snap) &&
-      snap.some((r) => (r as { inboundId?: number }).inboundId === dbInbound.id)
-    );
-  }, [mode, dbInbound, dbInbounds]);
-
-  const protocol = (useWatch({ control, name: 'protocol' }) ?? '') as string;
-  // LUCX-HOOK: both WEB implementations share the persisted tproxy protocol.
-  const tproxyBackend = useWatch({ control, name: 'settings.backend' }) as string | undefined;
-  // END LUCX-HOOK
   const wNodeId = useWatch({ control, name: 'nodeId' }) ?? null;
   // LUCX-HOOK: AWG subnet-collision feed — masked prefixes of OTHER AWG
   // inbounds on the SAME host (local or selected node). Different nodes are
@@ -344,9 +331,37 @@ export default function InboundFormModal({
   const otherAwgSubnetsRef = useRef(otherAwgSubnets);
   otherAwgSubnetsRef.current = otherAwgSubnets;
   // END LUCX-HOOK
+  const {
+    fallbacks,
+    hasStoredFallbacks,
+    fallbacksLoaded,
+    fallbackChildOptions,
+    fallbackOptionsFor,
+    loadFallbacks,
+    saveFallbacks,
+    addFallback,
+    updateFallback,
+    removeFallback,
+    moveFallback,
+    addAllFallbacks,
+  } = useInboundFallbacks(dbInbound, dbInbounds, availableNodes, wNodeId);
 
-  // LUCX-HOOK: LucX-only protocols (awg/naive/olcrtc/qwdtt) only list nodes
-  // that advertise the matching feature via /lucx/hello (or panelVersion lucx).
+  const protocol = (useWatch({ control, name: 'protocol' }) ?? '') as string;
+  // LUCX-HOOK: both WEB implementations share the persisted tproxy protocol.
+  const tproxyBackend = useWatch({ control, name: 'settings.backend' }) as string | undefined;
+  // LUCX-HOOK: masked-by-gateway hint (lucx.380)
+  const maskedByGateway = useMemo(() => {
+    if (mode !== 'edit' || !dbInbound?.id) return false;
+    const gw = dbInbounds.find((ib) => ib.protocol === 'gateway');
+    if (!gw) return false;
+    const snap = coerceInboundJsonField(gw.settings).snapshot;
+    return (
+      Array.isArray(snap) &&
+      snap.some((r) => (r as { inboundId?: number }).inboundId === dbInbound.id)
+    );
+  }, [mode, dbInbound, dbInbounds]);
+  // LUCX-HOOK: LucX-only protocols only list nodes that advertise the matching
+  // feature via /lucx/hello (or panelVersion lucx).
   const availableNodesRef = useRef(availableNodes || []);
   availableNodesRef.current = availableNodes || [];
   const selectableNodes = useMemo(
@@ -360,8 +375,8 @@ export default function InboundFormModal({
    * always empty. Offer it only then; `listen`/`custom` work for local inbounds.
    */
   const nodeShareOptionAvailable = selectableNodes.length > 0 && isNodeEligible;
-  const vlessDecryption = useWatch({ control, name: 'settings.decryption' }) ?? '';
-  const vlessEncryption = useWatch({ control, name: 'settings.encryption' }) ?? '';
+  const vlessDecryption = String(useWatch({ control, name: 'settings.decryption' }) ?? '');
+  const vlessEncryption = String(useWatch({ control, name: 'settings.encryption' }) ?? '');
   const ssMethod = useWatch({ control, name: 'settings.method' });
   const isSSWith2022 = isSS2022({
     protocol,
@@ -370,7 +385,8 @@ export default function InboundFormModal({
   const mixedUdpOn = (useWatch({ control, name: 'settings.udp' }) ?? false) as boolean;
   const network = (useWatch({ control, name: 'streamSettings.network' }) ?? '') as string;
   const security = (useWatch({ control, name: 'streamSettings.security' }) ?? 'none') as string;
-  const streamEnabled = canEnableStream({ protocol });
+  const proxyInbound = isProxyInbound(protocol);
+  const streamEnabled = proxyInbound || canEnableStream({ protocol });
   const sniffingSupported = canEnableSniffing({ protocol });
   /*
    * Wireguard (always a UDP listener) and Tunnel (dokodemo-door) expose no
@@ -380,6 +396,7 @@ export default function InboundFormModal({
    * picker and the per-network sub-forms are hidden.
    */
   const hasSelectableTransport =
+    !proxyInbound &&
     protocol !== Protocols.HYSTERIA &&
     protocol !== Protocols.MASQUE &&
     protocol !== Protocols.WIREGUARD &&
@@ -393,17 +410,20 @@ export default function InboundFormModal({
   const wTag = (useWatch({ control, name: 'tag' }) ?? '') as string;
   const wSsNetwork = useWatch({ control, name: 'settings.network' });
   const wTunnelNetwork = useWatch({ control, name: 'settings.allowedNetwork' });
+  const wAlpn = useWatch({ control, name: 'streamSettings.tlsSettings.alpn' });
+  const alpnKey = Array.isArray(wAlpn) ? wAlpn.join(',') : '';
   const wTotal = (useWatch({ control, name: 'total' }) as number | undefined) ?? 0;
   const wExpiry = (useWatch({ control, name: 'expiryTime' }) as number | undefined) ?? 0;
   const trafficReset = useWatch({ control, name: 'trafficReset' }) ?? 'never';
   const autoTagRef = useRef(true);
-  const lastWrittenTagRef = useRef('');
+  const lastWrittenTagRef = useRef<string | null>('');
   const realityWatchDraft = useRef<RealityWatchEntry | null>(null);
+  const editedInboundId = useRef<number | null>(null);
   const currentTagInput = (): InboundTagInput => ({
     port: typeof wPort === 'number' ? wPort : 0,
     nodeId: typeof wNodeId === 'number' ? wNodeId : null,
     protocol,
-    streamSettings: { network },
+    streamSettings: { network, tlsSettings: { alpn: wAlpn } },
     settings: { network: wSsNetwork, allowedNetwork: wTunnelNetwork, udp: mixedUdpOn },
   });
   const hasVlessDecryption =
@@ -439,17 +459,19 @@ export default function InboundFormModal({
     nodeId: typeof wNodeId === 'number' ? wNodeId : null,
     setScanResult,
     setScanning,
+    open,
+    sessionKey: formSession,
   });
 
   const toggleSockopt = (on: boolean) => {
     if (on) {
-      setV('streamSettings.sockopt', SockoptStreamSettingsSchema.parse({}));
+      setV('streamSettings.sockopt', newSockoptSettings());
     } else {
       setV('streamSettings.sockopt', undefined);
     }
   };
   const wgSecretKey = useWatch({ control, name: 'settings.secretKey' });
-  const wgPubKey = Wireguard.derivePublicKey(wgSecretKey);
+  const wgPubKey = deriveWireguardPublicKey(wgSecretKey);
 
   const regenInboundWg = () => {
     const kp = Wireguard.generateKeypair();
@@ -464,7 +486,7 @@ export default function InboundFormModal({
   // sync even when the user free-types a new private key instead of using
   // the regenerate button.
   const awgPrivateKey = useWatch({ control, name: 'settings.server.privateKey' });
-  const awgPubKey = Wireguard.derivePublicKey(awgPrivateKey);
+  const awgPubKey = deriveWireguardPublicKey(awgPrivateKey);
 
   useEffect(() => {
     if (protocol === Protocols.AMNEZIAWG) {
@@ -477,15 +499,6 @@ export default function InboundFormModal({
     const kp = Wireguard.generateKeypair();
     setV('settings.server.privateKey', kp.privateKey);
     setV('settings.server.publicKey', kp.publicKey);
-  };
-
-  // Randomizes the AmneziaWG 3.1 obfuscation set client-side; the shared
-  // generator mirrors the Go backend's amneziawg.GenerateObfuscation31.
-  const regenInboundAwgObfuscation = () => {
-    const obf = generateAwgObfuscation();
-    for (const [field, value] of Object.entries(obf)) {
-      setV(`settings.server.${field}`, value);
-    }
   };
 
   const matchesVlessAuth = (
@@ -505,7 +518,7 @@ export default function InboundFormModal({
     return false;
   };
 
-  const getNewVlessEnc = async (authId: string) => {
+  const getNewVlessEnc = async (authId: string, rttMode: VlessRttMode) => {
     if (!authId) return;
     setSaving(true);
     try {
@@ -517,10 +530,16 @@ export default function InboundFormModal({
       const block = (obj.auths || []).find((a) => matchesVlessAuth(a, authId));
       if (!block) return;
       setV('settings.decryption', block.decryption);
-      setV('settings.encryption', block.encryption);
+      setV('settings.encryption', setVlessEncryptionRttMode(block.encryption, rttMode));
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleChangeVlessRttMode = (mode: VlessRttMode) => {
+    const enc = typeof vlessEncryption === 'string' ? vlessEncryption : '';
+    const updated = setVlessEncryptionRttMode(enc, mode);
+    if (updated !== enc) setV('settings.encryption', updated);
   };
 
   const clearVlessEnc = () => {
@@ -528,14 +547,14 @@ export default function InboundFormModal({
     setV('settings.encryption', 'none');
   };
 
-  const vlessAuthKind = vlessEncryptionAuthKind(
-    typeof vlessEncryption === 'string' ? vlessEncryption : '',
-  );
+  const vlessEncStr = typeof vlessEncryption === 'string' ? vlessEncryption : '';
+  const vlessAuthKind = vlessEncryptionAuthKind(vlessEncStr);
+  const vlessRttMode = vlessEncryptionRttMode(vlessEncStr);
   const selectedVlessAuth = (() => {
-    const enc = typeof vlessEncryption === 'string' ? vlessEncryption : '';
-    if (!enc || enc === 'none') return 'None';
+    if (!vlessEncStr || vlessEncStr === 'none') return 'None';
     if (!vlessAuthKind) return t('pages.inbounds.vlessAuthCustom');
-    return t(VLESS_AUTH_LABEL_KEYS[vlessAuthKind]);
+    const base = t(VLESS_AUTH_LABEL_KEYS[vlessAuthKind]);
+    return vlessRttMode ? `${base}, ${vlessRttMode}` : base;
   })();
 
   useEffect(() => {
@@ -545,8 +564,11 @@ export default function InboundFormModal({
         ? withoutClients(rawInboundToFormValues(dbInbound))
         : buildAddModeValues();
     methods.reset(initial);
+    setFormSession((n) => n + 1);
     realityWatchDraft.current = null;
+    editedInboundId.current = mode === 'edit' && dbInbound ? dbInbound.id : null;
     savedInboundId.current = null;
+    setScanning(false);
     setScanResult(null);
     setActiveTab('basic');
     const initialTag = (initial.tag ?? '') as string;
@@ -573,8 +595,12 @@ export default function InboundFormModal({
 
   useEffect(() => {
     if (!open) return;
-    if (wTag === lastWrittenTagRef.current) return;
-    autoTagRef.current = isAutoInboundTag(wTag, currentTagInput());
+    // Read live: on open this runs before wTag has rendered the reset value (#7872).
+    const currentTag = (getV('tag') as string | undefined) ?? '';
+    if (currentTag === lastWrittenTagRef.current) return;
+    // The operator edited the tag, so a later return to the recorded value is an edit too.
+    lastWrittenTagRef.current = null;
+    autoTagRef.current = isAutoInboundTag(currentTag, currentTagInput());
     /* eslint-disable-next-line react-hooks/exhaustive-deps */
   }, [open, wTag]);
 
@@ -586,7 +612,7 @@ export default function InboundFormModal({
       setV('tag', next);
     }
     /* eslint-disable-next-line react-hooks/exhaustive-deps */
-  }, [open, wPort, wNodeId, protocol, network, mixedUdpOn, wSsNetwork, wTunnelNetwork]);
+  }, [open, wPort, wNodeId, protocol, network, mixedUdpOn, wSsNetwork, wTunnelNetwork, alpnKey]);
 
   /*
    * Keep the strategy value inside the visible option set: when `node` isn't
@@ -612,19 +638,6 @@ export default function InboundFormModal({
     /* eslint-disable-next-line react-hooks/exhaustive-deps */
   }, [open, availableNodesFetched, protocol, nodeShareOptionAvailable, shareAddrStrategy]);
 
-  // LUCX-HOOK: drop a nodeId that the current protocol cannot deploy to
-  // (e.g. AWG selected after nodes loaded and only vanilla remotes exist).
-  useEffect(() => {
-    if (!open || mode === 'edit') return;
-    if (!availableNodesFetched || !protocol) return;
-    const cur = getV('nodeId') as number | null | undefined;
-    if (typeof cur !== 'number') return;
-    if (!selectableNodes.some((n) => n.id === cur)) {
-      setV('nodeId', null);
-    }
-    /* eslint-disable-next-line react-hooks/exhaustive-deps */
-  }, [open, mode, availableNodesFetched, protocol, selectableNodes]);
-
   /*
    * Protocol picker reset cascades through the form — clearing the settings DU
    * branch and dropping a nodeId that no longer applies. Only a real user
@@ -640,12 +653,8 @@ export default function InboundFormModal({
       const settings = createDefaultInboundSettings(next) ?? undefined;
       setV('settings', settings);
       // LUCX-HOOK: AWG auto-suggest a free tunnel subnet for a NEW inbound, so
-      // two AWG inbounds don't both default to the same /24 (the kernel installs
-      // two connected routes for one prefix and the second inbound's clients get
-      // no traffic — AGENTS.md Pattern 1e). The suggest range starts at
-      // 10.200.0.0/24, clear of the 10.6/10.7/10.8 subnets upstream WireGuard
-      // servers (and thus AWG outbounds) favour. Only fires on add-mode protocol
-      // switch; an edited inbound keeps its stored address.
+      // two AWG inbounds don't both default to the same /24. Only fires on
+      // add-mode protocol switch; an edited inbound keeps its stored address.
       if (next === Protocols.AWG) {
         setV('settings.address', suggestFreeAwgAddress(otherAwgSubnetsRef.current));
       }
@@ -706,7 +715,7 @@ export default function InboundFormModal({
         next === Protocols.GATEWAY
       ) {
         setV('streamSettings', { security: 'none' });
-        // LUCX-HOOK: qWDTT Port must match DTLS listen (backend also normalizes).
+        // LUCX-HOOK: sidecar default ports (backend normalizes qWDTT to the DTLS listen).
         if (next === Protocols.QWDTT) {
           setV('port', 56000);
         }
@@ -732,6 +741,8 @@ export default function InboundFormModal({
           setV('port', 443);
         }
         // END LUCX-HOOK
+      } else if (isProxyInbound(next)) {
+        setV('streamSettings', { network: 'tcp', security: 'none', tcpSettings: {} });
       } else {
         const current = getV('streamSettings') as { network?: string } | undefined;
         if (current?.network === 'hysteria' || current?.network === 'masque' || !current?.network) {
@@ -744,6 +755,7 @@ export default function InboundFormModal({
   }, [mode, methods]);
 
   const saveValues = async () => {
+    if (isCurrentView?.() === false) return;
     // settings.fallbacks has no bound field; shouldUnregister=false keeps it from
     // the reset object. An edit sends no clients: the server keeps the stored ones.
     const values = methods.getValues() as InboundFormValues;
@@ -757,30 +769,6 @@ export default function InboundFormModal({
         issues.map((issue) => formatInboundIssue(issue, values, t)),
       );
       return;
-    }
-    // Only the form knows both the new I-set and the stored one, so only it can
-    // refuse the operator's own over-budget set while sparing an inherited one.
-    if (
-      values.protocol === Protocols.AWG &&
-      awgIFieldSetRefused(
-        awgIFieldSetFrom(values.settings),
-        awgSavedIFieldSet(mode === 'edit' ? dbInbound : null),
-      )
-    ) {
-      setActiveTab('protocol');
-      messageApi.error(t('pages.inbounds.form.awgIFieldBudget'));
-      return;
-    }
-    if (values.protocol === Protocols.AWG) {
-      const refused = awgIFieldGrammarRefused(
-        awgIFieldSetFrom(values.settings),
-        awgSavedIFieldSet(mode === 'edit' ? dbInbound : null),
-      );
-      if (refused.length > 0) {
-        setActiveTab('protocol');
-        messageApi.error(`${t('pages.inbounds.form.awgIFieldGrammar')} (${refused.join(', ')})`);
-        return;
-      }
     }
     if (saving) return;
     if (!fallbacksLoaded) {
@@ -798,21 +786,28 @@ export default function InboundFormModal({
       );
       return;
     }
+    if (
+      parsed.data.protocol === Protocols.SHADOWSOCKS &&
+      parsed.data.streamSettings?.security === 'reality' &&
+      parsed.data.settings?.network !== 'tcp'
+    ) {
+      setActiveTab('protocol');
+      messageApi.error(t('pages.inbounds.form.shadowsocksRealityTcpOnly'));
+      return;
+    }
     setSaving(true);
     try {
-      // Persist an explicit removal before the backend checks the new decryption setting.
-      if (!isFallbackHost && hasStoredFallbacks && dbInbound) {
-        if (!(await saveFallbacks(dbInbound.id))) {
-          messageApi.error(t('pages.inbounds.fallbacks.saveFailed'));
-          return;
-        }
-      }
       const existingId = mode === 'edit' ? dbInbound?.id : savedInboundId.current;
       const payload = formValuesToWirePayload(parsed.data, { omitClients: !!existingId });
+      const clearFallbacks = !isFallbackHost && hasStoredFallbacks;
       const url = existingId
         ? `/panel/api/inbounds/update/${existingId}`
         : '/panel/api/inbounds/add';
-      const msg = await HttpUtil.post(url, payload);
+      const msg =
+        existingId && clearFallbacks
+          ? await HttpUtil.post(url, payload, { params: { clearFallbacks: true } })
+          : await HttpUtil.post(url, payload);
+      if (isCurrentView?.() === false) return;
       if (msg?.success) {
         const obj = msg.obj as { id?: number; Id?: number } | null;
         const masterId = existingId ?? obj?.id ?? obj?.Id ?? 0;
@@ -825,6 +820,7 @@ export default function InboundFormModal({
         }
         const watch = realityWatchDraft.current;
         if (
+          isCurrentView?.() !== false &&
           mode === 'add' &&
           masterId &&
           parsed.data.streamSettings?.security === 'reality' &&
@@ -889,12 +885,12 @@ export default function InboundFormModal({
         </FormField>
       )}
 
-      {/* LUCX-HOOK: expose WEB backends as adjacent choices without changing stored protocol IDs. */}
-      <Controller
-        control={control}
-        name="protocol"
-        render={({ field }) => (
-          <Form.Item label={t('pages.inbounds.protocol')} htmlFor="protocol">
+      <FormField name="protocol" label={t('pages.inbounds.protocol')}>
+        {/* LUCX-HOOK: WEB backends as adjacent choices + LucX marks, without changing stored IDs. */}
+        <Controller
+          control={control}
+          name="protocol"
+          render={({ field }) => (
             <NativeSelect
               id="protocol"
               disabled={mode === 'edit'}
@@ -909,20 +905,19 @@ export default function InboundFormModal({
                   setV('settings.backend', value === 'tproxy-zig' ? 'mtproto-zig' : 'legacy');
                 }
               }}
-              options={PROTOCOL_OPTIONS.flatMap(
-                (p) =>
-                  p.value === 'tproxy'
-                    ? [
-                        { value: 'tproxy', label: 'Telegram WEB proxy Legacy' },
-                        { value: 'tproxy-zig', label: 'Telegram WEB proxy MTProto Zig' },
-                      ]
-                    : [{ value: p.value, label: protocolLabel(p.value) }], // LUCX-HOOK: LucX-only protocols carry the "(LucX)" mark
+              options={PROTOCOL_OPTIONS.flatMap((p) =>
+                p.value === 'tproxy'
+                  ? [
+                      { value: 'tproxy', label: 'Telegram WEB proxy Legacy' },
+                      { value: 'tproxy-zig', label: 'Telegram WEB proxy MTProto Zig' },
+                    ]
+                  : [{ value: p.value, label: protocolLabel(p.value) }],
               )}
             />
-          </Form.Item>
-        )}
-      />
-      {/* END LUCX-HOOK */}
+          )}
+        />
+      </FormField>
+
       {/* LUCX-HOOK: masked-by-gateway hint (lucx.380) */}
       {maskedByGateway ? (
         <Alert
@@ -934,12 +929,21 @@ export default function InboundFormModal({
       ) : null}
       {/* END LUCX-HOOK */}
 
+      {open && mode === 'edit' && dbInbound && (
+        <>
+          <FormField name="tag" label={t('pages.inbounds.changeIdLabel')}>
+            <Input />
+          </FormField>
+          <InboundTagPreview inboundId={dbInbound.id} originalTag={dbInbound.tag} tag={wTag} />
+        </>
+      )}
+
       <FormField
         name="listen"
         label={t('pages.inbounds.address')}
         tooltip={t('pages.inbounds.form.listenHelp')}
       >
-        <Input placeholder={t('pages.inbounds.monitorDesc')} disabled={maskedByGateway} />
+        <Input placeholder={t('pages.inbounds.monitorDesc')} />
       </FormField>
 
       {protocol !== Protocols.MTPROTO && (
@@ -993,15 +997,6 @@ export default function InboundFormModal({
         <Switch />
       </FormField>
 
-      <FormField
-        name="balancerOnly"
-        valueProp="checked"
-        label={t('pages.inbounds.form.balancerOnly')}
-        tooltip={t('pages.inbounds.form.balancerOnlyHelp')}
-      >
-        <Switch />
-      </FormField>
-
       {protocol === Protocols.VLESS && (
         <FormField
           name="disableFlow"
@@ -1018,7 +1013,7 @@ export default function InboundFormModal({
         label={t('pages.inbounds.port')}
         rules={{ validate: rhfZodValidate(InboundFormBaseSchema.shape.port) }}
       >
-        <InputNumber min={isUdsListen ? 0 : 1} max={65535} disabled={maskedByGateway} />
+        <InputNumber min={isUdsListen ? 0 : 1} max={65535} />
       </FormField>
 
       <Form.Item
@@ -1042,7 +1037,15 @@ export default function InboundFormModal({
         </span>
       </Form.Item>
 
-      <FormField name="trafficReset" label={t('pages.inbounds.periodicTrafficResetTitle')}>
+      <FormField
+        name="trafficReset"
+        label={t('pages.inbounds.periodicTrafficResetTitle')}
+        extra={
+          mode === 'edit' && dbInbound?.nodeId == null && dbInbound?.trafficResetZone
+            ? t('pages.inbounds.trafficResetZoneHint', { zone: dbInbound.trafficResetZone })
+            : undefined
+        }
+      >
         <NativeSelect
           options={TRAFFIC_RESETS.map((r) => ({
             value: r,
@@ -1099,6 +1102,7 @@ export default function InboundFormModal({
       canAdd={isFallbackHost && fallbacksLoaded}
       fallbacks={fallbacks}
       fallbackChildOptions={fallbackChildOptions}
+      fallbackOptionsFor={fallbackOptionsFor}
       addFallback={addFallback}
       updateFallback={updateFallback}
       removeFallback={removeFallback}
@@ -1117,11 +1121,11 @@ export default function InboundFormModal({
         <AmneziawgFields
           awgPubKey={awgPubKey}
           regenInboundAwg={regenInboundAwg}
-          regenInboundAwgObfuscation={regenInboundAwgObfuscation}
+          editing={mode === 'edit'}
         />
       )}
 
-      {protocol === Protocols.TUIC && <TuicFields />}
+      {protocol === Protocols.TUIC && <TuicFields key={formSession} />}
 
       {protocol === Protocols.MASQUE && <MasqueSettingsFields />}
 
@@ -1134,15 +1138,13 @@ export default function InboundFormModal({
 
       {protocol === Protocols.MTPROTO && <MtprotoFields />}
       {protocol === Protocols.TELEMT && <TelemtFields />}
-      {/* LUCX-HOOK: AWG protocol form */}
+      {/* LUCX-HOOK: LucX protocol forms */}
       {protocol === Protocols.AWG && (
         <AwgFields
           otherAwgSubnets={otherAwgSubnets}
           nodeId={typeof wNodeId === 'number' ? wNodeId : null}
         />
       )}
-      {/* END LUCX-HOOK */}
-      {/* LUCX-HOOK: NaiveProxy inbound form */}
       {protocol === Protocols.NAIVE && <NaiveFields />}
       {protocol === Protocols.OLCRTC && <OlcrtcFields />}
       {protocol === Protocols.QWDTT && <QwdttFields />}
@@ -1167,9 +1169,14 @@ export default function InboundFormModal({
           saving={saving}
           selectedVlessAuth={selectedVlessAuth}
           vlessAuthKind={vlessAuthKind}
-          network={network}
-          security={security}
+          vlessRttMode={vlessRttMode}
+          visionCapable={canEnableTlsFlow({
+            protocol,
+            settings: { decryption: vlessDecryption, encryption: vlessEncryption },
+            streamSettings: { network, security },
+          })}
           getNewVlessEnc={getNewVlessEnc}
+          onChangeVlessRttMode={handleChangeVlessRttMode}
           clearVlessEnc={clearVlessEnc}
         />
       )}
@@ -1217,12 +1224,21 @@ export default function InboundFormModal({
     for (const k of ALL) {
       if (k !== `${next}Settings`) delete cleaned[k];
     }
-    if (next === 'xdrive') {
-      /* The core would read the inbound's TLS as the storage API's client TLS. */
+    const capability = {
+      protocol,
+      settings: { network: typeof wSsNetwork === 'string' ? wSsNetwork : undefined },
+      streamSettings: { network: next },
+    };
+    /* On XDRIVE the core would read the inbound's TLS as the storage API's client TLS. */
+    const keepsSecurity =
+      (cleaned.security === 'tls' && canEnableTls(capability)) ||
+      (cleaned.security === 'reality' && canEnableReality(capability));
+    if (!keepsSecurity) {
       cleaned.security = 'none';
       delete cleaned.tlsSettings;
       delete cleaned.realitySettings;
-    } else {
+    }
+    if (next !== 'xdrive') {
       delete cleaned.address;
       delete cleaned.port;
     }
@@ -1312,28 +1328,29 @@ export default function InboundFormModal({
       <SockoptForm toggleSockopt={toggleSockopt} network={network} />
 
       {/* Transport masks don't apply to tunnel (a transparent forwarder), so
-          its stream tab is just sockopt + TProxy. */}
-      {protocol !== Protocols.TUNNEL && (
-        <Controller
-          control={control}
-          name="streamSettings.finalmask"
-          render={({ field }) => (
-            <FinalMaskField
-              key={`${protocol}:${network}`}
-              value={field.value}
-              onChange={field.onChange}
-              network={network}
-              protocol={protocol}
-              side="server"
-            />
-          )}
-        />
+          its stream tab is just sockopt + TProxy. No proxy client applies one either. */}
+      {protocol !== Protocols.TUNNEL && !proxyInbound && (
+        <FormField name={['streamSettings', 'finalmask']} noStyle>
+          <FinalMaskField
+            key={`${protocol}:${network}`}
+            network={network}
+            protocol={protocol}
+            side="server"
+            onKcpMtu={(mtu) => setV('streamSettings.kcpSettings.mtu', mtu)}
+          />
+        </FormField>
       )}
     </>
   );
 
-  const tlsOk = canEnableTls({ protocol, streamSettings: { network, security } });
-  const realityOk = canEnableReality({ protocol, streamSettings: { network, security } });
+  const tlsOk = proxyInbound || canEnableTls({ protocol, streamSettings: { network, security } });
+  const realityOk =
+    !proxyInbound &&
+    canEnableReality({
+      protocol,
+      settings: { network: typeof wSsNetwork === 'string' ? wSsNetwork : undefined },
+      streamSettings: { network, security },
+    });
   const tlsOnly = protocol === Protocols.HYSTERIA || protocol === Protocols.MASQUE;
 
   const securityTab = (
@@ -1353,6 +1370,12 @@ export default function InboundFormModal({
           {realityOk && <Radio.Button value="reality">Reality</Radio.Button>}
         </Radio.Group>
       </Form.Item>
+      {protocol === Protocols.SHADOWSOCKS && security === 'reality' && wSsNetwork !== 'tcp' && (
+        <Alert type="error" showIcon title={t('pages.inbounds.form.shadowsocksRealityTcpOnly')} />
+      )}
+      {protocol === Protocols.SHADOWSOCKS && security === 'reality' && wSsNetwork === 'tcp' && (
+        <Alert type="info" showIcon title={t('pages.inbounds.form.shadowsocksRealityJsonOnly')} />
+      )}
 
       {security === 'tls' && (
         <TlsForm
@@ -1387,6 +1410,9 @@ export default function InboundFormModal({
             realityWatchDraft.current = entry;
           }}
           onWatchSwitched={(target, serverNames) => {
+            // A switch takes long enough to open another inbound before its reply arrives. The same
+            // one opened again still needs the reply: its form holds the old target.
+            if (dbInbound?.id !== editedInboundId.current) return;
             methods.setValue('streamSettings.realitySettings.target', target);
             methods.setValue('streamSettings.realitySettings.serverNames', serverNames);
             setScanResult(null);
@@ -1516,6 +1542,7 @@ export default function InboundFormModal({
           {/* LUCX-HOOK: AWG — publish the editing inbound id for the diagnostics button */}
           <AwgInboundIdProvider value={mode === 'edit' && dbInbound ? dbInbound.id : null}>
             <Form
+              className="compact-form"
               colon={false}
               labelCol={{ sm: { span: 8 } }}
               wrapperCol={{ sm: { span: 14 } }}
@@ -1541,26 +1568,9 @@ export default function InboundFormModal({
                       Protocols.TUN,
                       Protocols.WIREGUARD,
                       Protocols.MTPROTO,
-                      Protocols.TELEMT,
                       Protocols.AMNEZIAWG,
                       Protocols.TUIC,
                       Protocols.MASQUE,
-                      Protocols.AWG,
-                      Protocols.NAIVE,
-                      Protocols.OLCRTC,
-                      Protocols.QWDTT,
-                      Protocols.CSQTT,
-                      Protocols.MRTT,
-                      Protocols.MASTERDNS,
-                      Protocols.AIVPN,
-                      Protocols.OPENFLUX,
-                      Protocols.MIERU,
-                      Protocols.TRUSTTUNNEL,
-                      Protocols.ANYTLS,
-                      Protocols.Wgosocks,
-                      Protocols.TPROXY,
-                      Protocols.COVER,
-                      Protocols.GATEWAY,
                     ] as string[]
                   ).includes(protocol) ||
                   isFallbackHost ||

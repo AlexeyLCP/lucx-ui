@@ -2,12 +2,14 @@ package tgbot
 
 import (
 	"fmt"
+	"html"
 	"os"
 	"strconv"
 	"strings"
 	"unicode"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/eventbus"
+	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
 )
 
 var cachedHostname string
@@ -28,6 +30,10 @@ func getHostname() string {
 // HandleEvent is the eventbus subscriber callback: one kind of event keeps ONE
 // live card per admin chat, so a repeat edits it instead of a wall of messages.
 func (t *Tgbot) HandleEvent(e eventbus.Event) {
+	// Editing the card of the outage before would tell nobody of the next one, which has come after a return.
+	if before := eventbus.HealthOpposite(e.Type); before != "" {
+		notices.forgetAbout(string(before), e.Subjects())
+	}
 	if !t.isEventEnabled(e.Type) {
 		return
 	}
@@ -49,7 +55,7 @@ func (t *Tgbot) eventNoticeKind(e eventbus.Event) string {
 			return string(e.Type) + ":" + e.Source + ":" + data.Status
 		}
 	}
-	return string(e.Type) + ":" + e.Source
+	return string(e.Type) + ":" + strings.Join(e.Subjects(), noticeSubjectSep)
 }
 
 func (t *Tgbot) isEventEnabled(eventType eventbus.EventType) bool {
@@ -118,8 +124,8 @@ func (t *Tgbot) formatEventMessage(e eventbus.Event) string {
 
 	case eventbus.EventNodeDown:
 		msg := header + "🔴 " + t.I18nBot("tgbot.messages.eventNodeDown", "Name=="+e.Source)
-		if data, ok := e.Data.(*eventbus.NodeHealthData); ok && data.XrayError != "" {
-			msg += "\n" + t.I18nBot("tgbot.messages.eventErrorDetail", "Error=="+data.XrayError)
+		if data, ok := e.Data.(*eventbus.NodeHealthData); ok && data.DownReason() != "" {
+			msg += "\n" + t.I18nBot("tgbot.messages.eventErrorDetail", "Error=="+oneLine(data.DownReason()))
 		}
 		return msg
 
@@ -153,6 +159,43 @@ func (t *Tgbot) formatEventMessage(e eventbus.Event) string {
 				"Threshold=="+strconv.Itoa(tgMemory))
 		}
 		return ""
+
+	case eventbus.EventClientTrafficHigh:
+		data, ok := e.Data.(*eventbus.ClientTrafficData)
+		if !ok {
+			return ""
+		}
+		msg := header + "🚦 " + t.I18nBot("tgbot.messages.clientTrafficHigh",
+			"Limit=="+strconv.Itoa(data.LimitMB), "Minutes=="+strconv.Itoa(data.Minutes))
+		for _, client := range data.Clients {
+			msg += "\n" + html.EscapeString(client.Email) + " — " + common.FormatTraffic(client.Bytes)
+		}
+		if data.More > 0 {
+			msg += "\n" + t.I18nBot("tgbot.messages.clientTrafficMore", "Count=="+strconv.Itoa(data.More))
+		}
+		return msg
+
+	case eventbus.EventSubLeakDetected:
+		data, ok := e.Data.(*eventbus.SubLeakData)
+		if !ok || len(data.Subscriptions) == 0 {
+			return ""
+		}
+		lines := make([]string, 0, 3*len(data.Subscriptions))
+		for _, sub := range data.Subscriptions {
+			lines = append(lines, "⚠️ "+t.I18nBot("tgbot.messages.subLeakDetected",
+				"Count=="+sub.DistinctIPsLabel(),
+				"Limit=="+strconv.Itoa(data.LimitIPs),
+				"Hours=="+strconv.Itoa(data.WindowHours)))
+			detail := "🔖 <code>" + html.EscapeString(oneLine(eventbus.CleanSubLeakLabel(sub.Label))) + "</code>"
+			if clients := sub.Clients(); clients != "" {
+				detail += " 👤 " + html.EscapeString(oneLine(clients))
+			}
+			lines = append(lines, detail)
+			if addresses := sub.Addresses(); addresses != "" {
+				lines = append(lines, "🌐 "+html.EscapeString(oneLine(addresses)))
+			}
+		}
+		return header + strings.Join(lines, "\n")
 
 	case eventbus.EventLoginAttempt:
 		if data, ok := e.Data.(*eventbus.LoginEventData); ok {

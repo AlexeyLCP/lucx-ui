@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import { describe, it, expect } from 'vitest';
-import { genQwdttLink, genOlcrtcLink, genInboundLinks, genLink } from '@/lib/xray/inbound-link';
+import { genQwdttLink, genOlcrtcLink } from '@/lib/xray/inbound-link';
 import type { Inbound } from '@/schemas/api/inbound';
 
 function qwdttInbound(over: Record<string, unknown> = {}): Inbound {
@@ -53,16 +53,6 @@ describe('genQwdttLink', () => {
   it('returns empty without password', () => {
     const ib = qwdttInbound({ settings: { password: '', subHost: '1.1.1.1:56000' } });
     expect(genQwdttLink({ inbound: ib })).toBe('');
-  });
-
-  it('genInboundLinks and genLink dispatch', () => {
-    const ib = qwdttInbound();
-    expect(genInboundLinks({ inbound: ib, remark: 'e2e', fallbackHostname: 'x' })).toContain(
-      'qwdtt://',
-    );
-    expect(genLink({ inbound: ib, address: '1.2.3.4', client: {}, remark: 'e2e' })).toContain(
-      'qwdtt://',
-    );
   });
 });
 

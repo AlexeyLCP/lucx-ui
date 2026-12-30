@@ -445,8 +445,8 @@ func writeSocksReply(w io.Writer, code byte, _ netip.AddrPort) {
 	_, _ = w.Write(out)
 }
 
-// relayTCP dials dest inside the tagged outbound's netstack and pipes both
-// directions until either side closes.
+// relayTCP dials dest inside the tagged outbound's netstack and relays both
+// directions until clean half-close completion, an error or server shutdown.
 func (s *socks5EgressServer) relayTCP(dev *Device, tag string, upstream net.Conn, dest netip.AddrPort) {
 	fa := tcpip.FullAddress{
 		NIC:  1,

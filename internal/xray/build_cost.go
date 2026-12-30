@@ -2,8 +2,13 @@ package xray
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
@@ -96,19 +101,49 @@ func CountXMCMasks(raw []byte) int {
 
 // walkStreams visits stream and the download streams nested in its xhttp settings, with the
 // xhttp settings the core builds: xhttpSettings over splithttpSettings, "extra" over both.
+// CheckXhttpH2Params decodes an inbound's h2Params the way its listener does. The listener does
+// so only on start, where a failure takes every inbound down; an h3-only one never reads them.
+func CheckXhttpH2Params(raw []byte) error {
+	stream := new(conf.StreamConfig)
+	if len(raw) == 0 || json.Unmarshal(raw, stream) != nil || stream.Network == nil {
+		return nil
+	}
+	if network := strings.ToLower(string(*stream.Network)); network != "xhttp" && network != "splithttp" {
+		return nil
+	}
+	xhttp := effectiveXhttp(stream)
+	if xhttp == nil || len(xhttp.H2Params) == 0 {
+		return nil
+	}
+	if tls := stream.TLSSettings; strings.EqualFold(stream.Security, "tls") && tls != nil &&
+		tls.ALPN != nil && slices.Equal(*tls.ALPN, conf.StringList{"h3"}) {
+		return nil
+	}
+	if err := json.Unmarshal(xhttp.H2Params, new(http.HTTP2Config)); err != nil {
+		return common.NewErrorf("xhttp h2Params: %v", err)
+	}
+	return nil
+}
+
+// effectiveXhttp is the XHTTP block the core runs: "extra", when present, replaces the rest.
+func effectiveXhttp(stream *conf.StreamConfig) *conf.SplitHTTPConfig {
+	xhttp := stream.XHTTPSettings
+	if xhttp == nil {
+		xhttp = stream.SplitHTTPSettings
+	}
+	if xhttp != nil && xhttp.Extra != nil {
+		extra := new(conf.SplitHTTPConfig)
+		if json.Unmarshal(xhttp.Extra, extra) != nil {
+			return nil
+		}
+		return extra
+	}
+	return xhttp
+}
+
 func walkStreams(stream *conf.StreamConfig, visit func(*conf.StreamConfig, *conf.SplitHTTPConfig) error) error {
 	for stream != nil {
-		xhttp := stream.XHTTPSettings
-		if xhttp == nil {
-			xhttp = stream.SplitHTTPSettings
-		}
-		if xhttp != nil && xhttp.Extra != nil {
-			extra := new(conf.SplitHTTPConfig)
-			if json.Unmarshal(xhttp.Extra, extra) != nil {
-				extra = nil
-			}
-			xhttp = extra
-		}
+		xhttp := effectiveXhttp(stream)
 		if err := visit(stream, xhttp); err != nil {
 			return err
 		}
@@ -123,32 +158,52 @@ func walkStreams(stream *conf.StreamConfig, visit func(*conf.StreamConfig, *conf
 // CheckConfigCertFiles refuses a certificateFile or keyFile, at any depth and in any key
 // case, that is not a bounded regular file: the core reads it whole inside the panel.
 func CheckConfigCertFiles(raw []byte) error {
+	return scanCertFiles(raw, func(path string) error {
+		if !filepath.IsAbs(path) {
+			path = platform.GetCertLocation(path)
+		}
+		return CheckCertFile(path)
+	})
+}
+
+// CheckInboundCertFiles retains the recursive guard while using the hosting core's paths.
+func CheckInboundCertFiles(raw []byte) error {
+	return scanCertFiles(raw, func(path string) error {
+		path, err := inboundTLSFilePath(path)
+		if err != nil {
+			return errors.New("inbound TLS path cannot be resolved on this host")
+		}
+		if err := CheckCertFile(path); err != nil {
+			return errors.New("inbound TLS credential must be a nonempty, bounded regular file")
+		}
+		return nil
+	})
+}
+
+func scanCertFiles(raw []byte, check func(string) error) error {
 	var decoded any
 	if len(raw) == 0 || json.Unmarshal(raw, &decoded) != nil {
 		return nil
 	}
-	return checkCertFileKeys(decoded)
+	return checkCertFileKeys(decoded, check)
 }
 
-func checkCertFileKeys(v any) error {
+func checkCertFileKeys(v any, check func(string) error) error {
 	switch v := v.(type) {
 	case map[string]any:
 		for key, child := range v {
 			if path, ok := child.(string); ok && path != "" && (strings.EqualFold(key, "certificateFile") || strings.EqualFold(key, "keyFile")) {
-				if !filepath.IsAbs(path) {
-					path = platform.GetCertLocation(path)
-				}
-				if err := CheckCertFile(path); err != nil {
+				if err := check(path); err != nil {
 					return err
 				}
 			}
-			if err := checkCertFileKeys(child); err != nil {
+			if err := checkCertFileKeys(child, check); err != nil {
 				return err
 			}
 		}
 	case []any:
 		for _, child := range v {
-			if err := checkCertFileKeys(child); err != nil {
+			if err := checkCertFileKeys(child, check); err != nil {
 				return err
 			}
 		}
@@ -166,11 +221,82 @@ func CheckCertFile(path string) error {
 	if err != nil {
 		return nil
 	}
-	// procfs nodes such as /proc/kmsg report a regular file of size 0.
-	if !info.Mode().IsRegular() || info.Size() == 0 || info.Size() > maxCertFileBytes {
+	if !boundedCertFile(info) {
 		return common.NewErrorf("certificate file %q must be a regular file of at most %d bytes", path, maxCertFileBytes)
 	}
 	return nil
+}
+
+// ReadInboundTLSFile resolves a TLS credential as Xray does, with bounded reads
+// and errors that omit the configured path and underlying filesystem details.
+func ReadInboundTLSFile(path string) ([]byte, error) {
+	path, err := inboundTLSFilePath(path)
+	if err != nil {
+		return nil, errors.New("file path cannot be resolved on this host")
+	}
+	return readInboundTLSFile(path)
+}
+
+func readInboundTLSFile(path string) ([]byte, error) {
+	info, err := os.Stat(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, errors.New("file is missing on this host")
+	case err != nil:
+		return nil, errors.New("file is unreadable on this host")
+	case !boundedCertFile(info):
+		return nil, errors.New("expected a nonempty, bounded regular file")
+	}
+	file, err := openInboundTLSFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, errors.New("file is missing on this host")
+	}
+	if err != nil {
+		return nil, errors.New("file is unreadable on this host")
+	}
+	defer file.Close()
+	// Check the opened file as well, since a renewal may have replaced the name.
+	info, err = file.Stat()
+	if err != nil || !boundedCertFile(info) {
+		return nil, errors.New("expected a nonempty, bounded regular file")
+	}
+	pem, err := io.ReadAll(io.LimitReader(file, maxCertFileBytes+1))
+	if err != nil {
+		return nil, errors.New("file is unreadable on this host")
+	}
+	if len(pem) == 0 || len(pem) > maxCertFileBytes {
+		return nil, errors.New("expected a nonempty, bounded regular file")
+	}
+	return pem, nil
+}
+
+// BoundedInboundTLSContent applies the same per-credential limit to inline PEM.
+func BoundedInboundTLSContent(content string) ([]byte, error) {
+	if len(content) > maxCertFileBytes {
+		return nil, errors.New("inline TLS credential exceeds the size limit")
+	}
+	return []byte(content), nil
+}
+
+// inboundTLSFilePath matches the executable and environment used by the
+// spawned Xray process, including installs that symlink the executable.
+func inboundTLSFilePath(path string) (string, error) {
+	if path == "" || filepath.IsAbs(path) {
+		return path, nil
+	}
+	dir := platform.NewEnvFlag(platform.CertLocation).GetValue(func() string {
+		bin := GetBinaryPath()
+		if resolved, err := filepath.EvalSymlinks(bin); err == nil {
+			bin = resolved
+		}
+		return filepath.Dir(bin)
+	})
+	return filepath.Abs(filepath.Join(dir, path))
+}
+
+func boundedCertFile(info fs.FileInfo) bool {
+	// procfs nodes such as /proc/kmsg report a regular file of size 0.
+	return info.Mode().IsRegular() && info.Size() > 0 && info.Size() <= maxCertFileBytes
 }
 
 // checkUntrustedBuildInput runs before every in-process conf.Build(): inbounds arrive from

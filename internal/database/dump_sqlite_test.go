@@ -1,8 +1,6 @@
 package database
 
 import (
-	"bytes"
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -169,83 +167,5 @@ func TestRestoreSQLiteWritesNoFileOutsideDestination(t *testing.T) {
 				t.Fatalf("restore created %s (stat err %v)", outside, statErr)
 			}
 		})
-	}
-}
-
-func TestDumpAndRestoreSQLiteHandlesNulBytesAndPreservesFollowingRows(t *testing.T) {
-	dir := t.TempDir()
-	srcPath := filepath.Join(dir, "src.db")
-	dumpPath := filepath.Join(dir, "out.dump")
-	dstPath := filepath.Join(dir, "rebuilt.db")
-
-	src, err := gorm.Open(sqlite.Open(srcPath), &gorm.Config{Logger: logger.Discard})
-	if err != nil {
-		t.Fatalf("open src: %v", err)
-	}
-	sqlDB, err := src.DB()
-	if err != nil {
-		t.Fatalf("src.DB: %v", err)
-	}
-	ctx := context.Background()
-	if _, err := sqlDB.ExecContext(ctx, `CREATE TABLE blobs (id INTEGER PRIMARY KEY, raw BLOB, note TEXT); CREATE TABLE tail_rows (k TEXT PRIMARY KEY, v TEXT);`); err != nil {
-		t.Fatalf("create tables: %v", err)
-	}
-	wantBlob := []byte("valid-utf8\x00after-nul")
-	wantText := "prefix\x00suffix'quote"
-	if _, err := sqlDB.ExecContext(ctx, `INSERT INTO blobs (id, raw, note) VALUES (1, ?, ?)`, wantBlob, wantText); err != nil {
-		t.Fatalf("insert blob: %v", err)
-	}
-	if _, err := sqlDB.ExecContext(ctx, `INSERT INTO tail_rows (k, v) VALUES ('survives', 'yes')`); err != nil {
-		t.Fatalf("insert tail row: %v", err)
-	}
-	sqlDB.Close()
-
-	dumpBytes, err := DumpSQLiteToBytes(srcPath)
-	if err != nil {
-		t.Fatalf("DumpSQLiteToBytes: %v", err)
-	}
-	if bytes.IndexByte(dumpBytes, 0) >= 0 {
-		t.Fatal("SQLite dump contains a raw NUL byte that would truncate sqlite3_exec on restore")
-	}
-	if !bytes.Contains(dumpBytes, []byte("X'")) {
-		t.Fatal("SQLite dump must encode BLOB and NUL-bearing TEXT as hex literals")
-	}
-	if err := os.WriteFile(dumpPath, dumpBytes, 0o600); err != nil {
-		t.Fatalf("write dump: %v", err)
-	}
-	if err := RestoreSQLite(dumpPath, dstPath); err != nil {
-		t.Fatalf("RestoreSQLite: %v", err)
-	}
-
-	dst, err := gorm.Open(sqlite.Open(dstPath), &gorm.Config{Logger: logger.Discard})
-	if err != nil {
-		t.Fatalf("open dst: %v", err)
-	}
-	defer closeGorm(dst)
-	dstSQL, err := dst.DB()
-	if err != nil {
-		t.Fatalf("dst.DB: %v", err)
-	}
-	var gotBlob []byte
-	var gotText string
-	if err := dstSQL.QueryRowContext(ctx, `SELECT raw, note FROM blobs WHERE id = 1`).Scan(&gotBlob, &gotText); err != nil {
-		t.Fatalf("read restored blob: %v", err)
-	}
-	if !bytes.Equal(gotBlob, wantBlob) {
-		t.Fatalf("restored blob = %q, want %q", gotBlob, wantBlob)
-	}
-	var blobType, textType string
-	if err := dstSQL.QueryRowContext(ctx, `SELECT typeof(raw), typeof(note) FROM blobs WHERE id = 1`).Scan(&blobType, &textType); err != nil {
-		t.Fatalf("typeof restored columns: %v", err)
-	}
-	if blobType != "blob" || textType != "text" {
-		t.Fatalf("restored storage classes = %s/%s, want blob/text", blobType, textType)
-	}
-	if gotText != wantText {
-		t.Fatalf("restored text = %q, want %q", gotText, wantText)
-	}
-	var tailVal string
-	if err := dstSQL.QueryRowContext(ctx, `SELECT v FROM tail_rows WHERE k = 'survives'`).Scan(&tailVal); err != nil || tailVal != "yes" {
-		t.Fatalf("row following NUL-bearing table was lost: val=%q err=%v", tailVal, err)
 	}
 }

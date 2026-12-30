@@ -14,15 +14,17 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/mhsanaei/3x-ui/v3/internal/xray"
 )
 
 const settleTimeout = 30 * time.Second
@@ -41,16 +43,19 @@ func panelBinary(t *testing.T) string {
 }
 
 type panel struct {
-	t            *testing.T
-	name         string
-	bin          string
-	dir          string
-	port         int
-	token        string
-	cmd          *exec.Cmd
-	logOut       *os.File
-	reservations []net.Listener
-	done         chan struct{}
+	t              *testing.T
+	name           string
+	bin            string
+	dir            string
+	port           int
+	corePort       int
+	token          string
+	pgDSN          string
+	runPrefix      []string
+	requestTimeout time.Duration
+	cmd            *exec.Cmd
+	logOut         *os.File
+	reservations   []net.Listener
 }
 
 // A port allocated for one test fixture must not be reallocated when its panel is stopped.
@@ -74,23 +79,45 @@ func reservePort(t *testing.T) (net.Listener, int) {
 	return nil, 0
 }
 
+// The fixture processes bind after their databases have been prepared. Keep
+// each assignment unique for the run and below the default ephemeral range on
+// CI, where outbound HTTP connections could otherwise take the same port.
+var fixturePortOffset atomic.Uint32
+
 func freePort(t *testing.T) int {
 	t.Helper()
-	l, port := reservePort(t)
-	if err := l.Close(); err != nil {
-		t.Fatal(err)
+	var lastErr error
+	for range 64 {
+		port := 19999 + int(fixturePortOffset.Add(1))
+		if port > 29999 {
+			t.Fatal("exhausted node fixture ports")
+		}
+		listener, err := net.Listen("tcp", ":"+strconv.Itoa(port))
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if err := listener.Close(); err != nil {
+			t.Fatalf("release fixture port %d: %v", port, err)
+		}
+		return port
 	}
-	return port
+	t.Fatalf("no available node fixture port: %v", lastErr)
+	return 0
 }
 
 func (p *panel) env() []string {
-	return append(os.Environ(),
+	env := append(os.Environ(),
 		"XUI_DB_FOLDER="+filepath.Join(p.dir, "db"),
 		"XUI_LOG_FOLDER="+filepath.Join(p.dir, "log"),
 		"XUI_BIN_FOLDER="+filepath.Join(p.dir, "bin"),
 		"XUI_ENABLE_FAIL2BAN=false",
 		"MSYS_NO_PATHCONV=1",
 	)
+	if p.pgDSN != "" {
+		return append(env, "XUI_DB_TYPE=postgres", "XUI_DB_DSN="+p.pgDSN)
+	}
+	return append(env, "XUI_DB_TYPE=sqlite")
 }
 
 func (p *panel) cli(args ...string) string {
@@ -125,10 +152,6 @@ func newPanel(t *testing.T, bin, name string) *panel {
 	return p
 }
 
-// sharedDBMu guards the process-global database handle the harness borrows
-// while the scopes run in parallel.
-var sharedDBMu sync.Mutex
-
 func preparePanel(t *testing.T, bin, name string) *panel {
 	t.Helper()
 	web, port := reservePort(t)
@@ -139,32 +162,123 @@ func preparePanel(t *testing.T, bin, name string) *panel {
 			t.Fatal(err)
 		}
 	}
-	p.cli("setting", "-username", "e2e", "-password", "e2e-pass", "-port", strconv.Itoa(p.port), "-webBasePath", "/")
-	sharedDBMu.Lock()
-	defer sharedDBMu.Unlock()
-	if err := database.InitDB(filepath.Join(p.dir, "db", "x-ui.db")); err != nil {
-		t.Fatalf("%s: open db: %v", name, err)
+	if dsn := os.Getenv("XUI_NODE_E2E_POSTGRES_DSN"); dsn != "" {
+		p.pgDSN = newFixturePostgres(t, dsn)
 	}
-	db := database.GetDB()
+	p.cli("setting", "-username", "e2e", "-password", "e2e-pass", "-port", strconv.Itoa(p.port), "-webBasePath", "/")
+	db, closeDB := p.openDB(false)
+	defer closeDB()
+	if core := fixtureCoreFor(t, bin); core != "" {
+		installFixtureCore(t, p, core)
+		p.corePort = freePort(t)
+		if err := db.Create(&model.Setting{Key: "xrayTemplateConfig", Value: fixtureXrayTemplate(p.corePort, 0)}).Error; err != nil {
+			t.Fatalf("%s: set Xray template: %v", name, err)
+		}
+	}
 	db.Exec("DELETE FROM settings WHERE key = ?", "subPort")
 	if err := db.Exec("INSERT INTO settings(key, value) VALUES (?, ?)", "subPort", strconv.Itoa(subPort)).Error; err != nil {
 		t.Fatalf("%s: set subPort: %v", name, err)
-	}
-	if err := database.CloseDB(); err != nil {
-		t.Fatalf("%s: close db: %v", name, err)
 	}
 	t.Cleanup(p.stop)
 	return p
 }
 
-func (p *panel) start() {
+// fixtureCoreFor returns the core a panel ships with. An older panel cannot hot-apply to a
+// newer core that renamed a message, as 26.12.22 did with raw.Config (#7582).
+func fixtureCoreFor(t *testing.T, bin string) string {
+	t.Helper()
+	current := os.Getenv("XUI_NODE_E2E_XRAY_BINARY")
+	if current == "" {
+		return ""
+	}
+	for _, older := range []struct{ panel, core string }{
+		{"XUI_NODE_E2E_OLD_BINARY", "XUI_NODE_E2E_OLD_XRAY_BINARY"},
+		{"XUI_NODE_E2E_PRE_UPGRADE_BINARY", "XUI_NODE_E2E_PRE_UPGRADE_XRAY_BINARY"},
+	} {
+		if bin != os.Getenv(older.panel) {
+			continue
+		}
+		core := os.Getenv(older.core)
+		if core == "" {
+			t.Fatalf("set %s to the core pinned by the go.mod of %s", older.core, older.panel)
+		}
+		return core
+	}
+	return current
+}
+
+// upgrade replaces a stopped panel and its core together, as a release archive does.
+func (p *panel) upgrade(bin string) {
+	p.t.Helper()
+	p.bin = bin
+	core := fixtureCoreFor(p.t, bin)
+	if core == "" {
+		return
+	}
+	if err := os.Remove(filepath.Join(p.dir, "bin", xray.GetBinaryName())); err != nil {
+		p.t.Fatalf("%s: remove the old core: %v", p.name, err)
+	}
+	installFixtureCore(p.t, p, core)
+}
+
+func installFixtureCore(t *testing.T, p *panel, source string) {
+	t.Helper()
+	target := filepath.Join(p.dir, "bin", xray.GetBinaryName())
+	if err := os.Link(source, target); err == nil {
+		return
+	}
+	data, err := os.ReadFile(source)
+	if err == nil {
+		err = os.WriteFile(target, data, 0o755)
+	}
+	if err != nil {
+		t.Fatalf("install fixture Xray: %v", err)
+	}
+}
+
+// fixtureXrayTemplate enables the local API without external geo assets or fixed ports.
+func fixtureXrayTemplate(port, payloadPort int) string {
+	directSettings := "{}"
+	if payloadPort != 0 {
+		// Only the disposable HTTP origin can receive the test's proxy traffic.
+		directSettings = fmt.Sprintf(`{"finalRules":[{"action":"allow","network":"tcp","ip":["127.0.0.1/32"],"port":"%d"}]}`, payloadPort)
+	}
+	return fmt.Sprintf(`{
+		"log":{"loglevel":"warning"},
+		"api":{"tag":"api","services":["HandlerService","StatsService"]},
+		"inbounds":[{"listen":"127.0.0.1","port":%d,"tag":"api","protocol":"dokodemo-door","settings":{"address":"127.0.0.1"}}],
+		"outbounds":[{"protocol":"freedom","tag":"direct","settings":%s}],
+		"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"}]},
+		"policy":{"levels":{"0":{"statsUserUplink":true,"statsUserDownlink":true,"statsUserOnline":true}}},
+		"stats":{}
+	}`, port, directSettings)
+}
+
+func (p *panel) allowFixturePayload(port int) {
+	p.t.Helper()
+	if p.cmd != nil || p.corePort == 0 {
+		p.t.Fatal("payload configuration requires a stopped fixture with Xray")
+	}
+	db, closeDB := p.openDB(false)
+	defer closeDB()
+	if err := db.Model(&model.Setting{}).Where("key = ?", "xrayTemplateConfig").Update("value", fixtureXrayTemplate(p.corePort, port)).Error; err != nil {
+		p.t.Fatalf("configure proxy payload fixture: %v", err)
+	}
+}
+
+func (p *panel) start(readyPorts ...int) {
 	p.t.Helper()
 	logOut, err := os.OpenFile(filepath.Join(p.dir, "stdout.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
 		p.t.Fatal(err)
 	}
 	p.logOut = logOut
-	p.cmd = exec.Command(p.bin, "run")
+	if len(p.runPrefix) > 0 {
+		args := append(slices.Clone(p.runPrefix[1:]), p.bin, "run")
+		p.cmd = exec.Command(p.runPrefix[0], args...)
+	} else {
+		p.cmd = exec.Command(p.bin, "run")
+	}
 	p.cmd.Env = p.env()
 	p.cmd.Stdout = logOut
 	p.cmd.Stderr = logOut
@@ -177,33 +291,76 @@ func (p *panel) start() {
 	if err := p.cmd.Start(); err != nil {
 		p.t.Fatalf("%s: start: %v", p.name, err)
 	}
-	p.done = make(chan struct{})
-	go func(cmd *exec.Cmd, done chan struct{}) {
-		_ = cmd.Wait()
-		close(done)
-	}(p.cmd, p.done)
-	eventually(p.t, settleTimeout, p.name+" answers /server/status", func() (bool, string) {
-		select {
-		case <-p.done:
-			p.t.Fatalf("%s exited during startup: %v", p.name, p.cmd.ProcessState)
-		default:
+	eventually(p.t, settleTimeout, p.name+" is ready", func() (bool, string) {
+		// The panel caches a status sample for 2 s: ask only once the core answers,
+		// or a request landing mid-launch pins "stop" and slows every start.
+		if p.corePort != 0 {
+			if err := dialFixturePort(p.corePort); err != nil {
+				return false, fmt.Sprintf("Xray API: %v", err)
+			}
 		}
 		env, err := p.try(http.MethodGet, "/panel/api/server/status", nil)
 		if err != nil {
 			return false, err.Error()
 		}
-		return env.Success, env.Msg
+		if !env.Success {
+			return false, env.Msg
+		}
+		// The panel serves HTTP before it publishes Xray; a change made in between
+		// misses the live core and waits for the 30 s pending-restart tick.
+		if p.corePort != 0 {
+			var status struct {
+				Xray struct {
+					State string `json:"state"`
+				} `json:"xray"`
+			}
+			if err := json.Unmarshal(env.Obj, &status); err != nil {
+				return false, fmt.Sprintf("decode status: %v", err)
+			}
+			if status.Xray.State != "running" {
+				return false, fmt.Sprintf("Xray state %q", status.Xray.State)
+			}
+		}
+		// When the fixture needs live inbounds, check their listeners without sending counted traffic.
+		for _, port := range readyPorts {
+			if err := dialFixturePort(port); err != nil {
+				return false, fmt.Sprintf("inbound %d: %v", port, err)
+			}
+		}
+		return true, ""
 	})
+}
+
+func dialFixturePort(port int) error {
+	conn, err := net.DialTimeout("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), 150*time.Millisecond)
+	if err != nil {
+		return err
+	}
+	return conn.Close()
 }
 
 func (p *panel) stop() {
 	if p.cmd == nil || p.cmd.Process == nil {
 		return
 	}
-	_ = p.cmd.Process.Kill()
-	<-p.done
+	// Let the panel stop its own Xray. A forced panel exit can leave the old
+	// core sharing the restarted panel's listener through SO_REUSEPORT.
+	cmd := p.cmd
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		_ = cmd.Process.Kill()
+	}
+	done := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		_ = cmd.Process.Kill()
+		<-done
+	}
 	p.cmd = nil
-	p.done = nil
 	if p.logOut != nil {
 		_ = p.logOut.Close()
 		p.logOut = nil
@@ -247,13 +404,8 @@ func (p *panel) deleteInboundRow(id int) {
 	if p.cmd != nil {
 		p.t.Fatalf("%s: deleteInboundRow on a running panel", p.name)
 	}
-	sharedDBMu.Lock()
-	defer sharedDBMu.Unlock()
-	if err := database.InitDB(filepath.Join(p.dir, "db", "x-ui.db")); err != nil {
-		p.t.Fatalf("%s: open db: %v", p.name, err)
-	}
-	defer func() { _ = database.CloseDB() }()
-	db := database.GetDB()
+	db, closeDB := p.openDB(false)
+	defer closeDB()
 	for _, q := range []string{"DELETE FROM client_inbounds WHERE inbound_id = ?", "DELETE FROM client_traffics WHERE inbound_id = ?", "DELETE FROM inbounds WHERE id = ?"} {
 		if err := db.Exec(q, id).Error; err != nil {
 			p.t.Fatalf("%s: %s: %v", p.name, q, err)
@@ -266,15 +418,46 @@ func (p *panel) setClientTrafficHome(email string, inboundID int) {
 	if p.cmd != nil {
 		p.t.Fatalf("%s: setClientTrafficHome on a running panel", p.name)
 	}
-	sharedDBMu.Lock()
-	defer sharedDBMu.Unlock()
-	if err := database.InitDB(filepath.Join(p.dir, "db", "x-ui.db")); err != nil {
-		p.t.Fatalf("%s: open db: %v", p.name, err)
-	}
-	defer func() { _ = database.CloseDB() }()
-	result := database.GetDB().Table("client_traffics").Where("email = ?", email).Update("inbound_id", inboundID)
+	db, closeDB := p.openDB(false)
+	defer closeDB()
+	result := db.Table("client_traffics").Where("email = ?", email).Update("inbound_id", inboundID)
 	if result.Error != nil || result.RowsAffected != 1 {
 		p.t.Fatalf("%s: set traffic home: rows=%d error=%v", p.name, result.RowsAffected, result.Error)
+	}
+}
+
+// switchClientOffUnmarked leaves a client off as a copy from an older state would: nothing says that anyone did it.
+func (p *panel) switchClientOffUnmarked(email string, port int) {
+	p.t.Helper()
+	if p.cmd != nil {
+		p.t.Fatalf("%s: switchClientOffUnmarked on a running panel", p.name)
+	}
+	db, closeDB := p.openDB(false)
+	defer closeDB()
+	var ib model.Inbound
+	if err := db.Where("port = ?", port).First(&ib).Error; err != nil {
+		p.t.Fatalf("%s: inbound on port %d: %v", p.name, port, err)
+	}
+	var settings map[string]any
+	if err := json.Unmarshal([]byte(ib.Settings), &settings); err != nil {
+		p.t.Fatalf("%s: decode inbound settings: %v", p.name, err)
+	}
+	for _, entry := range settings["clients"].([]any) {
+		if client := entry.(map[string]any); client["email"] == email {
+			client["enable"] = false
+		}
+	}
+	raw, err := json.Marshal(settings)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	if err := db.Model(&ib).Update("settings", string(raw)).Error; err != nil {
+		p.t.Fatalf("%s: store inbound settings: %v", p.name, err)
+	}
+	for _, table := range []string{"clients", "client_traffics"} {
+		if result := db.Table(table).Where("email = ?", email).Update("enable", false); result.Error != nil || result.RowsAffected != 1 {
+			p.t.Fatalf("%s: switch %s off in %s: rows=%d error=%v", p.name, email, table, result.RowsAffected, result.Error)
+		}
 	}
 }
 
@@ -283,13 +466,8 @@ func (p *panel) seedClientIpAttribution(email, ips string) string {
 	if p.cmd != nil {
 		p.t.Fatalf("%s: seedClientIpAttribution on a running panel", p.name)
 	}
-	sharedDBMu.Lock()
-	defer sharedDBMu.Unlock()
-	if err := database.InitDB(filepath.Join(p.dir, "db", "x-ui.db")); err != nil {
-		p.t.Fatalf("%s: open db: %v", p.name, err)
-	}
-	defer func() { _ = database.CloseDB() }()
-	db := database.GetDB()
+	db, closeDB := p.openDB(false)
+	defer closeDB()
 	var setting model.Setting
 	if err := db.Where("key = ?", "panelGuid").First(&setting).Error; err != nil {
 		p.t.Fatalf("%s: read panelGuid: %v", p.name, err)
@@ -329,7 +507,11 @@ func (p *panel) try(method, path string, body any) (*envelope, error) {
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := (&http.Client{Timeout: 20 * time.Second}).Do(req)
+	timeout := p.requestTimeout
+	if timeout == 0 {
+		timeout = 20 * time.Second
+	}
+	resp, err := (&http.Client{Timeout: timeout}).Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -380,13 +562,14 @@ func eventually(t *testing.T, timeout time.Duration, what string, check func() (
 
 // inboundView is the subset of an inbound row the scenarios assert on.
 type inboundView struct {
-	Id       int             `json:"id"`
-	Remark   string          `json:"remark"`
-	Enable   bool            `json:"enable"`
-	Port     int             `json:"port"`
-	Tag      string          `json:"tag"`
-	NodeID   *int            `json:"nodeId"`
-	Settings json.RawMessage `json:"settings"`
+	Id               int             `json:"id"`
+	Remark           string          `json:"remark"`
+	Enable           bool            `json:"enable"`
+	Port             int             `json:"port"`
+	Tag              string          `json:"tag"`
+	NodeID           *int            `json:"nodeId"`
+	Settings         json.RawMessage `json:"settings"`
+	TrafficResetZone string          `json:"trafficResetZone"`
 }
 
 type clientEntry map[string]any

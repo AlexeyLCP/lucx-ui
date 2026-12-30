@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -175,6 +176,25 @@ func TestReaddedNodeInboundKeepsRecreatedClient(t *testing.T) {
 	}
 }
 
+// The name of a deleted client is given to another one. The next merge must not take that one for the deleted.
+func TestClientRenamedToADeletedNameStaysOnItsNode(t *testing.T) {
+	shared := identityInbound("in-443-tcp", 443, "a", oursUUID, 700)
+	shared.Settings = `{"decryption":"none","clients":[` + subscriberEntry("a", oursUUID, "s-a") + `,` + subscriberEntry("other", secondUUID, "s-other") + `]}`
+	n := newSyncedNode(t, "all", nil, shared, identityInbound("in-444-tcp", 444, "gone", heldUUID, 0))
+	t.Cleanup(func() { withdrawClientTombstones("gone") })
+	if _, err := (&ClientService{}).DeleteByEmail(n.svc, "gone", false); err != nil {
+		t.Fatal(err)
+	}
+	n.remote.change(2, func(ib *model.Inbound) { ib.Settings = `{"clients":[],"decryption":"none"}` })
+	n.editClient("a", func(c *model.Client) { c.Email = "gone" })
+	n.remote.change(1, func(ib *model.Inbound) { ib.Settings = n.row("a").Settings })
+	n.sync()
+	n.sync()
+	if listed, linked := clientNamesOn(t, database.GetDB(), n.row("a").Tag); !slices.Equal(listed, []string{"gone", "other"}) || !slices.Equal(linked, listed) {
+		t.Fatalf("the inbound lists %v (linked %v), want the renamed client and the other one", listed, linked)
+	}
+}
+
 // The lift waits for the commit: a create that rolls back must leave the tombstone
 // standing, or a snapshot taken before the delete resurrects the client.
 func TestRolledBackCreateKeepsTombstone(t *testing.T) {
@@ -210,7 +230,7 @@ func TestFindInboundIdsByClientEmailTreatsTheEmailLiterally(t *testing.T) {
 	}
 	done := make(chan []int, 1)
 	go func() {
-		ids, _ := (&ClientService{}).findInboundIdsByClientEmail(strings.Repeat("a", 10000) + "b")
+		ids, _ := (&ClientService{}).findInboundIdsByClientEmail(database.GetDB(), strings.Repeat("a", 10000)+"b")
 		done <- ids
 	}()
 	select {
@@ -221,7 +241,7 @@ func TestFindInboundIdsByClientEmailTreatsTheEmailLiterally(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the email lookup is still running after 5 s")
 	}
-	if ids, err := (&ClientService{}).findInboundIdsByClientEmail("real@x"); err != nil || len(ids) != 1 {
+	if ids, err := (&ClientService{}).findInboundIdsByClientEmail(database.GetDB(), "real@x"); err != nil || len(ids) != 1 {
 		t.Fatalf("lookup of a real email = %v, %v", ids, err)
 	}
 }

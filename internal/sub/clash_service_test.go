@@ -117,6 +117,7 @@ func TestLegacyClashProxyCompatibility(t *testing.T) {
 		{"name": "vl", "type": "vless"},
 		{"name": "hy", "type": "hysteria2"},
 		{"name": "xh", "type": "vmess", "cipher": "auto", "network": "xhttp"},
+		{"name": "hu", "type": "vmess", "cipher": "auto", "network": "ws", "ws-opts": map[string]any{"v2ray-http-upgrade": true}},
 		{"name": "reality", "type": "vmess", "cipher": "auto", "network": "tcp", "reality-opts": map[string]any{}},
 	} {
 		if got := legacyClashProxy(proxy); got != nil {
@@ -187,6 +188,43 @@ func TestBuildProxy_TrojanRealityCarriesSni(t *testing.T) {
 	}
 	if proxy["servername"] != "reality.example.com" || proxy["sni"] != "reality.example.com" {
 		t.Fatalf("trojan reality must carry both servername and sni, got sni=%v servername=%v", proxy["sni"], proxy["servername"])
+	}
+}
+
+// Mihomo knows browsers and not Xray's pinned builds: it refuses REALITY under a name it does
+// not know and drops the disguise from plain TLS.
+func TestClashNamesTheBrowserOfAPinnedFingerprint(t *testing.T) {
+	fingerprintOf := map[string]func(name string) any{
+		"tls": func(name string) any {
+			proxy := map[string]any{}
+			(&SubClashService{}).applySecurity(proxy, "tls", map[string]any{"tlsSettings": map[string]any{"fingerprint": name}})
+			return proxy["client-fingerprint"]
+		},
+		"reality": func(name string) any {
+			proxy := map[string]any{}
+			(&SubClashService{}).applySecurity(proxy, "reality", map[string]any{"realitySettings": map[string]any{"publicKey": "pbk", "fingerprint": name}})
+			return proxy["client-fingerprint"]
+		},
+		"hysteria": func(name string) any {
+			proxy := map[string]any{}
+			applyHysteriaTLS(proxy, nil, map[string]any{"fingerprint": name})
+			return proxy["client-fingerprint"]
+		},
+		"xhttp download": func(name string) any {
+			return xhttpClashDownload(map[string]any{"security": "tls", "tlsSettings": map[string]any{"fingerprint": name}})["client-fingerprint"]
+		},
+	}
+	for path, get := range fingerprintOf {
+		t.Run(path, func(t *testing.T) {
+			for name, want := range map[string]string{
+				"hellochrome_155": "chrome", "hellofirefox_148": "firefox", "hellosafari_26_3": "safari",
+				"randomized": "randomized",
+			} {
+				if got := get(name); got != want {
+					t.Errorf("client-fingerprint for %s = %v, want %s", name, got, want)
+				}
+			}
+		})
 	}
 }
 
@@ -443,27 +481,45 @@ func TestApplyTransport_HTTPUpgrade(t *testing.T) {
 	proxy := map[string]any{}
 	stream := map[string]any{
 		"httpupgradeSettings": map[string]any{
-			"path": "/hu",
-			"host": "example.com",
+			"path":    "/hu",
+			"host":    "example.com",
+			"headers": map[string]any{"host": "ignored.example.com"},
 		},
 	}
 
 	if !svc.applyTransport(proxy, "httpupgrade", stream) {
 		t.Fatalf("applyTransport returned false for httpupgrade")
 	}
-	if proxy["network"] != "httpupgrade" {
-		t.Fatalf("network = %v, want httpupgrade", proxy["network"])
+	if proxy["network"] != "ws" {
+		t.Fatalf("network = %v, want ws", proxy["network"])
 	}
-	opts, ok := proxy["http-upgrade-opts"].(map[string]any)
-	if !ok {
-		t.Fatalf("http-upgrade-opts missing: %#v", proxy["http-upgrade-opts"])
+	want := map[string]any{"path": "/hu", "headers": map[string]any{"Host": "example.com"}, "v2ray-http-upgrade": true}
+	if !reflect.DeepEqual(proxy["ws-opts"], want) {
+		t.Fatalf("ws-opts = %#v, want %#v", proxy["ws-opts"], want)
 	}
-	if opts["path"] != "/hu" {
-		t.Fatalf("path = %v, want /hu", opts["path"])
+	if _, exists := proxy["http-upgrade-opts"]; exists {
+		t.Fatalf("invalid http-upgrade-opts key: %#v", proxy)
 	}
-	headers, _ := opts["headers"].(map[string]any)
-	if headers["Host"] != "example.com" {
-		t.Fatalf("headers.Host = %v, want example.com", headers["Host"])
+}
+
+func TestClashHTTPUpgradeForInboundAndExternalLink(t *testing.T) {
+	svc := &SubClashService{SubService: &SubService{}}
+	const id = "11111111-2222-4333-8444-555555555555"
+	stream := svc.streamData(`{"network":"httpupgrade","httpupgradeSettings":{"path":"/upgrade","headers":{"host":"host.example"}},"security":"tls","tlsSettings":{"serverName":"sni.example"}}`)
+	inbound := &model.Inbound{Protocol: model.VMESS, Listen: "203.0.113.1", Port: 443, Remark: "vmess"}
+	for _, tc := range []struct {
+		protocol string
+		proxy    map[string]any
+	}{
+		{"vmess", svc.buildProxy(svc.SubService, inbound, model.Client{ID: id}, stream, nil)},
+		{"vless", svc.clashProxyFromExternal("vless://"+id+"@203.0.113.1:443?type=httpupgrade&host=host.example&path=%2Fupgrade&security=tls&sni=sni.example#vless", "vless")},
+	} {
+		t.Run(tc.protocol, func(t *testing.T) {
+			want := map[string]any{"path": "/upgrade", "headers": map[string]any{"Host": "host.example"}, "v2ray-http-upgrade": true}
+			if tc.proxy["type"] != tc.protocol || tc.proxy["network"] != "ws" || tc.proxy["tls"] != true || tc.proxy["servername"] != "sni.example" || !reflect.DeepEqual(tc.proxy["ws-opts"], want) {
+				t.Fatalf("unexpected HTTPUpgrade proxy: %#v", tc.proxy)
+			}
+		})
 	}
 }
 
@@ -929,6 +985,22 @@ func TestBuildXhttpClashOpts_XmuxMapsToReuseSettings(t *testing.T) {
 		}
 		if reuse["h-keep-alive-period"] != int(60) {
 			t.Errorf("h-keep-alive-period = %v (%T), want 60 (int)", reuse["h-keep-alive-period"], reuse["h-keep-alive-period"])
+		}
+	})
+
+	// Sub-test 3b: a negative period turns the idle ping off and must survive
+	t.Run("NegativeKeepAlivePeriod", func(t *testing.T) {
+		xhttp := map[string]any{
+			"path": "/",
+			"xmux": map[string]any{"hKeepAlivePeriod": float64(-1)},
+		}
+		opts := buildXhttpClashOpts(xhttp)
+		if opts == nil {
+			t.Fatal("expected non-nil opts")
+		}
+		reuse, ok := opts["reuse-settings"].(map[string]any)
+		if !ok || reuse["h-keep-alive-period"] != float64(-1) {
+			t.Fatalf("h-keep-alive-period = %#v, want -1", opts["reuse-settings"])
 		}
 	})
 
@@ -1659,6 +1731,37 @@ func TestBuildAmneziaWGProxyForClashEffectiveMTU(t *testing.T) {
 	})
 }
 
+// mihomo's default stack refuses an IPv6 address below MTU 1280, so such a node carries nothing at all.
+func TestClashWireguardInboundRaisesSmallMTUForIPv6(t *testing.T) {
+	priv, pub, err := wgutil.GenerateWireguardKeypair()
+	if err != nil {
+		t.Fatalf("keypair: %v", err)
+	}
+	settings := map[model.Protocol]string{
+		model.WireGuard: fmt.Sprintf(`{"secretKey":%q,"mtu":1200}`, priv),
+		model.AmneziaWG: fmt.Sprintf(`{"server":{"privateKey":%q,"publicKey":%q,"mtu":1200}}`, priv, pub),
+	}
+	for protocol, raw := range settings {
+		for _, tc := range []struct {
+			name      string
+			addresses []string
+			want      int
+		}{
+			{"with IPv6", []string{"10.0.0.2/32", "fd00::2/128"}, 1280},
+			{"IPv4 only", []string{"10.0.0.2/32"}, 1200},
+		} {
+			t.Run(string(protocol)+" "+tc.name, func(t *testing.T) {
+				svc := &SubClashService{SubService: &SubService{}}
+				inbound := &model.Inbound{Listen: "203.0.113.7", Port: 51820, Protocol: protocol, Settings: raw}
+				client := model.Client{Email: "user", PrivateKey: priv, AllowedIPs: tc.addresses}
+				if got := svc.buildProxy(svc.SubService, inbound, client, nil, nil)["mtu"]; got != tc.want {
+					t.Fatalf("mtu = %v, want %d", got, tc.want)
+				}
+			})
+		}
+	}
+}
+
 func TestBuildHysteriaProxyIncludesCertificateFingerprint(t *testing.T) {
 	const pin = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
 	const want = "00:01:02:03:04:05:06:07:08:09:0A:0B:0C:0D:0E:0F:10:11:12:13:14:15:16:17:18:19:1A:1B:1C:1D:1E:1F"
@@ -1771,8 +1874,15 @@ func TestWrappedXhttpDownloadExports(t *testing.T) {
 		t.Fatalf("subscription stream: %#v", xh)
 	}
 	ds := buildXhttpClashOpts(xh)["download-settings"].(map[string]any)
-	if ds["server"] != "down.test" || ds["port"] != float64(9443) || ds["path"] != "/down" || ds["tls"] != true || ds["servername"] != "download.test" || ds["reality-opts"].(map[string]any)["public-key"] != "client-key" || ds["reuse-settings"].(map[string]any)["max-connections"] != "2" {
+	if ds["server"] != "down.test" || ds["port"] != 9443 || ds["path"] != "/down" || ds["tls"] != true || ds["servername"] != "download.test" || ds["reality-opts"].(map[string]any)["public-key"] != "client-key" || ds["reuse-settings"].(map[string]any)["max-connections"] != "2" {
 		t.Fatalf("download-settings: %#v", ds)
+	}
+	yamlBytes, err := marshalClashYAML(ds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(yamlBytes), "port: 9443\n") {
+		t.Fatalf("download-settings port was not emitted as an integer:\n%s", yamlBytes)
 	}
 	listener, _ := model.StripInboundXhttpClientFields(raw)
 	if strings.Contains(listener, "downloadSettings") || strings.Contains(listener, "ignored") {

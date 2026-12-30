@@ -55,15 +55,10 @@ export function buildSubApps({
   subTitle,
 }: SubAppSource): Record<AppPlatform, SubApp[]> {
   const encSub = encodeURIComponent(subUrl);
-  const profileName = encodeURIComponent(subTitle || sId);
 
   const v2box = {
     name: 'V2Box',
     url: `v2box://install-sub?url=${encSub}&name=${encodeURIComponent(sId)}`,
-  };
-  const singBox = {
-    name: 'Sing-box',
-    url: `sing-box://import-remote-profile?url=${encSub}#${profileName}`,
   };
   const v2raytun = { name: 'V2RayTun', url: `v2raytun://import/${subUrl}` };
   const happ = { name: 'Happ', url: `happ://add/${subUrl}` };
@@ -75,7 +70,6 @@ export function buildSubApps({
     android: [
       v2box,
       { name: 'V2RayNG', url: `v2rayng://install-config?url=${encSub}` },
-      singBox,
       v2raytun,
       happ,
       incy,
@@ -83,7 +77,7 @@ export function buildSubApps({
     ios: [
       {
         name: 'Shadowrocket',
-        url: `shadowrocket://add/sub://${Base64.encode(rocketSource)}?remark=${rocketRemark}`,
+        url: `shadowrocket://add/sub://${Base64.encode(rocketSource, false)}?remark=${rocketRemark}`,
       },
       v2box,
       { name: 'Streisand', url: `streisand://import/${encSub}` },

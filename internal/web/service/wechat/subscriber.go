@@ -4,12 +4,14 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/eventbus"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
+	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
 )
 
@@ -51,7 +53,7 @@ func (s *Subscriber) HandleEvent(event eventbus.Event) {
 			key += ":" + data.Status
 		}
 	}
-	if sent, found := s.lastSent[key]; found && now.Sub(sent) < time.Minute {
+	if sent, found := s.lastSent[key]; found && now.Sub(sent) < time.Minute && !eventbus.IsHealth(event.Type) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
@@ -123,8 +125,8 @@ func (s *Subscriber) format(event eventbus.Event) (string, bool) {
 			title = tr("discord.alerts.nodeUp")
 		}
 		if data := eventData[eventbus.NodeHealthData](event.Data); data != nil {
-			if data.XrayError != "" {
-				fields = append(fields, tr("discord.fields.error")+": "+plain(data.XrayError))
+			if reason := data.DownReason(); reason != "" {
+				fields = append(fields, tr("discord.fields.error")+": "+plain(reason))
 			}
 			if data.LatencyMs > 0 {
 				fields = append(fields, fmt.Sprintf("%s: %d ms", tr("discord.fields.delay"), data.LatencyMs))
@@ -150,6 +152,43 @@ func (s *Subscriber) format(event eventbus.Event) (string, bool) {
 			return "", false
 		}
 		fields = append(fields, fmt.Sprintf("%s: %.2f%%; %s: %d%%", tr("usage"), data.Percent, tr("discord.fields.threshold"), threshold))
+	case eventbus.EventClientTrafficHigh:
+		data := eventData[eventbus.ClientTrafficData](event.Data)
+		if data == nil {
+			return "", false
+		}
+		title = tr("tgbot.messages.clientTrafficHigh",
+			"Limit=="+strconv.Itoa(data.LimitMB), "Minutes=="+strconv.Itoa(data.Minutes))
+		// The clients are the list itself, so the generic source line would repeat the first one.
+		fields = fields[:0]
+		for _, client := range data.Clients {
+			fields = append(fields, plain(client.Email)+" — "+common.FormatTraffic(client.Bytes))
+		}
+		if data.More > 0 {
+			fields = append(fields, tr("tgbot.messages.clientTrafficMore", "Count=="+strconv.Itoa(data.More)))
+		}
+	case eventbus.EventSubLeakDetected:
+		data := eventData[eventbus.SubLeakData](event.Data)
+		if data == nil || len(data.Subscriptions) == 0 {
+			return "", false
+		}
+		title = tr("pages.settings.eventSubLeakDetected")
+		// The subscriptions are the list itself, so the generic source line would repeat the first one.
+		fields = fields[:0]
+		for _, sub := range data.Subscriptions {
+			fields = append(fields, tr("tgbot.messages.subLeakDetected",
+				"Count=="+sub.DistinctIPsLabel(),
+				"Limit=="+strconv.Itoa(data.LimitIPs),
+				"Hours=="+strconv.Itoa(data.WindowHours)))
+			detail := "🔖 " + plain(eventbus.CleanSubLeakLabel(sub.Label))
+			if clients := sub.Clients(); clients != "" {
+				detail += " 👤 " + plain(clients)
+			}
+			fields = append(fields, detail)
+			if addresses := sub.Addresses(); addresses != "" {
+				fields = append(fields, "🌐 "+plain(addresses))
+			}
+		}
 	case eventbus.EventLoginAttempt:
 		title = tr("discord.alerts.loginFailed")
 		if data := eventData[eventbus.LoginEventData](event.Data); data != nil {
