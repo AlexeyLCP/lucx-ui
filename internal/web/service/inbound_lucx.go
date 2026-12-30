@@ -404,6 +404,15 @@ func (s *InboundService) ensureNodeAuthSeed(ib *model.Inbound) {
 	ib.Settings = next
 }
 
+// isSettingsJSONError reports a JSON decode failure on inbound settings text.
+// Such settings are saved as-is; reconcile metadata must not fail on them.
+func isSettingsJSONError(err error) bool {
+	msg := err.Error()
+	return strings.Contains(msg, "unexpected end of JSON input") ||
+		strings.Contains(msg, "invalid character") ||
+		strings.Contains(msg, "unexpected end of input")
+}
+
 // nodeAnytlsSeed is the settings a node-hosted AnyTLS inbound is pushed with
 // while it has no authSeed: its own settings plus a fresh one, so the master's
 // subscription can hand out per-user passwords the node serves (they derive

@@ -105,19 +105,21 @@ type User struct {
 // Inbound represents an Xray inbound configuration with traffic statistics and settings.
 type Inbound struct {
 	SnapshotRevision string `json:"-" gorm:"->;not null;default:''"`
-	Id               int    `json:"id" form:"id" gorm:"primaryKey;autoIncrement" example:"1"`                                                                                                     // Unique identifier
-	UserId           int    `json:"-" gorm:"index:idx_inbounds_user_id"`                                                                                                                          // Associated user ID
-	Up               int64  `json:"up" form:"up"`                                                                                                                                                 // Upload traffic in bytes
-	Down             int64  `json:"down" form:"down"`                                                                                                                                             // Download traffic in bytes
-	Total            int64  `json:"total" form:"total"`                                                                                                                                           // Total traffic limit in bytes
-	Remark           string `json:"remark" form:"remark" example:"VLESS-443"`                                                                                                                     // Human-readable remark
-	SubSortIndex     int    `json:"subSortIndex" form:"subSortIndex" gorm:"default:1" validate:"omitempty" example:"1"`                                                                           // Sort order of this inbound's links in subscription output only (lower first; negatives allowed; 0/omitted → 1; ties by id)
-	ExcludeFromSub   bool   `json:"excludeFromSub" form:"excludeFromSub" gorm:"column:exclude_from_sub;default:false" example:"false"`                                                            // Whether to omit this inbound from subscription output while keeping it operational
-	BalancerOnly     bool   `json:"balancerOnly" form:"balancerOnly" gorm:"column:balancer_only;default:false" example:"false"`                                                                   // Whether to expose this inbound only as a subscription-balancer member
-	Enable           bool   `json:"enable" form:"enable" gorm:"index:idx_enable_traffic_reset,priority:1" example:"true"`                                                                         // Whether the inbound is enabled
-	ExpiryTime       int64  `json:"expiryTime" form:"expiryTime"`                                                                                                                                 // Expiration timestamp
-	TrafficReset     string `json:"trafficReset" form:"trafficReset" gorm:"default:never;index:idx_enable_traffic_reset,priority:2" validate:"omitempty,oneof=never hourly daily weekly monthly"` // Traffic reset schedule
-	TrafficResetDay  int    `json:"trafficResetDay" form:"trafficResetDay" gorm:"default:1" validate:"omitempty,gte=1,lte=31" example:"1"`                                                        // Day of month for monthly traffic resets
+	Id               int    `json:"id" form:"id" gorm:"primaryKey;autoIncrement" example:"1"`                                          // Unique identifier
+	UserId           int    `json:"-" gorm:"index:idx_inbounds_user_id"`                                                               // Associated user ID
+	Up               int64  `json:"up" form:"up"`                                                                                      // Upload traffic in bytes
+	Down             int64  `json:"down" form:"down"`                                                                                  // Download traffic in bytes
+	Total            int64  `json:"total" form:"total"`                                                                                // Total traffic limit in bytes
+	Remark           string `json:"remark" form:"remark" example:"VLESS-443"`                                                          // Human-readable remark
+	SubSortIndex     int    `json:"subSortIndex" form:"subSortIndex" gorm:"default:1" validate:"omitempty" example:"1"`                // Sort order of this inbound's links in subscription output only (lower first; negatives allowed; 0/omitted → 1; ties by id)
+	ExcludeFromSub   bool   `json:"excludeFromSub" form:"excludeFromSub" gorm:"column:exclude_from_sub;default:false" example:"false"` // Whether to omit this inbound from subscription output while keeping it operational
+	// LUCX-HOOK: omitempty keeps BalancerOnly out of the JSON hash when false
+	// (move digests match v3.13.0 nodes).
+	BalancerOnly    bool   `json:"balancerOnly,omitempty" form:"balancerOnly" gorm:"column:balancer_only;default:false" example:"false"`                                                         // Whether to expose this inbound only as a subscription-balancer member
+	Enable          bool   `json:"enable" form:"enable" gorm:"index:idx_enable_traffic_reset,priority:1" example:"true"`                                                                         // Whether the inbound is enabled
+	ExpiryTime      int64  `json:"expiryTime" form:"expiryTime"`                                                                                                                                 // Expiration timestamp
+	TrafficReset    string `json:"trafficReset" form:"trafficReset" gorm:"default:never;index:idx_enable_traffic_reset,priority:2" validate:"omitempty,oneof=never hourly daily weekly monthly"` // Traffic reset schedule
+	TrafficResetDay int    `json:"trafficResetDay" form:"trafficResetDay" gorm:"default:1" validate:"omitempty,gte=1,lte=31" example:"1"`                                                        // Day of month for monthly traffic resets
 	// TrafficResetZone is the time zone of the panel that manages this inbound; empty is this panel's own.
 	TrafficResetZone     string               `json:"trafficResetZone,omitempty" form:"trafficResetZone" gorm:"not null;default:''" validate:"omitempty,max=64" example:"Europe/Berlin"`
 	LastTrafficResetTime int64                `json:"lastTrafficResetTime" form:"lastTrafficResetTime" gorm:"default:0"`        // Last traffic reset timestamp

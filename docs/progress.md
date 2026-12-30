@@ -56,6 +56,30 @@ conflicts resolved from the terminal, no blanket `--ours`.
   upstream's `:0` → inboundPort resolution adopted.
 - `internal/sub/service.go` userspace AmneziaWG config follows upstream
   semantics (S3/S4 only when >0); lucx tests updated.
+- Batched client fast paths (`createBatchedNonTunnel`, `bulkAttachBatchedNonTunnel`,
+  `bulkCreate`, `allLocalNonTunnelInbounds`, update splice gates): kernel AWG
+  and share-only sidecars (qwdtt/csqtt/openflux/tproxy/olcrtc/masterdns) must
+  fall back to the slow path — the batched splice would write `clients[]` into
+  share-only settings and mint per-inbound tunnel keys.
+- One keypair/identity across tunnel inbounds: BulkAttach/Attach/BulkCreate
+  build the per-target copy from `rec.ToClient()` (not a pre-minted snapshot so
+  `propagateMintedRecordCredentials` / `bindings.prepare` stay shared) and mint
+  once.
+- Node snapshot auto-tag matcher (`inbound_node.go` `case 0`): skip paired
+  candidates, require `sharesInboundIdentity`, skip rows claiming this panel as
+  origin (`origin == masterGuid`), mark `paired[c.Id]` so the orphan sweep keeps
+  the row. `oldTagWasAuto` only accepts the bare auto tag of a node inbound when
+  the port changed — a remark edit must not regenerate its tag.
+- AnyTLS seed reconcile: the delivered baseline must be the seeded payload
+  (`*runtimeIb = withSeed`), and unparseable settings JSON must not fail the
+  join-name step (`isSettingsJSONError`).
+- `client_inbound_apply.go` / `client_crud.go` share-only early branches keep
+  working in the new add path; `validateClientProtocolCredentials` needs the
+  LucX sidecar case (email identity, no UUID).
+- CSQTT/MRTT sync triggers probe existence with `Select("id") LIMIT 1` first —
+  a panel without those inbounds pays no whole-row scan per client mutation.
+- `internal/database/db.go` closes the replacement pool when an init hook fails
+  (Windows file locks during TempDir cleanup).
 
 ### Accepted losses / upstream changes
 

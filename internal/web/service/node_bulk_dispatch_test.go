@@ -58,8 +58,11 @@ func (f *fakeNodeRuntime) AddUser(context.Context, *model.Inbound, map[string]an
 
 func (f *fakeNodeRuntime) RemoveUser(context.Context, *model.Inbound, string) error { return nil }
 
-func (f *fakeNodeRuntime) UpdateUser(context.Context, *model.Inbound, string, model.Client) (runtime.ClientApplyResult, error) {
+func (f *fakeNodeRuntime) UpdateUser(_ context.Context, _ *model.Inbound, _ string, c model.Client) (runtime.ClientApplyResult, error) {
 	f.updateUser.Add(1)
+	// LUCX-HOOK: TestUpdateCarriesLimitHwidToNodeClient inspects the pushed client.
+	cc := c
+	f.lastClient.Store(&cc)
 	return runtime.ClientApplyResult{}, nil
 }
 

@@ -65,7 +65,8 @@ func (b *clientAttachBindings) prepare(client *model.Client) {
 // Fill shared credentials during attachment planning. Address allocation still
 // runs in each tunnel's apply path against its own subnet and used addresses.
 func (s *ClientService) fillAttachProtocolDefaults(client *model.Client, inbound *model.Inbound) error {
-	if (inbound.Protocol == model.WireGuard || inbound.Protocol == model.AmneziaWG) &&
+	// LUCX-HOOK: kernel AWG ("awg") shares the tunnel keypair rule too.
+	if (inbound.Protocol == model.WireGuard || inbound.Protocol == model.AmneziaWG || inbound.Protocol == model.AWG) &&
 		client.PrivateKey == "" && client.PublicKey == "" {
 		if err := defaultTunnelPeerKeypair(client); err != nil {
 			return err

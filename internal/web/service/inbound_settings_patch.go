@@ -1291,6 +1291,11 @@ func validateClientProtocolCredentials(protocol model.Protocol, client model.Cli
 	case model.AWG:
 		// LUCX-HOOK: kernel AWG clients carry keys/AllowedIPs, not UUIDs.
 		return nil
+	// LUCX-HOOK: LucX sidecars identify clients by email; none of them needs a UUID.
+	case model.Naive, model.Olcrtc, model.Qwdtt, model.Csqtt, model.Mrtt, model.Masterdns,
+		model.Aivpn, model.Openflux, model.Mieru, model.TrustTunnel, model.Anytls,
+		model.Tproxy, model.Cover, model.Gateway:
+		return nil
 	default:
 		if client.ID == "" {
 			return common.NewError("empty client ID")

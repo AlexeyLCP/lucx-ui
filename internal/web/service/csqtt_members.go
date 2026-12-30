@@ -93,8 +93,17 @@ func (s *CsqttMemberService) SyncAll(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	// LUCX-HOOK: cheap existence probe first — a panel without csqtt inbounds
+	// must not pay a whole-row scan on every client mutation.
+	var probe []int
+	if err := database.GetDB().WithContext(ctx).Model(&model.Inbound{}).Select("id").Where("protocol = ?", model.Csqtt).Limit(1).Find(&probe).Error; err != nil {
+		return err
+	}
+	if len(probe) == 0 {
+		return nil
+	}
 	var inbounds []*model.Inbound
-	if err := database.GetDB().Where("protocol = ?", model.Csqtt).Find(&inbounds).Error; err != nil {
+	if err := database.GetDB().WithContext(ctx).Where("protocol = ?", model.Csqtt).Find(&inbounds).Error; err != nil {
 		return err
 	}
 	var firstErr error

@@ -597,7 +597,9 @@ func allLocalNonTunnelInbounds(ids []int) bool {
 		}
 		for _, r := range rows {
 			found++
-			if r.NodeID != nil || isTunnelCreateProtocol(r.Protocol) {
+			// LUCX-HOOK: share-only sidecars keep clients in client_inbounds, not
+			// settings — the batched splice path would write clients[] into them.
+			if r.NodeID != nil || isTunnelCreateProtocol(r.Protocol) || shareOnlySidecar(r.Protocol) {
 				return false
 			}
 		}
@@ -677,7 +679,9 @@ func (s *ClientService) createBatchedNonTunnel(inboundSvc *InboundService, clien
 				}
 				return fmt.Errorf("inbound %d: %w", ibId, gorm.ErrRecordNotFound)
 			}
-			if differentInboundHosts(ib.NodeID, expectedNode) || isTunnelCreateProtocol(ib.Protocol) {
+			// LUCX-HOOK: share-only sidecars keep clients in client_inbounds, not
+			// settings — the batched splice path would write clients[] into them.
+			if differentInboundHosts(ib.NodeID, expectedNode) || isTunnelCreateProtocol(ib.Protocol) || shareOnlySidecar(ib.Protocol) {
 				return errFallbackSlowPath
 			}
 			if batch != nil && ib.Protocol != batch.protocols[ibId] {
@@ -1973,7 +1977,8 @@ func (s *ClientService) updateBatchedNonTunnel(
 		for _, ibId := range inboundIds {
 			ib := inboundsByID[ibId]
 			idx := idxByID[ibId]
-			if ib == nil || ib.NodeID != nil || ib.Protocol == model.WireGuard || ib.Protocol == model.AmneziaWG || idx == nil || !idx.canSplice() {
+			// LUCX-HOOK: share-only sidecars keep clients in client_inbounds, not settings.
+			if ib == nil || ib.NodeID != nil || ib.Protocol == model.WireGuard || ib.Protocol == model.AmneziaWG || ib.Protocol == model.AWG || shareOnlySidecar(ib.Protocol) || idx == nil || !idx.canSplice() {
 				return errFallbackSlowPath
 			}
 			if _, found := idx.findFoldIndex(existing.Email); !found {
@@ -2627,7 +2632,14 @@ func (s *ClientService) attachRecord(inboundSvc *InboundService, existing *model
 			return false, fmt.Errorf("inbound %d: %w", ibId, err)
 		}
 		propagateMintedCredentials(clientWire, copyClient)
-		clientWire.PrivateKey, clientWire.PublicKey = copyClient.PrivateKey, copyClient.PublicKey
+		// LUCX-HOOK: a keyless target stripped its copy — never write the stripped
+		// keys back into the shared wire, or later tunnel targets lose them.
+		if copyClient.PrivateKey != "" {
+			clientWire.PrivateKey = copyClient.PrivateKey
+		}
+		if copyClient.PublicKey != "" {
+			clientWire.PublicKey = copyClient.PublicKey
+		}
 		if trafficDisabled {
 			copyClient.Enable = false
 		}
@@ -2666,7 +2678,8 @@ func (s *ClientService) attachBatchedNonTunnel(inboundSvc *InboundService, clien
 			if ib == nil {
 				return fmt.Errorf("inbound %d: %w", ibId, gorm.ErrRecordNotFound)
 			}
-			if ib.NodeID != nil || ib.Protocol == model.WireGuard || ib.Protocol == model.AmneziaWG {
+			// LUCX-HOOK: share-only sidecars keep clients in client_inbounds, not settings.
+			if ib.NodeID != nil || ib.Protocol == model.WireGuard || ib.Protocol == model.AmneziaWG || ib.Protocol == model.AWG || shareOnlySidecar(ib.Protocol) {
 				return errFallbackSlowPath
 			}
 		}

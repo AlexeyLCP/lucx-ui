@@ -64,6 +64,10 @@ i18n: extra keys in all 14 `internal/web/translation/*.json` have **no** HOOK. D
 | `frontend/src/pages/api-docs/endpoints.ts` | `id: 'lucx'` section at the tail with the 168 sidecar routes (`TestRouteRegistryContract`) |
 | `frontend/src/pages/inbounds/qr/QrPanel.tsx` | Happ QR cutoff **2953** + vpn:// resolve; upstream deleted `QrCodeModal` (per-client QR lives in `ClientQrModal` → `QrPanel`) |
 | `frontend/src/styles/page-shell.css` | masking/scanguard/cleanip page shells + warm palette blocks (survive in `useTheme.tsx`) |
+| `internal/web/service/client_bulk.go` `client_crud.go` `client_inbound_apply.go` | share-only sidecars and kernel AWG stay off every batched splice fast path (`allLocalNonTunnelInbounds`, `createBatchedNonTunnel`, `bulkAttachBatchedNonTunnel`, `bulkCreate`, update gate); per-target copy from `rec.ToClient()` + `mintTunnelKeypairOnce` |
+| `internal/web/service/inbound_node.go` | auto-tag `case 0` matcher: skip `paired`, require `sharesInboundIdentity`, skip `origin == masterGuid`, set `paired[c.Id]`; AnyTLS seed wrapper must update `*runtimeIb` to the seeded payload and tolerate bad JSON in `joins.name` |
+| `internal/web/service/inbound.go` | `oldTagWasAuto` accepts the bare node auto tag only when the port changed |
+| `internal/web/service/inbound_settings_patch.go` | `validateClientProtocolCredentials` returns nil for LucX sidecar protocols (email identity) |
 
 ---
 

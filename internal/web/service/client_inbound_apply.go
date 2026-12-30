@@ -904,7 +904,7 @@ func (s *ClientService) addInboundClientWithCreated(inboundSvc *InboundService, 
 				}
 			}
 		}
-		if bindings == nil && !s.FromNodeSync {
+		if bindings == nil && !s.FromNodeSync && !shareOnlySidecar(oldInbound.Protocol) {
 			normalized, nErr := normalizeReusedInboundAddClientsTx(tx, clients, interfaceClients, addedClients, rawCreated, nowTs)
 			if nErr != nil {
 				return nErr

@@ -129,14 +129,10 @@ func (s *ClientService) bulkAttachRecords(inboundSvc *InboundService, records []
 	}
 
 	needRestart := false
+	// LUCX-HOOK: one identity, one keypair across every tunnel target; minted on
+	// the first target's copy and propagated back to rec below, so later targets
+	// reuse it through *rec.ToClient().
 	tunnelTarget := s.hasTunnelAttachment(inboundSvc, inboundIds)
-	wires := make([]model.Client, len(records))
-	for i, rec := range records {
-		wires[i] = *rec.ToClient()
-		if err := mintTunnelKeypairOnce(&wires[i], tunnelTarget); err != nil {
-			return result, false, err
-		}
-	}
 	attachIds := make([]int, 0, len(inboundIds))
 	attachPayloads := make([]string, 0, len(inboundIds))
 	attachClients := make([][]model.Client, 0, len(inboundIds))
@@ -182,12 +178,17 @@ func (s *ClientService) bulkAttachRecords(inboundSvc *InboundService, records []
 		}
 
 		clientsToAdd := make([]model.Client, 0, len(records))
-		for i, rec := range records {
+		for _, rec := range records {
 			if _, attached := have[strings.ToLower(rec.Email)]; attached {
 				result.Skipped = append(result.Skipped, rec.Email)
 				continue
 			}
-			client := wires[i]
+			client := *rec.ToClient()
+			// LUCX-HOOK: one keypair across all tunnel targets of the identity.
+			if err := mintTunnelKeypairOnce(&client, tunnelTarget); err != nil {
+				logAttachError(result, "%s: %v", rec.Email, err)
+				continue
+			}
 			bindings.prepare(&client)
 			// Forwards are set per inbound; see Attach.
 			client.ForwardedPorts = nil
@@ -293,7 +294,8 @@ func (s *ClientService) bulkAttachBatchedNonTunnel(
 			return perInboundWhenReserved(loadErr)
 		}
 		for _, ib := range inboundsByID {
-			if ib != nil && (ib.NodeID != nil || ib.Protocol == model.WireGuard || ib.Protocol == model.AmneziaWG) {
+			// LUCX-HOOK: kernel AWG ("awg") is a tunnel too — keep it off the non-tunnel splice path.
+			if ib != nil && (ib.NodeID != nil || ib.Protocol == model.WireGuard || ib.Protocol == model.AmneziaWG || ib.Protocol == model.AWG || shareOnlySidecar(ib.Protocol)) {
 				return errFallbackSlowPath
 			}
 		}
@@ -1709,7 +1711,10 @@ func (s *ClientService) bulkCreate(inboundSvc *InboundService, payloads []Client
 				return perInboundWhenReserved(loadErr)
 			}
 			for _, ib := range inboundsByID {
-				if ib != nil && ib.NodeID != nil {
+				// LUCX-HOOK: kernel AWG ("awg") takes the slow path, which mints one
+				// shared keypair for every tunnel inbound of the identity; share-only
+				// sidecars keep clients in client_inbounds, not settings.
+				if ib != nil && (ib.NodeID != nil || ib.Protocol == model.AWG || shareOnlySidecar(ib.Protocol)) {
 					return errFallbackSlowPath
 				}
 			}

@@ -100,7 +100,9 @@ func TestUpdateInboundAwgToVlessCarriesTheOldProtocol(t *testing.T) {
 
 	update := *loadInboundByTag(t, "awg-switch")
 	update.Protocol = model.VLESS
-	update.Settings = `{"clients":[{"id":"6f1d0f6e-1c2b-4a3d-8e5f-0a1b2c3d4e5f","email":"a@awg","enable":true}]}`
+	// LUCX-HOOK: v3.13 validates the new inbound against the core at save time,
+	// so the VLESS settings must carry decryption:"none".
+	update.Settings = `{"decryption":"none","clients":[{"id":"6f1d0f6e-1c2b-4a3d-8e5f-0a1b2c3d4e5f","email":"a@awg","enable":true}]}`
 	update.StreamSettings = `{"network":"tcp","security":"none"}`
 	if _, _, err := (&InboundService{}).UpdateInbound(&update); err != nil {
 		t.Fatalf("UpdateInbound: %v", err)
@@ -164,7 +166,9 @@ func TestUpdateInboundSidecarToVlessCarriesTheOldProtocol(t *testing.T) {
 
 	update := *loadInboundByTag(t, "mieru-switch")
 	update.Protocol = model.VLESS
-	update.Settings = `{"clients":[{"id":"7f1d0f6e-1c2b-4a3d-8e5f-0a1b2c3d4e5f","email":"s@x","enable":true}]}`
+	// LUCX-HOOK: v3.13 validates the new inbound against the core at save time,
+	// so the VLESS settings must carry decryption:"none".
+	update.Settings = `{"decryption":"none","clients":[{"id":"7f1d0f6e-1c2b-4a3d-8e5f-0a1b2c3d4e5f","email":"s@x","enable":true}]}`
 	update.StreamSettings = `{"network":"tcp","security":"none"}`
 	if _, _, err := (&InboundService{}).UpdateInbound(&update); err != nil {
 		t.Fatalf("UpdateInbound: %v", err)

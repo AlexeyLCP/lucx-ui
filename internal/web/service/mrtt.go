@@ -43,6 +43,15 @@ func SyncMrttDesired(ctx context.Context) error {
 	if err != nil || len(secret) == 0 {
 		return err
 	}
+	// LUCX-HOOK: cheap existence probe first — a panel without mrtt inbounds
+	// must not pay a whole-row scan on every client mutation.
+	var probe []int
+	if err := database.GetDB().WithContext(ctx).Model(&model.Inbound{}).Select("id").Where("protocol = ?", model.Mrtt).Limit(1).Find(&probe).Error; err != nil {
+		return err
+	}
+	if len(probe) == 0 {
+		return nil
+	}
 	var inbounds []*model.Inbound
 	if err := database.GetDB().WithContext(ctx).Where("protocol = ?", model.Mrtt).Find(&inbounds).Error; err != nil {
 		return err

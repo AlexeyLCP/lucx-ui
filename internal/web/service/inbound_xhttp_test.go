@@ -125,6 +125,9 @@ func TestNormalizeStreamSettingsSyncsXhttpDownloadRequestShape(t *testing.T) {
 func TestRefusedXhttpValuesNeverReachTheCore(t *testing.T) {
 	const legacy = `{"network":"xhttp","security":"none","finalmask":{"quicParams":{"congestion":"brutal"}},"xhttpSettings":{"path":"/x","scMaxEachPostBytes":"0-1000000"}}`
 	const healed = `{"finalmask":{"quicParams":{"congestion":"bbr"}},"network":"xhttp","security":"none","xhttpSettings":{"path":"/x","scMaxEachPostBytes":"1-1000000"}}`
+	// LUCX-HOOK: a loopback HTTP-transport inbound trusts X-Forwarded-For from
+	// its Cover site or SNI gateway, so the DB-built stream gains this sockopt.
+	const healedLoopback = `{"finalmask":{"quicParams":{"congestion":"bbr"}},"network":"xhttp","security":"none","sockopt":{"trustedXForwardedFor":["X-Forwarded-For"]},"xhttpSettings":{"path":"/x","scMaxEachPostBytes":"1-1000000"}}`
 	compact := func(raw []byte) string {
 		var decoded any
 		if err := json.Unmarshal(raw, &decoded); err != nil {
@@ -167,7 +170,7 @@ func TestRefusedXhttpValuesNeverReachTheCore(t *testing.T) {
 	(&InboundService{}).normalizeStreamSettings(posted)
 	got["saved"] = compact([]byte(posted.StreamSettings))
 
-	want := map[string]string{"row": healed, "template-in": healed, "template-out": healed, "saved": healed}
+	want := map[string]string{"row": healedLoopback, "template-in": healed, "template-out": healed, "saved": healed}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("streams\n got: %v\nwant: %v", got, want)
 	}
