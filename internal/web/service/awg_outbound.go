@@ -7,6 +7,7 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -293,6 +294,15 @@ func (s *AwgOutboundService) GetOutbounds() ([]*model.AwgOutbound, error) {
 	db := database.GetDB()
 	var out []*model.AwgOutbound
 	err := db.Order("id ASC").Find(&out).Error
+	return out, err
+}
+
+// GetOutboundsCtx is the config-build read: it carries a caller budget so the
+// recovery goroutine (built on a single-connection pool in tests) degrades to
+// a config without the bridges instead of waiting on a pool slot forever.
+func (s *AwgOutboundService) GetOutboundsCtx(ctx context.Context) ([]*model.AwgOutbound, error) {
+	var out []*model.AwgOutbound
+	err := database.GetDB().WithContext(ctx).Order("id ASC").Find(&out).Error
 	return out, err
 }
 

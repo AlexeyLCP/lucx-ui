@@ -107,6 +107,13 @@ func (s *SidecarOutboundService) GetOutbounds() ([]*model.SidecarOutbound, error
 	return out, err
 }
 
+// GetOutboundsCtx mirrors AwgOutboundService.GetOutboundsCtx: bounded config-build read.
+func (s *SidecarOutboundService) GetOutboundsCtx(ctx context.Context) ([]*model.SidecarOutbound, error) {
+	var out []*model.SidecarOutbound
+	err := database.GetDB().WithContext(ctx).Order("id ASC").Find(&out).Error
+	return out, err
+}
+
 func (s *SidecarOutboundService) GetOutbound(id int) (*model.SidecarOutbound, error) {
 	o := &model.SidecarOutbound{}
 	if err := database.GetDB().First(o, id).Error; err != nil {

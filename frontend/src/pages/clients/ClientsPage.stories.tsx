@@ -399,7 +399,13 @@ export const DesktopLayoutFit: Story = {
 export const DesktopLayoutFitCollapsed1536: Story = {
   parameters: { a11y: { disable: true } },
   render: () => <Fixture width={1536} />,
-  beforeEach: () => mockWorstCaseClientsApi(false),
+  beforeEach: () => {
+    const restore = mockWorstCaseClientsApi(false);
+    // LUCX-HOOK: hide the fork's devices column (lucx.342) - this fixture pins
+    // the vanilla column set's fit math (defaults sum 1288).
+    localStorage.setItem('clientsHiddenColumns', JSON.stringify(['devices']));
+    return restore;
+  },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await canvas.findByText(WORST_CASE_CLIENTS[0]!.email);
@@ -417,6 +423,8 @@ export const DesktopLayoutFitCollapsed1536Spanish: Story = {
   render: () => <Fixture width={1536} />,
   beforeEach: async () => {
     const cleanupApi = mockWorstCaseClientsApi(false);
+    // LUCX-HOOK: hide the fork's devices column (lucx.342) for the vanilla fit math.
+    localStorage.setItem('clientsHiddenColumns', JSON.stringify(['devices']));
     const originalLng = i18next.language;
     const originalCookie = document.cookie.match(/(?:^|; )lang=([^;]*)/)?.[1];
     if (!i18next.hasResourceBundle('es-ES', 'translation')) {
@@ -475,10 +483,11 @@ const headerOf = (root: HTMLElement, key: string) =>
 
 const columnWidths = (root: HTMLElement) =>
   Object.fromEntries(
-    Object.keys(CLIENT_COLUMN_SIZING).map((key) => [
-      key,
-      Math.round(headerOf(root, key).getBoundingClientRect().width),
-    ]),
+    Object.keys(CLIENT_COLUMN_SIZING)
+      // LUCX-HOOK: only rendered headers - fixtures may hide the fork's devices column.
+      .map((key) => [key, root.querySelector<HTMLElement>(`thead th[data-col-key="${key}"]`)])
+      .filter(([, el]) => el !== null)
+      .map(([key, el]) => [key, Math.round((el as HTMLElement).getBoundingClientRect().width)]),
   );
 
 // The edge under the pointer has to move with it. A fluid column before the dragged one gives up
@@ -534,6 +543,9 @@ export const DesktopSpareWidthGoesToNamesFirst: Story = {
   render: () => <Fixture width={2100} />,
   beforeEach: () => {
     const restore = mockWorstCaseClientsApi(true);
+    // LUCX-HOOK: hide the fork's devices column (lucx.342) - the wide map below
+    // pins the vanilla column set's spare-width distribution (sum 1288).
+    localStorage.setItem('clientsHiddenColumns', JSON.stringify(['devices']));
     localStorage.setItem('clientsColumnWidths', JSON.stringify({ traffic: 300 }));
     return restore;
   },
@@ -564,7 +576,9 @@ export const DesktopHiddenColumnLeavesItsRoomToNames: Story = {
   render: () => <Fixture width={2100} />,
   beforeEach: () => {
     const restore = mockWorstCaseClientsApi(true);
-    localStorage.setItem('clientsHiddenColumns', JSON.stringify(['inboundIds']));
+    // LUCX-HOOK: hide the fork's devices column (lucx.342) - the 1288 math below
+    // pins the vanilla column set.
+    localStorage.setItem('clientsHiddenColumns', JSON.stringify(['devices', 'inboundIds']));
     return restore;
   },
   play: async ({ canvasElement }) => {
@@ -601,6 +615,9 @@ export const DesktopStoredClientWidthLeavesOtherColumnsAlone: Story = {
   render: () => <Fixture width={2100} />,
   beforeEach: () => {
     const restore = mockWorstCaseClientsApi(true);
+    // LUCX-HOOK: hide the fork's devices column (lucx.342) - the literal width
+    // map below pins the vanilla column set.
+    localStorage.setItem('clientsHiddenColumns', JSON.stringify(['devices']));
     localStorage.setItem('clientsColumnWidths', JSON.stringify({ email: 300 }));
     return restore;
   },
@@ -990,6 +1007,9 @@ export const DesktopRowClickOpensTheClickedClient: Story = {
 
     // The enable switch reads the full record too, then saves it without the info.
     await userEvent.click(within(rowOf(ACTIVE)).getByRole('switch'));
+    // LUCX-HOOK: the fork asks before disabling (lucx.342) - confirm the dialog.
+    const disableDialog = await within(document.body).findByRole('dialog');
+    await userEvent.click(within(disableDialog).getByRole('button', { name: 'Disable' }));
     await waitFor(() => expect(detailEmails()).toEqual([ACTIVE, EXPIRING, ACTIVE]));
     releaseDetail(ACTIVE);
     await settle();
@@ -1307,12 +1327,13 @@ function centerOf(element: Element) {
 function expectStripCover(contentArea: HTMLElement, theme: StripTheme) {
   const page = contentArea.closest<HTMLElement>('.clients-page');
   expect(page).not.toBeNull();
+  // LUCX-HOOK: the fork's default palette is warm (sand / graphite / night).
   const expected =
     theme === 'light'
-      ? 'rgb(230, 232, 236)'
+      ? 'rgb(246, 242, 234)'
       : theme === 'dark'
-        ? 'rgb(26, 27, 31)'
-        : 'rgb(0, 0, 0)';
+        ? 'rgb(23, 24, 26)'
+        : 'rgb(14, 14, 16)';
   expect(getComputedStyle(page!).backgroundColor).toBe(expected);
   const cover = getComputedStyle(contentArea, '::before');
   expect(cover.content).not.toBe('none');

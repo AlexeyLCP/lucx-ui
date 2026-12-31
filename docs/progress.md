@@ -203,6 +203,44 @@ conflicts resolved from the terminal, no blanket `--ours`.
 - `.github/workflows/mutation.yml`: dropped the duplicate `concurrency:` block
   the merge left behind (upstream defines its own at the top).
 
+### CI green-up after the merge (v3.13.5)
+
+- `mutation.yml`: matrix entries define `exclude: ''` so actionlint accepts
+  `${{ matrix.exclude }}` in upstream's step; `ci.yml` node-e2e shard list
+  gains `TestPreparedPanelKeepsPortReservedUntilStart` (restored test).
+- Regenerated `frontend/public/openapi.json` + `src/generated/*` (`npm run
+  gen`; stale `balancerOnly` optional marker).
+- golangci: dropped dead `saveSettingTx` and `bind_addrinuse_{other,windows}.go`
+  (superseded by upstream `xray_bind_probe_*`), `var pushedSettings string`
+  (ineffassign), `found` in one expression (QF1007), `context.Background()`
+  in `GetUpdateInfo` (SA1012).
+- geodata: removed the `SanitizeGeodataAssets` hook from `buildXrayConfig` and
+  the helper itself — upstream v3.13.5 gated missing geofiles properly
+  (`awaitGeofiles` / `ErrGeofileDownloading`), the sanitizer stripped the
+  dependency before the gate and broke the scheduled-geodata tests.
+- config build reads AWG/sidecar outbounds with a 5s context budget
+  (`GetOutboundsCtx`): upstream's single-connection recovery tests deadlocked
+  on the extra DB query in the recovery goroutine (RC 10-20m timeouts).
+- csqtt: `TriggerCsqttMemberSync` probes synchronously and spawns nothing when
+  no CSQTT inbound exists (race vs test gorm callback registry).
+- node sync: removed the hook block that stamped `InboundsAdoptedAt` ahead of
+  upstream's adopt gate (upstream owns it via `adoptionWaits`).
+- migrate_data: restored upstream's strict missing-table check in `copyTable`
+  with the LucX tables (csqtt/warp/awg outbound/sidecar outbound) appended to
+  the predating-backup whitelist.
+- scripts tests: `install_x-ui` driver gets `normalize_xui_folder`; the release
+  URL assertion expects `AlexeyLCP/lucx-ui` (fork update.sh).
+- kernel wireguard job test resets the global `kernelWGSpeed` snapshot (the
+  "peer" email leaked into the next test's presence report).
+- frontend: RuleFormModal client picker query is lazy (`onOpenChange`, no
+  request until opened or a pick needs labels); devices column gets
+  `onHeaderCell` + joins the hideable column list; SubLinksModal copy column
+  carries an a11y header; stories adapted to the warm palette, hidden devices
+  column in vanilla-math fixtures, disable-confirm in the row-click story,
+  camelCase access-log mock (lucx.237).
+- Verification: `npm run typecheck/lint`, targeted vitest, `go build ./...`
+  green locally; full matrix via GitHub CI.
+
 ## lucx.434 - csqtt: settable web panel password (webPass field in the form)
 
 The tester could not log into the CSQTT web panel: `webPass` was always

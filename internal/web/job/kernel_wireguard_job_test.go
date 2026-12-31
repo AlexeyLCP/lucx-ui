@@ -61,6 +61,11 @@ func (m *kernelJobManager) RevokeDisallowed(ib *model.Inbound) error {
 func (m *kernelJobManager) CollectTraffic() []kernelwg.Usage { return m.usage }
 func TestKernelWireguardJobRetriesPersistenceWithoutInflatingSpeed(t *testing.T) {
 	logger.InitLogger(logging.ERROR)
+	t.Cleanup(func() {
+		kernelWGSpeed.Lock()
+		kernelWGSpeed.snapshot = awgSpeedSnapshot{}
+		kernelWGSpeed.Unlock()
+	})
 	now := time.Now()
 	store := &kernelJobStore{fail: true}
 	manager := &kernelJobManager{usage: []kernelwg.Usage{{Delta: kernelwg.Delta{Up: 100, Online: true}, Email: "peer", Tag: "active"}}}

@@ -1173,10 +1173,8 @@ func (a *SUBController) serveClashBody(c *gin.Context, rawDownload bool, legacy 
 	svc := *a.subClashService
 	svc.userAgent = c.GetHeader("User-Agent")
 	clashSub, header, err := svc.getClashForRequest(c.Request.Context(), subId, host, "", legacy, observation, false, c.Query("wgDevice"))
-	found := true
-	if err == nil && len(clashSub) == 0 && header == "" {
-		found = false
-	}
+	// LUCX-HOOK: found unless the merged response is truly empty (QF1007 form).
+	found := err != nil || len(clashSub) != 0 || header != ""
 	if err != nil {
 		if errors.Is(err, errNoLegacyClashProxies) {
 			c.String(http.StatusUnprocessableEntity, err.Error())

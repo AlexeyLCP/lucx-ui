@@ -14,6 +14,8 @@ const HIDEABLE_CLIENT_COLUMNS = [
   'statusSpeed',
   'traffic',
   'remaining',
+  // LUCX-HOOK: devices column (lucx.342)
+  'devices',
 ] as const;
 
 export type HideableClientColumn = (typeof HIDEABLE_CLIENT_COLUMNS)[number];

@@ -37,10 +37,9 @@ import (
 	webruntime "github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
 	"github.com/mhsanaei/3x-ui/v3/internal/xray"
 
-	// LUCX-HOOK: AWG — restore policy routing synchronously after Xray restarts.
+	// LUCX-HOOK: AWG - restore policy routing synchronously after Xray restarts.
 	"github.com/mhsanaei/3x-ui/v3/internal/awg"
-	// NaiveProxy tunnel SOCKS egress (injectTunnelEgress) + geodata sanitize.
-	"github.com/mhsanaei/3x-ui/v3/internal/lucx"
+	// NaiveProxy tunnel SOCKS egress (injectTunnelEgress).
 	"github.com/mhsanaei/3x-ui/v3/internal/lucx/tunnel"
 	// END LUCX-HOOK
 )
@@ -713,10 +712,6 @@ func (s *XrayService) buildXrayConfig(db *gorm.DB, requireComplete, redactOpenVP
 	xrayConfig.LogConfig = resolveXrayLogPaths(xrayConfig.LogConfig)
 	xrayConfig.API = ensureAPIServices(xrayConfig.API)
 	xrayConfig.Policy = ensureStatsPolicy(xrayConfig.Policy)
-	// LUCX-HOOK: the core exits when a geodata asset file is missing on disk; a
-	// stock entry whose fetch failed must not take the whole core down.
-	xrayConfig.Geodata = lucx.SanitizeGeodataAssets(xrayConfig.Geodata, config.GetBinFolderPath())
-	// END LUCX-HOOK
 	balancerTags := balancerTargetTags(xrayConfig.RouterConfig)
 	xrayConfig.RouterConfig = stripDisabledRules(normalizeRoutingTargets(xrayConfig.RouterConfig))
 	// A pasted or restored template can carry pre-#6258 XHTTP keys, a pre-26.10.10 xdns mask or a
@@ -1062,16 +1057,22 @@ func (s *XrayService) buildXrayConfig(db *gorm.DB, requireComplete, redactOpenVP
 	// / mieru / naive / mtproto injectors, so a selected AWG outbound like "SW"
 	// was "not found" and injectSocksEgress skipped the whole bridge (VladufQa
 	// lucx.133: TrustTunnel socks5 → :39431 with nothing listening).
-	if awgOuts, err := (&AwgOutboundService{}).GetOutbounds(); err == nil {
+	// LUCX-HOOK: bounded config-build reads - the recovery goroutine builds a
+	// candidate on its own context, and the single-connection tests must not
+	// deadlock on a pool slot; on timeout the error path degrades to a config
+	// without the bridges (injected again on the next normal build).
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	if awgOuts, err := (&AwgOutboundService{}).GetOutboundsCtx(ctx); err == nil {
 		injectAwgOutbounds(xrayConfig, awgOuts)
 	} else {
 		logger.Warning("awg outbound: read enabled outbounds failed:", err)
 	}
-	if scOuts, err := (&SidecarOutboundService{}).GetOutbounds(); err == nil {
+	if scOuts, err := (&SidecarOutboundService{}).GetOutboundsCtx(ctx); err == nil {
 		injectSidecarOutbounds(xrayConfig, scOuts)
 	} else {
 		logger.Warning("sidecar outbound: read enabled outbounds failed:", err)
 	}
+	cancel()
 	// END LUCX-HOOK
 
 	// LUCX-HOOK: standard Linux kernel WireGuard uses a transparent bridge.

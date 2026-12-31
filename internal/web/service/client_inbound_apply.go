@@ -835,7 +835,9 @@ func (s *ClientService) addInboundClientWithCreated(inboundSvc *InboundService, 
 	}
 
 	prevSettings := oldInbound.Settings
-	pushedSettings := prevSettings
+	// set below only when the settings blob is rewritten (share-only paths keep
+	// the old blob untouched and never push a settings change)
+	var pushedSettings string
 	// LUCX-HOOK: share-only sidecars keep client_inbounds membership only
 	// (#196); the bounded orphan compaction for real inbounds runs inside
 	// the transaction below (upstream 3.12), not here — and it must see the

@@ -78,6 +78,13 @@ func GetCsqttMemberService() *CsqttMemberService { return &csqttMemberSync }
 // TriggerCsqttMemberSync refreshes members after a committed panel mutation.
 // The periodic job remains the recovery path when the CSQTT API is unavailable.
 func TriggerCsqttMemberSync() {
+	// Fast path in the caller's goroutine: without a CSQTT inbound there is
+	// nothing to sync, and spawning a background query would race the gorm
+	// callback registry with tests that register callbacks around mutations.
+	var probe []int
+	if err := database.GetDB().Model(&model.Inbound{}).Select("id").Where("protocol = ?", model.Csqtt).Limit(1).Find(&probe).Error; err != nil || len(probe) == 0 {
+		return
+	}
 	done := database.BeginBackgroundDB()
 	common.GoRecover("csqtt-member-sync", func() {
 		defer done()

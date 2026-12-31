@@ -172,7 +172,7 @@ func (s *PanelService) GetUpdateInfo() (*PanelUpdateInfo, error) {
 	if devChannelActive() {
 		return getDevUpdateInfo(context.Background())
 	}
-	release, err := fetchPanelRelease(nil, "")
+	release, err := fetchPanelRelease(context.Background(), "")
 	if err != nil {
 		return nil, err
 	}

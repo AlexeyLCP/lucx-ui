@@ -4691,7 +4691,7 @@ export const SCHEMAS: Record<string, unknown> = {
     "description": "Inbound represents an Xray inbound configuration with traffic statistics and settings.",
     "properties": {
       "balancerOnly": {
-        "description": "Whether to expose this inbound only as a subscription-balancer member",
+        "description": "LUCX-HOOK: omitempty keeps BalancerOnly out of the JSON hash when false\n(move digests match v3.13.0 nodes).\nWhether to expose this inbound only as a subscription-balancer member",
         "example": false,
         "type": "boolean"
       },
@@ -4875,7 +4875,6 @@ export const SCHEMAS: Record<string, unknown> = {
       }
     },
     "required": [
-      "balancerOnly",
       "clientStats",
       "disableFlow",
       "down",

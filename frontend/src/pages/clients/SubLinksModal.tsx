@@ -233,7 +233,20 @@ export default function SubLinksModal({
         ),
     });
     columns.push({
-      title: '',
+      // LUCX-HOOK: the copy action column needs a discernible header for a11y.
+      title: (
+        <span
+          style={{
+            position: 'absolute',
+            width: 1,
+            height: 1,
+            overflow: 'hidden',
+            clipPath: 'inset(50%)',
+          }}
+        >
+          {t('copy')}
+        </span>
+      ),
       key: `${dataIndex}-copy`,
       width: 48,
       render: (_v, row) => {

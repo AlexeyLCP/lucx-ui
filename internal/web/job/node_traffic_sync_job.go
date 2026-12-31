@@ -814,11 +814,6 @@ func (j *NodeTrafficSyncJob) syncOne(pollCtx context.Context, mgr *runtime.Manag
 			logger.Warningf("node traffic sync: mark dirty for an AnyTLS seed on %s failed: %v", n.Name, markErr)
 		}
 	}
-	if n.InboundsAdoptedAt == 0 && syncCanAdopt {
-		if markErr := j.nodeService.MarkNodeInboundsAdopted(n.Id); markErr != nil {
-			logger.Warningf("node traffic sync: mark inbounds adopted for %s failed: %v", n.Name, markErr)
-		}
-	}
 	// END LUCX-HOOK
 	if !doIpSync {
 		return

@@ -1483,6 +1483,7 @@ export default function ClientsPage() {
         title: t('pages.clients.devices'),
         key: 'devices',
         width: widthFor('devices'),
+        onHeaderCell: headerCellFor('devices', t('pages.clients.devices')),
         align: 'center',
         render: (_v, record) => (
           <ClientDevicesCell

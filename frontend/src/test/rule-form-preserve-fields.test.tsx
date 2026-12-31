@@ -6,7 +6,7 @@ import RuleFormModal from '@/pages/xray/routing/RuleFormModal';
 import { toMatcherEntries } from '@/pages/xray/routing/helpers';
 import { HttpUtil, Msg } from '@/utils';
 
-import { listSelectOptions, renderWithProviders } from './test-utils';
+import { renderWithProviders } from './test-utils';
 
 function mockUserSuggestions(...emails: string[]) {
   return vi
@@ -123,16 +123,25 @@ describe('RuleFormModal edit preserves unsurfaced fields', () => {
       { queryClient },
     );
 
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Client' }));
     await waitFor(() =>
       expect(queryClient.getQueryData(['routing', 'clientPickList'])).toHaveLength(40),
     );
     await waitFor(() => expect(queryClient.getQueryData(['inbounds', 'options'])).toBeTruthy());
 
-    const labels = listSelectOptions('clientPick');
+    await waitFor(() => {
+      const labels = Array.from(
+        document.querySelectorAll(
+          '.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option',
+        ),
+      )
+        .map((o) => (o.getAttribute('title') ?? o.textContent ?? '').trim())
+        .filter(Boolean);
+      expect(new Set(labels).size).toBe(40);
+      expect(labels).toContain('peer_01 · AWG · 10.200.2.1/32');
+      expect(labels).toContain('peer_40 · AWG · 10.200.2.40/32');
+    });
     expect(document.querySelector('.rc-virtual-list')).toBeNull();
-    expect(new Set(labels).size).toBe(40);
-    expect(labels).toContain('peer_01 · AWG · 10.200.2.1/32');
-    expect(labels).toContain('peer_40 · AWG · 10.200.2.40/32');
   });
 
   it('preserves a saved user that is no longer in the client list', async () => {

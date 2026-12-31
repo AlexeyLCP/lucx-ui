@@ -323,9 +323,15 @@ func copyTable(src, dst *gorm.DB, mdl any) (int, error) {
 	}
 	order := strings.Join(stmt.Schema.PrimaryFieldDBNames, ", ")
 	table := stmt.Schema.Table
-	// Older backups can predate tables added since (upstream node queues, LucX
-	// sidecar tables); the destination starts empty.
-	{
+	switch mdl.(type) {
+	case *model.NodePendingClientDelete, *model.NodeClientReplica, *model.NodePendingReplicaRetirement,
+		*model.NodePendingDepletion, *model.InboundMoveJob, *model.InboundMoveCheckpoint,
+		*model.InboundMoveParticipant, *model.InboundMoveParticipantAction, *model.InboundMovePeer,
+		*model.NodeRosterRemoval, *model.NodePendingInboundDelete, *model.NodeInboundLink, *model.NodePendingInboundReset,
+		*model.NodeInboundBase, *model.NodeClientSwitch,
+		// LUCX-HOOK: LucX sidecar tables can also predate an older backup.
+		*model.CsqttMember, *model.ClientWarpAccount, *model.AwgOutbound, *model.SidecarOutbound:
+		// Older backups can predate these tables; the destination starts empty.
 		tables, err := src.Migrator().GetTables()
 		if err != nil {
 			return 0, err

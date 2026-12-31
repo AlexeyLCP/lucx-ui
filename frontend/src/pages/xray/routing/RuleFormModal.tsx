@@ -354,6 +354,7 @@ export default function RuleFormModal({
   const [attrErrors, setAttrErrors] = useState<string[]>([]);
   const [checkingAttrs, setCheckingAttrs] = useState(false);
   const [clientPick, setClientPick] = useState<string[]>([]);
+  const [clientPickerOpen, setClientPickerOpen] = useState(false);
 
   const openRule = open ? rule : undefined;
   const [checkedRule, setCheckedRule] = useState<typeof openRule>(undefined);
@@ -368,6 +369,8 @@ export default function RuleFormModal({
   const remarkByTag = useMemo(() => buildRemarkByTag(inboundList), [inboundList]);
 
   // LUCX-HOOK: picker options for AWG/WG tunnel source IPs and Naive inbounds.
+  // Lazy: no request until the picker opens or an existing pick needs labels
+  // (upstream contracts: opening the modal issues no requests).
   const { data: clients = [] } = useQuery({
     queryKey: ['routing', 'clientPickList'],
     queryFn: async () => {
@@ -376,9 +379,12 @@ export default function RuleFormModal({
       });
       return (msg?.success && Array.isArray(msg.obj) ? msg.obj : []) as ClientRecord[];
     },
-    enabled: open,
+    enabled: open && (clientPickerOpen || clientPick.length > 0),
     staleTime: 30_000,
   });
+  useEffect(() => {
+    if (!open) setClientPickerOpen(false);
+  }, [open]);
   const clientOptions = useMemo(
     () => buildClientOptions(clients, inboundList).filter((o) => o.kind !== 'user'),
     [clients, inboundList],
@@ -784,6 +790,7 @@ export default function RuleFormModal({
               virtual={false}
               value={clientPick}
               onChange={applyClientPick}
+              onOpenChange={setClientPickerOpen}
               optionFilterProp="label"
               placeholder={t('pages.xray.ruleForm.clientPickPlaceholder')}
               options={clientOptions}

@@ -578,7 +578,9 @@ fi
 			}
 			if tc.mode == "compact_tag" || tc.mode == "pretty_tag" {
 				if !strings.Contains(events, "archive-download ") ||
-					!strings.Contains(events, "https://github.com/MHSanaei/3x-ui/releases/download/v3.8.0/x-ui-linux-") ||
+					// LUCX-HOOK: the fork downloads panel releases from AlexeyLCP/lucx-ui,
+					// not upstream MHSanaei/3x-ui (update.sh fork URLs).
+					!strings.Contains(events, "https://github.com/AlexeyLCP/lucx-ui/releases/download/v3.8.0/x-ui-linux-") ||
 					!strings.Contains(events, ".tar.gz") {
 					t.Errorf("latest response did not download the expected release URL: %q", events)
 				}
@@ -1651,6 +1653,7 @@ func TestInstallXuiCustomFolderAndCorruptArchive(t *testing.T) {
 	legacyFn := scriptFunction(t, "install.sh", "is_legacy_checksum_tag")
 	regularFn := scriptFunction(t, "install.sh", "is_nonempty_regular_file")
 	cleanupFn := scriptFunction(t, "install.sh", "_cleanup_install_exit")
+	normalizeFn := scriptFunction(t, "install.sh", "normalize_xui_folder")
 
 	t.Run("custom XUI_MAIN_FOLDER extracts matching archive cleanly", func(t *testing.T) {
 		root := t.TempDir()
@@ -1729,9 +1732,10 @@ curl() {
 %s
 %s
 %s
+%s
 install_x-ui
 `, toBashPath(customDir)+"/", toBashPath(svcDir), toBashPath(customDir)+"/",
-			sumHex, toBashPath(payloadPath), checksumFn, legacyFn, regularFn, cleanupFn, patched)
+			sumHex, toBashPath(payloadPath), checksumFn, legacyFn, regularFn, cleanupFn, normalizeFn, patched)
 
 		out, err := runBashScript(t, bash, root, driver, "")
 		if err != nil {

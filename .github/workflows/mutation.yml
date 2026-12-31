@@ -34,9 +34,10 @@ jobs:
       matrix:
         include:
           # LUCX-HOOK: mutate LucX packages only. service/sub/database are mostly
-          # upstream 3x-ui — gremlins there ran 2–4h and hung the nightly job.
-          - { name: awg, path: ./internal/awg/, timeout: 60 }
-          - { name: lucx, path: ./internal/lucx/, timeout: 60 }
+          # upstream 3x-ui - gremlins there ran 2-4h and hung the nightly job.
+          # exclude stays defined (empty) so actionlint accepts matrix.exclude below.
+          - { name: awg, path: ./internal/awg/, timeout: 60, exclude: '' }
+          - { name: lucx, path: ./internal/lucx/, timeout: 60, exclude: '' }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
