@@ -1294,7 +1294,7 @@ func validateClientProtocolCredentials(protocol model.Protocol, client model.Cli
 	// LUCX-HOOK: LucX sidecars identify clients by email; none of them needs a UUID.
 	case model.Naive, model.Olcrtc, model.Qwdtt, model.Csqtt, model.Mrtt, model.Masterdns,
 		model.Aivpn, model.Openflux, model.Mieru, model.TrustTunnel, model.Anytls,
-		model.Tproxy, model.Cover, model.Gateway:
+		model.Tproxy, model.Cover, model.Gateway, model.Wgosocks, model.Telemt:
 		return nil
 	default:
 		if client.ID == "" {
