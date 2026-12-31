@@ -89,7 +89,7 @@ func TestFrozenGroupBulkRejectsIdentityAndMembershipChanges(t *testing.T) {
 					}
 					// Also exercise the guard with a plan made before the other writer.
 					plan := map[string]*bulkAdjustEntry{client.Email: {record: before, applyTotal: true, newTotal: 2048}}
-					part := svc.bulkAdjustInboundClients(inboundSvc, ib.Id, []string{client.Email}, plan, scope, "", "")
+					part := svc.bulkAdjustInboundClients(inboundSvc, ib.Id, []string{client.Email}, plan, scope, "", "", nil)
 					if part.perEmailSkipped[client.Email] != scope.skipReason() {
 						t.Fatalf("stale inbound adjust: %+v", part)
 					}

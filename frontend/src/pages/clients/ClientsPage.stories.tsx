@@ -1410,20 +1410,31 @@ async function scrollCardIntoStrip(canvasElement: HTMLElement) {
   return { card: card!, filterBar: filterBar!, x };
 }
 
-function cardFocusableControls(card: HTMLElement) {
+function cardFocusableControls(root: HTMLElement) {
   return Array.from(
-    card.querySelectorAll<HTMLElement>('input[type="checkbox"], button:not([disabled])'),
+    root.querySelectorAll<HTMLElement>(
+      'input[type="checkbox"], button:not([disabled]), [role="button"][tabindex]',
+    ),
   ).filter((element) => element.tabIndex >= 0);
 }
 
 async function arrangeObscuredCardFocus(canvasElement: HTMLElement) {
   const cards = Array.from(canvasElement.querySelectorAll<HTMLElement>('.client-card'));
   expect(cards.length).toBeGreaterThan(1);
-  const targetControls = cardFocusableControls(cards[0]!);
-  const target = targetControls[targetControls.length - 1]!;
-  const source = cardFocusableControls(cards[1]!)[0]!;
+  // LUCX-HOOK: mobile cards render a focusable ClientDevicesCell at the card bottom, so
+  // pair the last header control (`More`) with its immediate tab successor (`ClientDevicesCell`
+  // on narrow viewports, or card[1]'s first control otherwise).
+  const allControls = [...cardFocusableControls(cards[0]!), ...cardFocusableControls(cards[1]!)];
+  const headControls = cardFocusableControls(
+    cards[0]!.querySelector<HTMLElement>('.card-head') ?? cards[0]!,
+  );
+  const target = headControls[headControls.length - 1]!;
+  const source = allControls[allControls.indexOf(target) + 1]!;
   const docTop = target.getBoundingClientRect().top + window.scrollY;
-  window.scrollTo(0, Math.max(0, docTop - 20));
+  // LUCX-HOOK: place target near the bottom of the 60px top strip so the
+  // card-bottom ClientDevicesCell (`source`) stays below the sticky filter bar.
+  const offset = Math.max(20, Math.floor(58 - target.getBoundingClientRect().height));
+  window.scrollTo(0, Math.max(0, docTop - offset));
   const filterBar = canvasElement.querySelector<HTMLElement>('.filter-bar.mobile')!;
   expect(filterBar).not.toBeNull();
   await waitFor(() => {

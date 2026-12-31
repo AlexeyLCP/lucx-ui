@@ -548,11 +548,11 @@ ip_ssl_transaction() (
         # (bin/lucx-acme.sh); when LUCX_ACME_ARGS is set it already carries
         # --local-address 127.0.0.1 --listen-v4 (and forwards both IPv4/IPv6 :80),
         # so suppress IP_SSL_LISTEN_ARGS to avoid combining --listen-v6 with 127.0.0.1.
-        local -a listen_args=("${IP_SSL_LISTEN_ARGS[@]}")
-        if [[ ${#LUCX_ACME_ARGS[@]} -gt 0 ]]; then
-            listen_args=()
+        local -a listen_args=()
+        if [[ -z "${LUCX_ACME_ARGS[*]+x}" ]] && [[ -n "${IP_SSL_LISTEN_ARGS[*]+x}" ]]; then
+            listen_args=("${IP_SSL_LISTEN_ARGS[@]}")
         fi
-        if ! LUCX_ACME_LISTEN_PORT="$port" "$acme" --issue "${scope[@]}" "${domains[@]}" --keylength ec-256 --standalone "${listen_args[@]}" \
+        if ! LUCX_ACME_LISTEN_PORT="$port" "$acme" --issue "${scope[@]}" "${domains[@]}" --keylength ec-256 --standalone ${listen_args[@]+"${listen_args[@]}"} \
             --server letsencrypt --certificate-profile shortlived --days 6 --httpport "$port" ${LUCX_ACME_ARGS[@]+"${LUCX_ACME_ARGS[@]}"} --force; then
             printf 'IP certificate issuance failed. Check external port 80 on each selected address.\n' >&2
             return 1
