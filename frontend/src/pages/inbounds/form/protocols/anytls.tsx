@@ -5,14 +5,17 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import { useTranslation } from 'react-i18next';
-import { Alert, Input, Select, Switch } from 'antd';
-import { useWatch } from 'react-hook-form';
+import { Alert, Button, Input, Select, Switch } from 'antd';
+import { ReloadOutlined } from '@ant-design/icons';
+import { useFormContext, useWatch } from 'react-hook-form';
 
 import { FormField } from '@/components/form/rhf';
 import { useOutboundTags } from '@/api/queries/useOutboundTags';
+import { RandomUtil } from '@/utils';
 
 export default function AnytlsFields() {
   const { t } = useTranslation();
+  const { setValue } = useFormContext();
   const routeThroughXray = useWatch({ name: 'settings.routeThroughXray' }) as boolean | undefined;
   const { data: outboundTags } = useOutboundTags();
   return (
@@ -61,6 +64,13 @@ export default function AnytlsFields() {
       >
         <Input.Password autoComplete="new-password" />
       </FormField>
+      <Button
+        aria-label={t('regenerate')}
+        icon={<ReloadOutlined aria-hidden />}
+        onClick={() => setValue('settings.password', RandomUtil.randomLowerAndNum(16))}
+      >
+        {t('regenerate')}
+      </Button>
       <FormField
         name={['settings', 'routeThroughXray']}
         label={t('pages.inbounds.form.anytlsRouteThroughXray')}

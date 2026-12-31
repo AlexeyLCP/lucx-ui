@@ -764,15 +764,22 @@ export default function InboundFormModal({
         next === Protocols.TUNNEL ||
         // LUCX-HOOK: sidecars — no Xray stream; empty shell avoids leftover tcp from vless default.
         next === Protocols.AWG ||
+        next === Protocols.AMNEZIAWG ||
         next === Protocols.MTPROTO ||
+        next === Protocols.TELEMT ||
+        next === Protocols.TUIC ||
         next === Protocols.NAIVE ||
         next === Protocols.OLCRTC ||
         next === Protocols.QWDTT ||
         next === Protocols.CSQTT ||
+        next === Protocols.MRTT ||
+        next === Protocols.MASTERDNS ||
+        next === Protocols.AIVPN ||
         next === Protocols.OPENFLUX ||
         next === Protocols.MIERU ||
         next === Protocols.TRUSTTUNNEL ||
         next === Protocols.ANYTLS ||
+        next === Protocols.Wgosocks ||
         next === Protocols.TPROXY ||
         next === Protocols.COVER ||
         next === Protocols.GATEWAY

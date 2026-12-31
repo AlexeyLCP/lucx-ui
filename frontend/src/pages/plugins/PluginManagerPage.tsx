@@ -100,7 +100,7 @@ export default function PluginManagerPage() {
               showIcon
               message={t('pages.plugins.sandboxWarning')}
               description={
-                <Space split>
+                <Space separator="·">
                   <Typography.Link
                     href="https://github.com/AlexeyLCP/lucx-ui/blob/main/docs/plugin-manager.md"
                     target="_blank"
@@ -123,7 +123,7 @@ export default function PluginManagerPage() {
                   {t('pages.plugins.upload')}
                 </Button>
               </Upload>
-              <Button icon={<LinkOutlined aria-hidden />} href="#" onClick={openLinkDialog}>
+              <Button icon={<LinkOutlined aria-hidden />} onClick={openLinkDialog}>
                 {t('pages.plugins.installByLink')}
               </Button>
               <Button

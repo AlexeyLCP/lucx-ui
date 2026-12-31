@@ -1189,6 +1189,7 @@ type Client struct {
 	ID               string            `json:"id,omitempty"`       // Unique client identifier
 	Security         string            `json:"security"`           // Security method (e.g., "auto", "aes-128-gcm")
 	Password         string            `json:"password,omitempty"` // Client password
+	Login            string            `json:"login,omitempty"`    // LUCX-HOOK: wgosocks RFC 1929 login
 	Flow             string            `json:"flow,omitempty"`     // Flow control (XTLS)
 	Reverse          *ClientReverse    `json:"reverse,omitempty"`  // VLESS simple reverse proxy settings
 	Auth             string            `json:"auth,omitempty"`     // Auth password (Hysteria)

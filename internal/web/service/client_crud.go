@@ -24,6 +24,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/database/inboundmove"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
+	"github.com/mhsanaei/3x-ui/v3/internal/lucx/tunnel"
 	"github.com/mhsanaei/3x-ui/v3/internal/tuic"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/random"
@@ -409,6 +410,9 @@ func (s *ClientService) CreateWithContext(ctx context.Context, inboundSvc *Inbou
 	prepared := make(map[int]model.Client, len(createTargets))
 	for _, inbound := range createTargets {
 		clientForInbound := client
+		if inbound.Protocol != model.Wgosocks {
+			clientForInbound.Login = ""
+		}
 		if err := s.fillProtocolDefaults(&clientForInbound, inbound); err != nil {
 			return false, fmt.Errorf("inbound %d: %w", inbound.Id, err)
 		}
@@ -701,6 +705,9 @@ func (s *ClientService) createBatchedNonTunnel(inboundSvc *InboundService, clien
 			ib := inboundsByID[ibId]
 			idx := idxByID[ibId]
 			clientForInbound := client
+			if ib.Protocol != model.Wgosocks {
+				clientForInbound.Login = ""
+			}
 			if batch != nil {
 				clientForInbound = batch.prepared[ibId]
 				clientForInbound.Email = client.Email
@@ -986,9 +993,9 @@ func (s *ClientService) queueBatchedNodeCreates(inboundSvc *InboundService, batc
 // getInboundForClientPreparation returns the settings blob only for protocols
 // that need it to prepare the client before any writes.
 func getInboundForClientPreparation(id int, generateSecret bool) (*model.Inbound, error) {
-	protocolsWithSettings := []model.Protocol{model.Shadowsocks, model.AmneziaWG}
+	protocolsWithSettings := []model.Protocol{model.Shadowsocks, model.AmneziaWG, model.Wgosocks}
 	if generateSecret {
-		protocolsWithSettings = append(protocolsWithSettings, model.MTProto)
+		protocolsWithSettings = append(protocolsWithSettings, model.MTProto, model.Telemt)
 	}
 	var inbound model.Inbound
 	if err := database.GetDB().Select(
@@ -1242,6 +1249,45 @@ func (s *ClientService) fillProtocolDefaultsAgainstExisting(c *model.Client, ib 
 		if c.Secret == "" {
 			c.Secret = model.GenerateFakeTLSSecret(mtprotoDomainFromSettings(ib.Settings))
 		}
+	case model.Telemt:
+		if c.Secret == "" {
+			c.Secret = model.GenerateFakeTLSSecret(telemtDomainFromSettings(ib.Settings))
+		}
+	case model.Wgosocks:
+		if strings.TrimSpace(c.Login) == "" {
+			matchEmail := c.Email
+			if len(identityEmail) > 0 && strings.TrimSpace(identityEmail[0]) != "" {
+				matchEmail = identityEmail[0]
+			}
+			for _, prev := range existing {
+				if strings.EqualFold(prev.Email, matchEmail) && strings.TrimSpace(prev.Login) != "" {
+					c.Login = prev.Login
+					break
+				}
+			}
+			if strings.TrimSpace(c.Login) == "" && ib != nil && ib.Settings != "" {
+				var parsed struct {
+					Clients []struct {
+						Email string `json:"email"`
+						Login string `json:"login"`
+					} `json:"clients"`
+				}
+				if json.Unmarshal([]byte(ib.Settings), &parsed) == nil {
+					for _, prev := range parsed.Clients {
+						if strings.EqualFold(prev.Email, matchEmail) && strings.TrimSpace(prev.Login) != "" {
+							c.Login = prev.Login
+							break
+						}
+					}
+				}
+			}
+		}
+		if strings.TrimSpace(c.Login) == "" {
+			c.Login = tunnel.MintWgosocksSecret(8)
+		}
+		if strings.TrimSpace(c.Password) == "" {
+			c.Password = tunnel.MintWgosocksSecret(16)
+		}
 	case model.TUIC:
 		if err := tuic.ValidateRelayEmail(c.Email); err != nil {
 			return err
@@ -1267,6 +1313,21 @@ const defaultMtprotoDomain = "www.cloudflare.com"
 // mtprotoDomainFromSettings returns the inbound-level FakeTLS domain, falling
 // back to the default when unset, so a generated client secret always fronts a
 // real hostname.
+func telemtDomainFromSettings(settings string) string {
+	domain := ""
+	if settings != "" {
+		var m map[string]any
+		if err := json.Unmarshal([]byte(settings), &m); err == nil {
+			domain, _ = m["tlsDomain"].(string)
+		}
+	}
+	domain = strings.TrimSpace(domain)
+	if domain == "" {
+		return defaultMtprotoDomain
+	}
+	return domain
+}
+
 func mtprotoDomainFromSettings(settings string) string {
 	domain := ""
 	if settings != "" {
@@ -1687,6 +1748,9 @@ func (s *ClientService) update(inboundSvc *InboundService, id int, updated model
 			continue
 		}
 		clientForInbound := updated
+		if inbound.Protocol != model.Wgosocks {
+			clientForInbound.Login = ""
+		}
 		s.keepInboundPassword(&clientForInbound, existing.Password, ownPasswords[ibId], shadowsocksMethodOf(inbound))
 		if err := s.fillProtocolDefaultsAgainstExisting(&clientForInbound, inbound, existingClientsByInbound[ibId], existing.Email); err != nil {
 			return false, err
@@ -2007,6 +2071,13 @@ func (s *ClientService) updateBatchedNonTunnel(
 			}
 
 			clientForInbound := updated
+			if ib.Protocol == model.Wgosocks {
+				if strings.TrimSpace(clientForInbound.Login) == "" && strings.TrimSpace(oldClient.Login) != "" {
+					clientForInbound.Login = oldClient.Login
+				}
+			} else {
+				clientForInbound.Login = ""
+			}
 			if ib.Protocol.HasClientPassword() {
 				s.keepInboundPassword(&clientForInbound, existing.Password, oldClient.Password, shadowsocksMethodOf(ib))
 			}

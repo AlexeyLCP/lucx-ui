@@ -7,13 +7,14 @@
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, Button, Input, Radio, Select, Switch, Upload, message } from 'antd';
-import { UploadOutlined } from '@ant-design/icons';
+import { ReloadOutlined, UploadOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { useWatch } from 'react-hook-form';
+import { useFormContext, useWatch } from 'react-hook-form';
 
 import { FormField } from '@/components/form/rhf';
 import { tunnelsApi } from '@/api/tunnels';
 import { useOutboundTags } from '@/api/queries/useOutboundTags';
+import { RandomUtil } from '@/utils';
 import { useAwgInboundId } from '../awg-inbound-id-context';
 
 const SITE_PROMPT =
@@ -21,6 +22,7 @@ const SITE_PROMPT =
 
 export default function TproxyFields() {
   const { t } = useTranslation();
+  const { setValue } = useFormContext();
   const [messageApi, messageContextHolder] = message.useMessage();
   const inboundId = useAwgInboundId();
   const siteSource = useWatch({ name: 'settings.siteSource' }) as string | undefined;
@@ -113,6 +115,13 @@ export default function TproxyFields() {
       >
         <Input.Password autoComplete="new-password" />
       </FormField>
+      <Button
+        aria-label={t('regenerate')}
+        icon={<ReloadOutlined aria-hidden />}
+        onClick={() => setValue('settings.secret', RandomUtil.randomLowerAndNum(16))}
+      >
+        {t('regenerate')}
+      </Button>
       <FormField
         name={['settings', 'siteSource']}
         label={t('pages.inbounds.form.tproxySiteSource')}

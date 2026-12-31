@@ -55,14 +55,21 @@ func (j *TunnelJob) Run() {
 	j.collectOpenfluxTraffic()
 	j.collectAivpnTraffic()
 	if inbounds, err := j.inboundService.GetAllInbounds(); err == nil {
-		telemt := make([]tunnel.Instance, 0)
-		for _, ib := range inbounds {
-			if insts, ok := tunnel.TelemtInstancesFromInbound(ib); ok {
-				telemt = append(telemt, insts...)
-			}
-		}
-		tunnel.GetManager().ReconcileWanted(tunnel.Telemt, "telemt-", "telemt", telemt)
+		tunnel.GetManager().ReconcileWanted(tunnel.Telemt, "telemt-", "telemt", localTelemtInstances(inbounds))
 	}
+}
+
+func localTelemtInstances(inbounds []*model.Inbound) []tunnel.Instance {
+	telemt := make([]tunnel.Instance, 0)
+	for _, ib := range inbounds {
+		if ib == nil || ib.NodeID != nil {
+			continue
+		}
+		if insts, ok := tunnel.TelemtInstancesFromInbound(ib); ok {
+			telemt = append(telemt, insts...)
+		}
+	}
+	return telemt
 }
 
 func (j *TunnelJob) collectNaiveTraffic() {
