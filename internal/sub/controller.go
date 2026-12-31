@@ -505,6 +505,9 @@ func (a *SUBController) configuredSubscriptionPathOwner(candidate string) string
 	if a.clashEnabled && sameSubscriptionPath(candidate, a.subClashPath) {
 		return "Clash subscription"
 	}
+	if a.awgEnabled && sameSubscriptionPath(candidate, a.subAwgPath) {
+		return "AmneziaWG subscription"
+	}
 	return ""
 }
 
@@ -527,6 +530,16 @@ func (a *SUBController) maybeServeSubPage(c *gin.Context, format string) bool {
 	page, ok := a.buildSubPageData(c, true)
 	if !ok {
 		return true
+	}
+	if protected, err := a.clientService.HwidProtectionEnabledForSubID(c.Param("subid")); err != nil || protected {
+		// Keep the browser HTML info page accessible (usage/expiry/sub URL)
+		// without embedding raw proxy URIs that would bypass HWID limits or bans.
+		// v3.13 may still list hand-imported configs when that setting is on.
+		access, accessErr := a.clientService.ConfigAccessWithoutDevice(c.Param("subid"))
+		if accessErr != nil || access != service.SubConfigsHandImport {
+			page.Result = []string{}
+			page.LinkRemarks = []string{}
+		}
 	}
 	page.Format = format
 	a.serveSubPage(c, page.BasePath, page)
@@ -772,6 +785,12 @@ func (a *SUBController) checkSubscriptionLeakFor(c *gin.Context, key [sha256.Siz
 		c.Request.Method != http.MethodGet || c.Writer.Status() != http.StatusOK {
 		return
 	}
+	// LUCX-HOOK: clients with "Never log IPs" must not have their IP recorded
+	// by the subscription sharing detector either.
+	if service.SubNeverLogsIPs(c.Param("subid")) {
+		return
+	}
+	// END LUCX-HOOK
 	ip := clientip.Resolve(c.Request.RemoteAddr, c.GetHeader("X-Real-IP"), c.GetHeader("X-Forwarded-For"), a.trustedProxyCIDRs)
 	a.leakObserve(key, ip, func() subleak.Labels {
 		cleaned, more := uniqueCappedEmails(emails(), subLeakEmailCap)
@@ -1212,20 +1231,21 @@ func (a *SUBController) serveClashBody(c *gin.Context, rawDownload bool, legacy 
 func (a *SUBController) subAwgs(c *gin.Context) {
 	rawDownload := strings.EqualFold(c.Query("view"), "raw") ||
 		strings.Contains(strings.ToLower(c.GetHeader("Accept")), "text/html")
-	if !a.serveAwgBody(c, rawDownload) {
+	observation := a.fetchCursors.observe(c.Param("subid"))
+	if !a.serveAwgBody(c, rawDownload, observation) {
 		writeSubError(c, nil)
 		return
 	}
-	a.recordSubscriptionFetch(c, nil)
+	a.recordSubscriptionFetch(c, observation)
 }
 
-func (a *SUBController) serveAwgBody(c *gin.Context, forceDownload bool) bool {
+func (a *SUBController) serveAwgBody(c *gin.Context, forceDownload bool, observation *subscriptionFetchObservation) bool {
 	subId := c.Param("subid")
 	scheme, _, hostWithPort, _ := a.subService.ResolveRequest(c)
 	host := a.subService.AwgEndpointHost(c)
 	format := c.Query("format") // "" | conf | vpn
 	inboundId, _ := strconv.Atoi(strings.TrimSpace(c.Query("inboundId")))
-	body, header, err := a.subAwgService.GetAwg(subId, host, format, inboundId)
+	body, header, err := a.subAwgService.GetAwg(subId, host, format, inboundId, observation)
 	if err != nil {
 		writeSubError(c, err)
 		return true

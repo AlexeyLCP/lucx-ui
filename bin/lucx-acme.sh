@@ -206,9 +206,10 @@ lucx_acme_home() {
 }
 
 lucx_acme_domain_confs() {
-    local home conf dir
+    local home conf dir cert_root
     home="$(lucx_acme_home)"
-    for conf in "$home"/*/*.conf; do
+    cert_root="${XUI_CERT_DIR:-/root/cert}"
+    for conf in "$home"/*/*.conf "$cert_root"/.xui-ip-ssl/current/acme/*/*.conf "$cert_root"/*/.xui-ip-ssl/current/acme/*/*.conf; do
         [[ -f "$conf" ]] || continue
         dir="$(basename "$(dirname "$conf")")"
         [[ "${dir%_ecc}.conf" == "$(basename "$conf")" ]] || continue

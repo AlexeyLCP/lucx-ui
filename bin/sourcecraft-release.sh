@@ -73,13 +73,16 @@ elif [[ -n "$SHA" ]]; then
 fi
 
 echo "Building panel"
-go build -ldflags "$LDFLAGS" -o xui-release -v main.go
+go build -ldflags "$LDFLAGS" -o xui-release -v .
 
 rm -rf x-ui
 mkdir -p x-ui/bin
 cp xui-release x-ui/x-ui
 chmod +x x-ui/x-ui
 cp x-ui.service.debian x-ui.service.arch x-ui.service.rhel x-ui.sh x-ui/
+mkdir -p x-ui/deploy/postgres-maintenance x-ui/scripts
+cp deploy/postgres-maintenance/3x-ui-pg-maintenance.{service,timer} x-ui/deploy/postgres-maintenance/
+cp scripts/install-postgres-maintenance.sh x-ui/scripts/
 cp bin/install-awg-module.sh x-ui/bin/
 cp bin/lucx-acme.sh x-ui/bin/
 cp bin/lucx-host-tune.sh x-ui/bin/
@@ -91,7 +94,7 @@ mkdir -p x-ui/bin/tunnel/aivpn-masks
 cp -f third_party/sidecars/masks/*.json x-ui/bin/tunnel/aivpn-masks/
 
 cd x-ui/bin
-Xray_URL="https://github.com/XTLS/Xray-core/releases/download/v26.7.28/"
+Xray_URL="https://github.com/XTLS/Xray-core/releases/download/v26.12.22/"
 fetch "${Xray_URL}Xray-linux-64.zip"
 unzip -qo Xray-linux-64.zip
 rm -f Xray-linux-64.zip geoip.dat geosite.dat
@@ -119,8 +122,8 @@ make_geo_tarball() {
     done <<'GEO'
 geoip.dat|https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat
 geosite.dat|https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat
-geoip_IR.dat|https://github.com/chocolate4u/Iran-v2ray-rules/releases/latest/download/geoip.dat
-geosite_IR.dat|https://github.com/chocolate4u/Iran-v2ray-rules/releases/latest/download/geosite.dat
+geoip_IR.dat|https://github.com/FDeghy/Iran-v2ray-rules/releases/latest/download/geoip.dat
+geosite_IR.dat|https://github.com/FDeghy/Iran-v2ray-rules/releases/latest/download/geosite.dat
 geoip_RU.dat|https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/latest/download/geoip.dat
 geosite_RU.dat|https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/latest/download/geosite.dat
 geoip_ROSCOM.dat|https://github.com/hydraponique/roscomvpn-geoip/releases/latest/download/geoip.dat

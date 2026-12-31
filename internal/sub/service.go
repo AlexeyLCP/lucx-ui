@@ -609,7 +609,8 @@ func handImportLinkFilter() *subLinkFilter {
 // importedByHand names the protocols whose configs people usually import by hand:
 // Telegram takes the MTProto link, WireGuard apps and routers take the .conf.
 func importedByHand(protocol model.Protocol) bool {
-	return protocol == model.MTProto || protocol == model.WireGuard || protocol == model.AmneziaWG
+	return protocol == model.MTProto || protocol == model.WireGuard || protocol == model.AmneziaWG ||
+		protocol == model.AWG || protocol == model.Telemt || protocol == model.Tproxy || protocol == model.Wgosocks
 }
 
 // omitOwner records, once, the owner of a config the page leaves out.
@@ -972,7 +973,7 @@ func (s *SubService) inboundLinks(inbound *model.Inbound) []string {
 	// password per client — local inbounds are probed directly, node inbounds
 	// on the learned node panelVersion (>= lucx.342 users-file).
 	anytlsShared := inbound != nil && inbound.Protocol == model.Anytls && !s.anytlsTakesUserPasswords(inbound)
-	if inbound != nil && (anytlsShared || inbound.Protocol == model.Olcrtc || inbound.Protocol == model.Qwdtt || inbound.Protocol == model.Csqtt || inbound.Protocol == model.Openflux) {
+	if inbound != nil && (anytlsShared || inbound.Protocol == model.Olcrtc || inbound.Protocol == model.Qwdtt || inbound.Protocol == model.Csqtt || inbound.Protocol == model.Openflux || inbound.Protocol == model.Masterdns || inbound.Protocol == model.Tproxy) {
 		if link := s.GetLink(inbound, ""); link != "" {
 			return splitLinkLines(sidecarSubNameMacro(link, inbound))
 		}

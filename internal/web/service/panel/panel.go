@@ -172,28 +172,7 @@ func (s *PanelService) GetUpdateInfo() (*PanelUpdateInfo, error) {
 	if devChannelActive() {
 		return getDevUpdateInfo(context.Background())
 	}
-	release, err := fetchPanelRelease(context.Background(), "")
-	if err != nil {
-		return nil, err
-	}
-	latest := release.TagName
-	if latest == "" {
-		return nil, fmt.Errorf("latest panel release tag is empty")
-	}
-	current := config.GetBaseVersion()
-	available := isNewerVersion(latest, current)
-	notes := clampReleaseNotes(release.Body)
-	if available && notes == "" {
-		notes = clampReleaseNotes(fetchCompareNotes(current, latest))
-	}
-	return &PanelUpdateInfo{
-		Channel:         "stable",
-		CurrentVersion:  current,
-		LatestVersion:   latest,
-		UpdateAvailable: available,
-		ReleaseNotes:    notes,
-		DockerImage:     isDockerImage(),
-	}, nil
+	return getStableUpdateInfo(context.Background())
 }
 
 // GetUpdateInfoForChannel returns fresh release metadata for an explicit stable or dev channel.
@@ -225,16 +204,26 @@ func (s *PanelService) LatestPublishedVersion(ctx context.Context, channel versi
 }
 
 func getStableUpdateInfo(ctx context.Context) (*PanelUpdateInfo, error) {
-	latest, err := latestStableVersion(ctx)
+	release, err := fetchPanelRelease(ctx, "")
 	if err != nil {
 		return nil, err
 	}
+	latest := release.TagName
+	if latest == "" {
+		return nil, fmt.Errorf("latest panel release tag is empty")
+	}
 	current := config.GetBaseVersion()
+	available := isNewerVersion(latest, current)
+	notes := clampReleaseNotes(release.Body)
+	if available && notes == "" {
+		notes = clampReleaseNotes(fetchCompareNotes(current, latest))
+	}
 	return &PanelUpdateInfo{
 		Channel:         "stable",
 		CurrentVersion:  current,
 		LatestVersion:   latest,
-		UpdateAvailable: isNewerVersion(latest, current),
+		UpdateAvailable: available,
+		ReleaseNotes:    notes,
 		DockerImage:     isDockerImage(),
 	}, nil
 }
@@ -249,8 +238,7 @@ func clampReleaseNotes(body string) string {
 }
 
 // devChannelActive reports whether self-update should track the rolling dev
-// release. LucX-UI keeps it opt-in via the shared setting; StartUpdate still
-// pins the stable channel.
+// release. LucX-UI keeps it opt-in via the shared setting.
 func devChannelActive() bool {
 	enabled, err := (&service.SettingService{}).GetDevChannelEnable()
 	return err == nil && enabled
@@ -436,7 +424,7 @@ func filterReleasePage(releases []githubRelease, current string, perPage int) (i
 }
 
 func fetchPanelReleasesPage(page, perPage int) ([]githubRelease, error) {
-	url := fmt.Sprintf("https://api.github.com/repos/AlexeyLCP/lucx-ui/releases?per_page=%d&page=%d", perPage, page)
+	url := fmt.Sprintf("%s?per_page=%d&page=%d", githubReleaseBaseURL, perPage, page)
 	client := (&service.SettingService{}).NewProxiedHTTPClient(10 * time.Second)
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, url, nil)
 	if err != nil {

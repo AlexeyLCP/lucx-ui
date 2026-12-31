@@ -56,9 +56,9 @@ func normalizeExternalLinks(inputs []ExternalLinkInput) ([]model.ClientExternalL
 			// the core handlers parse them, so one bad value can no longer
 			// wreck the config; supersedes the old any-scheme rule (#145). All
 			// LucX sidecar schemes (openflux, snolc via opaqueShareLink, …)
-			// stay in util/link ParseLink and keep working; client directive
-			// links are exempt.
-			if _, err := outlink.ParseLink(value); err != nil && !isClientDirectiveLink(value) {
+			// live in util/link ParseExternalLink so ParseLink stays Xray-only;
+			// client directive links are exempt.
+			if _, err := outlink.ParseExternalLink(value); err != nil && !isClientDirectiveLink(value) {
 				return nil, common.NewErrorf("unsupported or invalid share link #%d: %v", i+1, err)
 			}
 		default:

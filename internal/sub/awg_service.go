@@ -28,8 +28,11 @@ func NewSubAwgService(sub *SubService) *SubAwgService {
 // GetAwg returns the subscription body and Subscription-Userinfo header.
 // format: "" or "conf" → plain .conf (multi-inbound separated by "# ---");
 // "vpn" → vpn:// lines (one per conf). inboundId > 0 keeps only that inbound.
-func (s *SubAwgService) GetAwg(subId, host, format string, inboundId int) (body, header string, err error) {
+func (s *SubAwgService) GetAwg(subId, host, format string, inboundId int, observation ...*subscriptionFetchObservation) (body, header string, err error) {
 	subReq := s.SubService.ForRequest(host)
+	if len(observation) > 0 {
+		subReq.fetchObservation = observation[0]
+	}
 	subReq.subscriptionBody = true
 	inbounds, err := subReq.getInboundsBySubId(subId)
 	if err != nil {

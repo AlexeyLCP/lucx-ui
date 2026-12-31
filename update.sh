@@ -343,26 +343,6 @@ refresh_ip_ssl_job() {
 # script as a plain child instead, and that child inherits the sandbox and then
 # cannot write anything this update needs. Say so once, up front, instead of
 # dying partway through with "Failed to download x-ui".
-normalize_xui_folder() {
-    local folder="$1" parent name resolved
-    while [[ "$folder" == */ && "$folder" != "/" ]]; do folder="${folder%/}"; done
-    [[ "$folder" == /* && "$folder" != "/" ]] || return 1
-    name="${folder##*/}"
-    [[ "$name" != "." && "$name" != ".." ]] || return 1
-    parent="${folder%/*}"
-    parent="$(cd -- "${parent:-/}" && pwd -P)" || return 1
-    folder="${parent%/}/${name}"
-    if [[ -d "$folder" ]]; then
-        resolved="$(cd -- "$folder" && pwd -P)" || return 1
-        [[ "$resolved" != "/" ]] || return 1
-    fi
-    printf '%s\n' "$folder"
-}
-
-is_nonempty_regular_file() {
-    [[ ! -L "$1" && -f "$1" && -s "$1" ]]
-}
-
 is_legacy_checksum_tag() {
     [[ "$1" =~ ^v?([0-9]{1,6})\.([0-9]{1,6})(\.[0-9]{1,6})?([.-][0-9A-Za-z.-]+)?$ ]] &&
         (( 10#${BASH_REMATCH[1]} < 3 || (10#${BASH_REMATCH[1]} == 3 && 10#${BASH_REMATCH[2]} < 8) ))
@@ -655,45 +635,6 @@ require_repo_files() {
     done
 }
 
-# Legacy pinned releases may genuinely lack a checksum. Bound the numeric
-# components before bash arithmetic to avoid accepting overflowing tags.
-is_legacy_checksum_tag() {
-    [[ "$1" =~ ^v?([0-9]{1,6})\.([0-9]{1,6})(\.[0-9]{1,6})?([.-][0-9A-Za-z.-]+)?$ ]] &&
-        (( 10#${BASH_REMATCH[1]} < 3 || (10#${BASH_REMATCH[1]} == 3 && 10#${BASH_REMATCH[2]} < 8) ))
-}
-
-verify_release_checksum() {
-    local url="$1" file="$2" tag="${3:-}" sums="$2.sha256" code expected actual curl_rc=0
-    rm -f "${sums}"
-    code=$("${curl_cmd[@]}" -sL --retry 3 --retry-delay 3 --connect-timeout 15 --max-time 60 -o "${sums}" -w '%{http_code}' "${url}.sha256") || curl_rc=$?
-    if [[ "${code}" == "200" ]] && { [[ "$curl_rc" -eq 0 ]] || [[ -s "${sums}" ]]; }; then
-        expected=$(awk 'NR == 1 {print $1}' "${sums}")
-        actual=$(sha256sum "${file}" | awk '{print $1}')
-        if [[ ! "${expected}" =~ ^[0-9a-f]{64}$ || "${expected}" != "${actual}" ]]; then
-            rm -f "${sums}" "${file}"
-            echo -e "${red}Checksum mismatch for $(basename "${file}"): expected ${expected:-<none>}, got ${actual}${plain}"
-            return 1
-        fi
-        if [[ "$curl_rc" -eq 0 ]]; then
-            rm -f "${sums}"
-            echo -e "${green}Checksum verified: ${actual}${plain}"
-            return 0
-        fi
-    fi
-    rm -f "${sums}"
-    if [[ "$curl_rc" -eq 0 && "${code}" == "404" ]] && is_legacy_checksum_tag "${tag}"; then
-        echo -e "${yellow}No checksum published for legacy release ${tag} (pre-v3.8.0), skipping verification${plain}"
-        return 0
-    fi
-    if [[ "${XUI_ALLOW_UNVERIFIED_UPDATE:-}" == "true" ]]; then
-        echo -e "${yellow}Could not verify checksum for $(basename "${file}") (HTTP ${code}, curl exit ${curl_rc}); proceeding because XUI_ALLOW_UNVERIFIED_UPDATE=true${plain}"
-        return 0
-    fi
-    rm -f "${file}"
-    echo -e "${red}Failed to verify checksum for $(basename "${file}") (HTTP ${code}, curl exit ${curl_rc}). Set XUI_ALLOW_UNVERIFIED_UPDATE=true to override.${plain}"
-    return 1
-}
-
 update_x-ui() {
     local parent_dir
     parent_dir="$(dirname "${xui_folder}")"
@@ -733,9 +674,7 @@ update_x-ui() {
     fi
     # The unit files are only fetched when the release tarball lacks them, so
     # they are checked at that point instead of here.
-    local required_files=("x-ui.sh") # LUCX-HOOK: fork URLs + tarball source
-    [[ $release == "alpine" ]] && required_files+=("x-ui.rc")
-    require_repo_files "${script_ref}" "${required_files[@]}"
+    [[ $release == "alpine" ]] && require_repo_files "${script_ref}" "x-ui.rc"
     stage_dir="$(mktemp -d "${parent_dir}/.x-ui-update-stage.XXXXXX")" || _fail "ERROR: Failed to create staging directory in ${parent_dir}"
     archive="${stage_dir}/x-ui-linux-$(arch).tar.gz"
     "${curl_cmd[@]}" -fLRo "${archive}" "https://github.com/AlexeyLCP/lucx-ui/releases/download/${tag_version}/x-ui-linux-$(arch).tar.gz" 2> /dev/null
