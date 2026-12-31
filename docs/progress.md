@@ -269,6 +269,13 @@ conflicts resolved from the terminal, no blanket `--ours`.
 - golangci: removed the dead `toUint32` helper (`internal/xray/api.go`);
   goimports-clean import layout in `xray.go`; gofmt LF on touched files.
 
+### CI green-up round 4
+
+- `server_xray_update_test.go`: the merge resolution had added an extra `""`
+  stage to the cancel-during subtest loop (upstream has three stages); `""`
+  never closes the `entered` channel, so `TestUpdateXrayPreSwapBudgetAndCancellation`
+  hung forever in go-test / race-service / xray-e2e. Loop matches upstream.
+
 ## lucx.434 - csqtt: settable web panel password (webPass field in the form)
 
 The tester could not log into the CSQTT web panel: `webPass` was always

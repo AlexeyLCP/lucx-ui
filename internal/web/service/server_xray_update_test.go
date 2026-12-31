@@ -1256,7 +1256,7 @@ func TestUpdateXrayPreSwapBudgetAndCancellation(t *testing.T) {
 	}
 
 	// Stalled release list, archive download, and checksum sidecar must abort on cancel.
-	for _, stage := range []string{"releases", "archive", "checksum", ""} {
+	for _, stage := range []string{"releases", "archive", "checksum"} {
 		t.Run("cancel during "+stage, func(t *testing.T) {
 			modern := fakeLegacyGeodataCore("26.12.22", false, false)
 			binFolder, binary, running := setupEnv(t, modern)
