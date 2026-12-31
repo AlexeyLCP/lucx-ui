@@ -24,6 +24,13 @@ import (
 // (and the expirations' enforcer — disabled/expired clients must disappear
 // from the file even with no new mutations).
 func TriggerMrttDesiredSync() {
+	// Fast path in the caller's goroutine: without an mrtt inbound there is
+	// nothing to rewrite, and spawning a background query would race the gorm
+	// callback registry with tests that register callbacks around mutations.
+	var probe []int
+	if err := database.GetDB().Model(&model.Inbound{}).Select("id").Where("protocol = ?", model.Mrtt).Limit(1).Find(&probe).Error; err != nil || len(probe) == 0 {
+		return
+	}
 	done := database.BeginBackgroundDB()
 	common.GoRecover("mrtt-desired-sync", func() {
 		defer done()

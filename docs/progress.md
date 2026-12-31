@@ -241,6 +241,23 @@ conflicts resolved from the terminal, no blanket `--ours`.
 - Verification: `npm run typecheck/lint`, targeted vitest, `go build ./...`
   green locally; full matrix via GitHub CI.
 
+### CI green-up round 2 (feBecae2d follow-up)
+
+- `internal/lucx/geodata.go`: `PruneMissingStockGeodata` — only stock-listed URLs
+  with a missing/empty file are dropped from the built config (restores the
+  lucx.305 protection under upstream's geofile gate); operator/scheduled entries
+  stay strict. Test added; removed the stale `TestSanitizeGeodataAssets`.
+- `TriggerMrttDesiredSync` gets the same synchronous existence probe as csqtt
+  (race vs test gorm callback registry; client_create_reads tests).
+- `scripts/lib/ip-ssl.sh` carries the ACME LUCX-HOOK (source of the generated
+  block; `sync-ip-ssl-helpers.sh --check` now passes for x-ui.sh + install.sh).
+- `docs/public/openapi.json` resynced with `frontend/public/openapi.json`.
+- ClientsPage row-click story polls the disable-confirm dialog close with
+  `waitFor` (leave animation outlives a fixed settle).
+- Postgres import/restore/maintenance and node-e2e failures were cascades of
+  the geofile refusal; xray-e2e timeout was the single-connection recovery
+  deadlock (fixed by GetOutboundsCtx).
+
 ## lucx.434 - csqtt: settable web panel password (webPass field in the form)
 
 The tester could not log into the CSQTT web panel: `webPass` was always

@@ -39,6 +39,7 @@ import (
 
 	// LUCX-HOOK: AWG - restore policy routing synchronously after Xray restarts.
 	"github.com/mhsanaei/3x-ui/v3/internal/awg"
+	"github.com/mhsanaei/3x-ui/v3/internal/lucx" // optional stock geodata prune (lucx.305)
 	// NaiveProxy tunnel SOCKS egress (injectTunnelEgress).
 	"github.com/mhsanaei/3x-ui/v3/internal/lucx/tunnel"
 	// END LUCX-HOOK
@@ -712,6 +713,13 @@ func (s *XrayService) buildXrayConfig(db *gorm.DB, requireComplete, redactOpenVP
 	xrayConfig.LogConfig = resolveXrayLogPaths(xrayConfig.LogConfig)
 	xrayConfig.API = ensureAPIServices(xrayConfig.API)
 	xrayConfig.Policy = ensureStatsPolicy(xrayConfig.Policy)
+	// LUCX-HOOK: stock-listed geodata files are optional (lucx.305): a blocked
+	// stock host must not keep the core down. Operator/scheduled entries stay
+	// and upstream's geofile gate refuses them while downloading.
+	if len(xrayConfig.Geodata) > 0 {
+		xrayConfig.Geodata = lucx.PruneMissingStockGeodata(xrayConfig.Geodata, config.GetBinFolderPath())
+	}
+	// END LUCX-HOOK
 	balancerTags := balancerTargetTags(xrayConfig.RouterConfig)
 	xrayConfig.RouterConfig = stripDisabledRules(normalizeRoutingTargets(xrayConfig.RouterConfig))
 	// A pasted or restored template can carry pre-#6258 XHTTP keys, a pre-26.10.10 xdns mask or a

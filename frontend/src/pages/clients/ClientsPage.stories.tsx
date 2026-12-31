@@ -1007,13 +1007,13 @@ export const DesktopRowClickOpensTheClickedClient: Story = {
 
     // The enable switch reads the full record too, then saves it without the info.
     await userEvent.click(within(rowOf(ACTIVE)).getByRole('switch'));
-    // LUCX-HOOK: the fork asks before disabling (lucx.342) - confirm the dialog.
+    // LUCX-HOOK: the fork asks before disabling (lucx.342) - confirm the dialog
+    // and let its leave animation finish before asserting the dialog list.
     const disableDialog = await within(document.body).findByRole('dialog');
     await userEvent.click(within(disableDialog).getByRole('button', { name: 'Disable' }));
     await waitFor(() => expect(detailEmails()).toEqual([ACTIVE, EXPIRING, ACTIVE]));
     releaseDetail(ACTIVE);
-    await settle();
-    await expect(dialogTitles()).toEqual([]);
+    await waitFor(() => expect(dialogTitles()).toEqual([]));
   },
 };
 

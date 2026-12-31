@@ -8,6 +8,8 @@ package lucx
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -119,4 +121,53 @@ func ApplyGeodata(raw string) (string, bool, error) {
 	cfg["geodata"] = geo
 	out, err := json.MarshalIndent(cfg, "", "  ")
 	return string(out) + "\n", true, err
+}
+
+// PruneMissingStockGeodata drops stock-listed geodata assets whose files are
+// missing on disk from the built config: a stock entry whose fetch failed
+// (blocked host, slow link - lucx.305 GA report) must not keep the core down
+// under upstream's geofile gate. Entries the operator or a scheduled template
+// declared stay untouched - upstream refuses those while downloading.
+// Invalid input passes through untouched.
+func PruneMissingStockGeodata(raw []byte, binFolder string) []byte {
+	if len(raw) == 0 || strings.TrimSpace(string(raw)) == "" {
+		return raw
+	}
+	var geo map[string]any
+	if err := json.Unmarshal(raw, &geo); err != nil {
+		return raw
+	}
+	assets, ok := geo["assets"].([]any)
+	if !ok {
+		return raw
+	}
+	stockFiles := make(map[string]string, len(GeodataAssets))
+	for _, a := range GeodataAssets {
+		stockFiles[a.URL] = a.File
+	}
+	kept := make([]any, 0, len(assets))
+	for _, item := range assets {
+		obj, ok := item.(map[string]any)
+		if !ok {
+			kept = append(kept, item)
+			continue
+		}
+		url, _ := obj["url"].(string)
+		file, _ := obj["file"].(string)
+		if stockFile, stock := stockFiles[url]; stock && stockFile == file && file != "" {
+			if st, err := os.Stat(filepath.Join(binFolder, file)); err != nil || st.IsDir() || st.Size() == 0 {
+				continue
+			}
+		}
+		kept = append(kept, item)
+	}
+	if len(kept) == len(assets) {
+		return raw
+	}
+	geo["assets"] = kept
+	out, err := json.Marshal(geo)
+	if err != nil {
+		return raw
+	}
+	return out
 }

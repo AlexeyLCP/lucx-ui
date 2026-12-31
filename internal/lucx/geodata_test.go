@@ -69,51 +69,6 @@ func TestApplyGeodata(t *testing.T) {
 	}
 }
 
-func TestSanitizeGeodataAssets(t *testing.T) {
-	t.Parallel()
-
-	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "geoip_GA.dat"), []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	raw := []byte(`{
-  "cron": "0 4 * * *",
-  "assets": [
-    {"url": "https://raw.githubusercontent.com/Ground-Zerro/Geo-Aggregator/main/geodat/geoip_GA.dat", "file": "geoip_GA.dat"},
-    {"url": "https://raw.githubusercontent.com/Ground-Zerro/Geo-Aggregator/main/geodat/geosite_GA.dat", "file": "geosite_GA.dat"}
-  ]
-}`)
-	out := SanitizeGeodataAssets(raw, bin)
-	var geo map[string]any
-	if err := json.Unmarshal(out, &geo); err != nil {
-		t.Fatalf("sanitized json: %v", err)
-	}
-	assets := geo["assets"].([]any)
-	if len(assets) != 1 {
-		t.Fatalf("assets=%d want 1 (only the present file survives)", len(assets))
-	}
-	file := assets[0].(map[string]any)["file"]
-	if file != "geoip_GA.dat" {
-		t.Fatalf("kept %v, want geoip_GA.dat", file)
-	}
-
-	same := SanitizeGeodataAssets(out, bin)
-	if string(same) != string(out) {
-		t.Fatal("idempotent rewrite")
-	}
-
-	if passthrough := SanitizeGeodataAssets([]byte(`{"log":{}}`), bin); string(passthrough) != `{"log":{}}"` && string(passthrough) != `{"log":{}}` {
-		t.Fatalf("no-assets block must pass through, got %q", passthrough)
-	}
-	if bad := SanitizeGeodataAssets([]byte(`{not json`), bin); string(bad) != `{not json` {
-		t.Fatalf("invalid json must pass through, got %q", bad)
-	}
-	if empty := SanitizeGeodataAssets(nil, bin); len(empty) != 0 {
-		t.Fatalf("nil must pass through, got %q", empty)
-	}
-}
-
 func assertAssetCount(t *testing.T, raw string, want int) {
 	t.Helper()
 	var cfg map[string]any
@@ -143,5 +98,41 @@ func assertCron(t *testing.T, raw, want string) {
 	geo := cfg["geodata"].(map[string]any)
 	if geo["cron"] != want {
 		t.Fatalf("cron=%v want %s", geo["cron"], want)
+	}
+}
+
+func TestPruneMissingStockGeodata(t *testing.T) {
+	t.Parallel()
+
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "geoip.dat"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	raw := []byte(`{"cron":"0 4 * * *","assets":[` +
+		`{"url":"https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat","file":"geoip.dat"},` +
+		`{"url":"https://raw.githubusercontent.com/Ground-Zerro/Geo-Aggregator/main/geodat/geoip_GA.dat","file":"geoip_GA.dat"},` +
+		`{"url":"https://example.com/custom.dat","file":"custom.dat"}]}`)
+
+	out := PruneMissingStockGeodata(raw, bin)
+	var geo map[string]any
+	if err := json.Unmarshal(out, &geo); err != nil {
+		t.Fatalf("pruned json: %v", err)
+	}
+	assets := geo["assets"].([]any)
+	files := make([]string, 0, len(assets))
+	for _, a := range assets {
+		files = append(files, a.(map[string]any)["file"].(string))
+	}
+	if len(files) != 2 || files[0] != "geoip.dat" || files[1] != "custom.dat" {
+		t.Fatalf("kept %v, want [geoip.dat custom.dat] (present stock + operator entry)", files)
+	}
+	if same := PruneMissingStockGeodata(out, bin); string(same) != string(out) {
+		t.Fatal("not idempotent")
+	}
+	if bad := PruneMissingStockGeodata([]byte(`{not json`), bin); string(bad) != `{not json` {
+		t.Fatalf("invalid json must pass through, got %q", bad)
+	}
+	if nilIn := PruneMissingStockGeodata(nil, bin); len(nilIn) != 0 {
+		t.Fatal("nil must pass through")
 	}
 }
