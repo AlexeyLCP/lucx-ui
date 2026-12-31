@@ -63,7 +63,19 @@ AWG_KMOD_PIN="63ed35de3d3f135b17e8eae0b84949e7700303be"
 # Tag of the same commit, stamped into src/version.h before the DKMS build —
 # see the stamp comment in the build block.
 AWG_KMOD_TAG="v3.1.20261113-02"
+# DKMS tree/version name of the pinned build (tarball clone has no .git, so
+# the version is the short pin SHA).
+AWG_KMOD_DKMS_VER="${AWG_KMOD_PIN:0:12}"
 AWG_TOOLS_PIN="ee0f0a9aa34ff0a0da4b3433b9512781cfe02843"
+
+# awg_dkms_versions lists every registered DKMS version of amneziawg, one per
+# line. dkms 3.x (Debian 12/13, Ubuntu 24.04+) prints "amneziawg/<ver>, <kernel>,
+# ..." while 2.x printed "amneziawg, <ver>, <kernel>, ..." — both shapes must
+# parse. A missed version stays registered and `dkms autoinstall` on the next
+# kernel upgrade rebuilds it over the current module (rollback after reboot).
+awg_dkms_versions() {
+    dkms status amneziawg 2>/dev/null | grep -oP 'amneziawg[,/] ?\K[^,]+' | sort -u || true
+}
 
 # Prefer a GitHub tarball over `git fetch`. git-smart-HTTP 401 prompts
 # Username/Password on a headless install (Igor, 2026-09-02) and then dies.
@@ -461,6 +473,17 @@ if [[ $FORCE_REBUILD -eq 0 ]]; then
             AWG_NEED_MODULE=1
         fi
     fi
+    # A stale DKMS version (left registered by an older script that missed the
+    # dkms 3.x "name/version" output) would be rebuilt by dkms autoinstall on
+    # the next kernel upgrade and overwrite the target module. Run the build
+    # path once so it retires every other version.
+    if [[ $AWG_NEED_MODULE -eq 0 ]] && command -v dkms >/dev/null 2>&1; then
+        STALE_DKMS_VER=$(awg_dkms_versions | grep -vxF "$AWG_KMOD_DKMS_VER" | head -1 || true)
+        if [[ -n "$STALE_DKMS_VER" ]]; then
+            echo -e "${YELLOW}Найдена устаревшая версия DKMS amneziawg/${STALE_DKMS_VER} — пересборка для её удаления.${NC}"
+            AWG_NEED_MODULE=1
+        fi
+    fi
     if [[ $AWG_NEED_MODULE -eq 0 ]] && ! awg_tools_stale; then
         echo -e "${GREEN}Модуль amneziawg уже целевой (${INSTALLED_AWG_SHA:0:12}) — пропуск.${NC}"
         modprobe amneziawg 2>/dev/null || true
@@ -680,13 +703,17 @@ if [[ $AWG_NEED_MODULE -eq 1 ]]; then
     cd "$KERNEL_MOD_DIR/src"
 
     if [[ -d "$KERNEL_MOD_DIR/.git" ]]; then
-        MOD_VER=$(git describe --tags --always --dirty 2>/dev/null || echo "${AWG_KMOD_PIN:0:12}")
+        MOD_VER=$(git describe --tags --always --dirty 2>/dev/null || echo "${AWG_KMOD_DKMS_VER}")
         MOD_SHA=$(git rev-parse HEAD 2>/dev/null || echo "$AWG_KMOD_PIN")
     else
-        MOD_VER="${AWG_KMOD_PIN:0:12}"
+        MOD_VER="${AWG_KMOD_DKMS_VER}"
         MOD_SHA="$AWG_KMOD_PIN"
     fi
-    OLD_DKMS_VER=$(dkms status amneziawg 2>/dev/null | grep -oP 'amneziawg, \K[^,]+(?=,)' | head -1 || true)
+    # Every registered version except the one we are about to install; the swap
+    # retires all of them. Old versions left registered are rebuilt by
+    # `dkms autoinstall` on the next kernel upgrade and overwrite the new
+    # module (rollback after reboot).
+    OLD_DKMS_VERS=$(awg_dkms_versions | grep -vxF "$MOD_VER" || true)
 
     apply_udp_tunnel_abi_compat compat/compat.h || \
         echo -e "${YELLOW}Патч udp_tunnel ABI не применился — продолжаем (backport-ABI не соберётся).${NC}"
@@ -759,7 +786,7 @@ if [[ $AWG_NEED_MODULE -eq 1 ]]; then
             break
         done < <(ip -o link show 2>/dev/null | awk -F': ' '{print $2}' | cut -d'@' -f1 | grep -E '^awg[0-9]+$' || true)
     fi
-    if [[ -n "$OLD_DKMS_VER" && "$OLD_DKMS_VER" != "$MOD_VER" ]]; then
+    if [[ -n "$OLD_DKMS_VERS" ]]; then
         if [[ "$foreign_awg" -eq 1 ]]; then
             mkdir -p "$(dirname "$AWG_REBOOT_FLAG")"
             uname -r > "$AWG_REBOOT_FLAG" 2>/dev/null || true
@@ -769,9 +796,15 @@ if [[ $AWG_NEED_MODULE -eq 1 ]]; then
             mkdir -p "$(dirname "$AWG_REBOOT_FLAG")"
             uname -r > "$AWG_REBOOT_FLAG" 2>/dev/null || true
         fi
-        if [[ "$foreign_awg" -eq 0 ]]; then
-            dkms remove -m amneziawg -v "$OLD_DKMS_VER" --all 2>/dev/null || true
-        fi
+        # Retire every other version BEFORE installing the new one: all
+        # versions share /lib/modules/<k>/updates/dkms/amneziawg.ko, so a later
+        # `dkms remove` would delete the fresh module.
+        while read -r OLD_VER; do
+            [[ -n "$OLD_VER" ]] || continue
+            dkms remove -m amneziawg -v "$OLD_VER" --all 2>/dev/null || true
+            rm -rf "/var/lib/dkms/amneziawg/$OLD_VER" 2>/dev/null || true
+            rm -rf "/usr/src/amneziawg-$OLD_VER" 2>/dev/null || true
+        done <<< "$OLD_DKMS_VERS"
     fi
     dkms install -m amneziawg -v "${MOD_VER}" -k "${BUILD_K}" || {
         echo -e "${RED}dkms install не удалась — проверь /var/lib/dkms/amneziawg${NC}"

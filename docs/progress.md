@@ -1,5 +1,31 @@
 # LucX-UI - Progress
 
+## lucx.436 - AWG module rolled back after Debian kernel upgrade (dkms 3.x parse)
+
+The AWG kernel module came back as the PREVIOUS build after a Debian kernel
+update, while `x-ui update` before it had installed the new one.
+
+- **Cause:** `bin/install-awg-module.sh` read the old DKMS version with
+  `grep -oP 'amneziawg, \K[^,]+(?=,)'` — the dkms 2.x comma format. dkms 3.x
+  (Debian 12/13, Ubuntu 24.04+) prints `amneziawg/<ver>, <kernel>, ...`, so
+  `OLD_DKMS_VER` stayed empty and the swap block never retired the previous
+  DKMS version. The old tree stayed registered; on the next kernel upgrade
+  `dkms autoinstall` built BOTH versions for the new kernel and both wrote
+  `/lib/modules/<k>/updates/dkms/amneziawg.ko` — the old build won and the
+  reboot loaded it (rolled-back version). The early-exit path ("already
+  target") also never looked at stale DKMS versions.
+- **Fix:** `awg_dkms_versions` parses both formats; the build path removes
+  EVERY registered version except the target (not just one `head -1`) before
+  installing the new one (all versions share the same `.ko` path, so removal
+  must stay before install), and the early-exit path forces the build once
+  when a stale version is registered (self-heals affected hosts on the next
+  `x-ui update` / Cores run).
+- **Test:** `TestInstallAwgModuleParsesDkmsVersions` runs `awg_dkms_versions`
+  against fake `dkms` output in 3.x, 2.x and empty shapes.
+- **Healing:** update to lucx.436, run `x-ui update` (or Cores -> Rebuild), then
+  reboot so the rebuilt module loads. `dkms status amneziawg` must show only
+  one version (`63ed35de3d3f`).
+
 ## lucx.435 — Upstream sync v3.12.0 → v3.13.5 (merge)
 
 **Upstream:** MHSanaei/3x-ui v3.13.5 (653 commits, ~2863 files since v3.12.0). Native
