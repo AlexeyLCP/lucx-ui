@@ -1,41 +1,34 @@
 package amneziawgnet
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/amnezia-vpn/amneziawg-go/v3/device"
 	"github.com/amnezia-vpn/amneziawg-go/v3/tun/netstack"
+	stats "github.com/xtls/xray-core/app/stats/command"
+	"google.golang.org/grpc"
 	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/amneziawg"
 	"github.com/mhsanaei/3x-ui/v3/internal/testport"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/wireguard"
+	"github.com/mhsanaei/3x-ui/v3/internal/xray"
 )
 
-// TestSocksRelayAgainstRealXray is Phase 2's real end-to-end proof: a
-// genuine amneziawg-go client completes a real handshake against a Device
-// built by NewDevice, dials a real TCP echo server and sends a real UDP
-// echo datagram, and this package's own AttachTCPForwarder/AttachUDPHandler
-// handlers relay both through RelayTCP/UDPRelay into an *actual xray-core
-// process* (not a mock) running a SOCKS5 inbound built by
-// SocksInboundSettings. Verifies real data round-trips on both protocols,
-// then greps the real process's own debug log for
-// "user>>>{email}>>>traffic>>>{up,down}link" -- the same proof Finding 3 of
-// the migration plan established manually in Phase 0, now permanent,
-// repo-owned test infrastructure. The UDP half in particular is the first
-// real test of this package's hand-rolled SOCKS5 UDP ASSOCIATE client
-// (relay.go) against an independent, authoritative implementation of the
-// protocol rather than a mock this same session wrote.
+// TestSocksRelayAgainstRealXray sends TCP and UDP echoes through a real
+// AmneziaWG client, this package's forwarders and Xray's SOCKS5 inbound.
+// Check the peer's byte counters via StatsService while the core is still running.
 //
 // Skipped unless XRAY_E2E_BINARY points at an xray executable built from
 // the same xray-core version as go.mod, matching internal/xray's own
@@ -63,7 +56,8 @@ func TestSocksRelayAgainstRealXray(t *testing.T) {
 	// localIP instead; it must still be a *real* address since the actual
 	// relay leg is a genuine OS-level dial from the xray-core process, not
 	// anything inside the tunnel's virtual netstack.)
-	tcpEcho, tcpEchoAddr := startTCPEcho(t, localIP)
+	const tcpMsg = "hello over amneziawgnet+socks5+xray"
+	tcpEcho, tcpEchoAddr := startTCPEcho(t, localIP, len(tcpMsg))
 	defer tcpEcho.Close()
 	udpEcho, udpEchoAddr := startUDPEcho(t, localIP)
 	defer udpEcho.Close()
@@ -106,56 +100,7 @@ func TestSocksRelayAgainstRealXray(t *testing.T) {
 
 	// --- real xray-core process with a SOCKS5 inbound built by this package ---
 	socksPort := freePort(t)
-	settingsJSON, err := SocksInboundSettings([]string{wantEmail}, socksPassword)
-	if err != nil {
-		t.Fatalf("SocksInboundSettings: %v", err)
-	}
-	var rawSettings any
-	if err := json.Unmarshal(settingsJSON, &rawSettings); err != nil {
-		t.Fatalf("unmarshal generated SOCKS5 settings: %v", err)
-	}
-	xrayCfg := map[string]any{
-		"log": map[string]any{"loglevel": "debug"},
-		"inbounds": []any{
-			map[string]any{
-				"listen":   "127.0.0.1",
-				"port":     socksPort,
-				"protocol": "socks",
-				"settings": rawSettings,
-				"tag":      "awg-e2e-socks",
-			},
-		},
-		"outbounds": []any{
-			map[string]any{"protocol": "freedom", "settings": map[string]any{}, "tag": "direct"},
-		},
-		"policy": map[string]any{
-			"levels": map[string]any{
-				"0": map[string]any{"statsUserUplink": true, "statsUserDownlink": true},
-			},
-		},
-		"stats": map[string]any{},
-	}
-	cfgBytes, err := json.MarshalIndent(xrayCfg, "", "  ")
-	if err != nil {
-		t.Fatalf("marshal xray config: %v", err)
-	}
-	cfgPath := filepath.Join(t.TempDir(), "config.json")
-	if err := os.WriteFile(cfgPath, cfgBytes, 0o644); err != nil {
-		t.Fatalf("write xray config: %v", err)
-	}
-
-	var xrayLog syncBuffer
-	cmd := exec.Command(bin, "-c", cfgPath)
-	cmd.Stdout = &xrayLog
-	cmd.Stderr = &xrayLog
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("start xray: %v", err)
-	}
-	defer func() {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-	}()
-	waitForPort(t, socksPort)
+	statsClient := startRelayXray(t, bin, socksPort, "awg-e2e-socks", wantEmail, socksPassword)
 
 	socksAddr := fmt.Sprintf("127.0.0.1:%d", socksPort)
 	relay := SocksRelay{Addr: socksAddr, Password: socksPassword}
@@ -213,13 +158,8 @@ func TestSocksRelayAgainstRealXray(t *testing.T) {
 	}
 
 	// TCP round trip.
-	const tcpMsg = "hello over amneziawgnet+socks5+xray"
 	dialDeadline := time.Now().Add(10 * time.Second)
-	var tcpConn interface {
-		Write([]byte) (int, error)
-		Read([]byte) (int, error)
-		Close() error
-	}
+	var tcpConn net.Conn
 	for {
 		c, dialErr := clientNet.DialContext(t.Context(), "tcp", tcpEchoAddr.String())
 		if dialErr == nil {
@@ -236,12 +176,17 @@ func TestSocksRelayAgainstRealXray(t *testing.T) {
 		t.Fatalf("client TCP write: %v", err)
 	}
 	tcpBuf := make([]byte, len(tcpMsg))
-	if _, err := readFull(tcpConn, tcpBuf, 10*time.Second); err != nil {
+	if err := tcpConn.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadFull(tcpConn, tcpBuf); err != nil {
 		t.Fatalf("client TCP read: %v", err)
 	}
 	if string(tcpBuf) != tcpMsg {
 		t.Errorf("TCP echo = %q, want %q", tcpBuf, tcpMsg)
 	}
+
+	checkRelayTraffic(t, statsClient, wantEmail, len(tcpMsg))
 
 	// UDP round trip.
 	const udpMsg = "hello-udp-over-socks5"
@@ -266,13 +211,9 @@ func TestSocksRelayAgainstRealXray(t *testing.T) {
 		}
 	}
 	if gotUDP != udpMsg {
-		t.Fatalf("UDP echo = %q, want %q (xray log follows)\n%s", gotUDP, udpMsg, xrayLog.String())
+		t.Fatalf("UDP echo = %q, want %q", gotUDP, udpMsg)
 	}
-
-	waitForXrayCounters(t, &xrayLog,
-		fmt.Sprintf("user>>>%s>>>traffic>>>uplink", wantEmail),
-		fmt.Sprintf("user>>>%s>>>traffic>>>downlink", wantEmail),
-	)
+	checkRelayTraffic(t, statsClient, wantEmail, len(tcpMsg)+len(udpMsg))
 }
 
 // TestManagerEnsureAutomaticallyWiresRelay is Phase 3's own real proof: unlike
@@ -299,7 +240,8 @@ func TestManagerEnsureAutomaticallyWiresRelay(t *testing.T) {
 	listenPort := freeUDPPort(t)
 	const inboundID = 5
 
-	tcpEcho, tcpEchoAddr := startTCPEcho(t, localIP)
+	const tcpMsg = "hello via Manager.Ensure's automatic relay wiring"
+	tcpEcho, tcpEchoAddr := startTCPEcho(t, localIP, len(tcpMsg))
 	defer tcpEcho.Close()
 
 	serverPriv, serverPub, err := wireguard.GenerateWireguardKeypair()
@@ -335,57 +277,7 @@ func TestManagerEnsureAutomaticallyWiresRelay(t *testing.T) {
 	// SocksPassword() is cached (sync.Once), so calling it here first and
 	// again inside Manager.Ensure below returns the identical value.
 	socksPort := SOCKSPortForInbound(inboundID)
-	password := SocksPassword()
-	settingsJSON, err := SocksInboundSettings([]string{wantEmail}, password)
-	if err != nil {
-		t.Fatalf("SocksInboundSettings: %v", err)
-	}
-	var rawSettings any
-	if err := json.Unmarshal(settingsJSON, &rawSettings); err != nil {
-		t.Fatalf("unmarshal generated SOCKS5 settings: %v", err)
-	}
-	xrayCfg := map[string]any{
-		"log": map[string]any{"loglevel": "debug"},
-		"inbounds": []any{
-			map[string]any{
-				"listen":   "127.0.0.1",
-				"port":     socksPort,
-				"protocol": "socks",
-				"settings": rawSettings,
-				"tag":      "awg-e2e-manager",
-			},
-		},
-		"outbounds": []any{
-			map[string]any{"protocol": "freedom", "settings": map[string]any{}, "tag": "direct"},
-		},
-		"policy": map[string]any{
-			"levels": map[string]any{
-				"0": map[string]any{"statsUserUplink": true, "statsUserDownlink": true},
-			},
-		},
-		"stats": map[string]any{},
-	}
-	cfgBytes, err := json.MarshalIndent(xrayCfg, "", "  ")
-	if err != nil {
-		t.Fatalf("marshal xray config: %v", err)
-	}
-	cfgPath := filepath.Join(t.TempDir(), "config.json")
-	if err := os.WriteFile(cfgPath, cfgBytes, 0o644); err != nil {
-		t.Fatalf("write xray config: %v", err)
-	}
-
-	var xrayLog syncBuffer
-	cmd := exec.Command(bin, "-c", cfgPath)
-	cmd.Stdout = &xrayLog
-	cmd.Stderr = &xrayLog
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("start xray: %v", err)
-	}
-	defer func() {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-	}()
-	waitForPort(t, socksPort)
+	statsClient := startRelayXray(t, bin, socksPort, "awg-e2e-manager", wantEmail, SocksPassword())
 
 	// A throwaway Manager, not the process-wide singleton, so this test
 	// doesn't interact with any other test's state.
@@ -427,7 +319,6 @@ func TestManagerEnsureAutomaticallyWiresRelay(t *testing.T) {
 		t.Fatalf("client Up: %v", err)
 	}
 
-	const tcpMsg = "hello via Manager.Ensure's automatic relay wiring"
 	dialDeadline := time.Now().Add(10 * time.Second)
 	var conn net.Conn
 	for {
@@ -446,29 +337,118 @@ func TestManagerEnsureAutomaticallyWiresRelay(t *testing.T) {
 		t.Fatalf("client TCP write: %v", err)
 	}
 	buf := make([]byte, len(tcpMsg))
-	if _, err := readFull(conn, buf, 10*time.Second); err != nil {
+	if err := conn.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadFull(conn, buf); err != nil {
 		t.Fatalf("client TCP read: %v", err)
 	}
 	if string(buf) != tcpMsg {
 		t.Errorf("TCP echo = %q, want %q", buf, tcpMsg)
 	}
 
-	waitForXrayCounters(t, &xrayLog, fmt.Sprintf("user>>>%s>>>traffic>>>uplink", wantEmail))
+	checkRelayTraffic(t, statsClient, wantEmail, len(tcpMsg))
 }
 
-func waitForXrayCounters(t *testing.T, log *syncBuffer, counters ...string) {
+// startRelayXray runs a real xray-core instance with StatsService enabled on a
+// loopback API port so tests verify attributed bytes directly instead of
+// racing Xray's asynchronous debug log writer.
+func startRelayXray(t *testing.T, bin string, socksPort int, tag, email, password string) stats.StatsServiceClient {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for _, counter := range counters {
+	settings, err := SocksInboundSettings([]string{email}, password)
+	if err != nil {
+		t.Fatalf("SocksInboundSettings: %v", err)
+	}
+	apiPort := freePort(t)
+	for apiPort == socksPort {
+		apiPort = freePort(t)
+	}
+	cfg := map[string]any{
+		"log": map[string]any{"loglevel": "debug"},
+		"api": map[string]any{
+			"tag":      "api",
+			"listen":   fmt.Sprintf("127.0.0.1:%d", apiPort),
+			"services": []string{"StatsService"},
+		},
+		"inbounds": []any{
+			map[string]any{
+				"listen":   "127.0.0.1",
+				"port":     socksPort,
+				"protocol": "socks",
+				"settings": json.RawMessage(settings),
+				"tag":      tag,
+			},
+		},
+		"outbounds": []any{
+			map[string]any{"protocol": "freedom", "settings": map[string]any{}, "tag": "direct"},
+		},
+		"policy": map[string]any{
+			"levels": map[string]any{
+				"0": map[string]any{"statsUserUplink": true, "statsUserDownlink": true},
+			},
+		},
+		"stats": map[string]any{},
+	}
+	cfgBytes, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatalf("marshal xray config: %v", err)
+	}
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(cfgPath, cfgBytes, 0o600); err != nil {
+		t.Fatalf("write xray config: %v", err)
+	}
+
+	var log bytes.Buffer
+	cmd := exec.Command(bin, "-c", cfgPath)
+	cmd.Stdout = &log
+	cmd.Stderr = &log
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start xray: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait() // Drain stdout and stderr before reading the buffer.
+		if t.Failed() {
+			t.Logf("Xray log:\n%s", log.String())
+		}
+	})
+	waitForPort(t, socksPort)
+
+	var api xray.XrayAPI
+	if err := api.Init(apiPort); err != nil {
+		t.Fatalf("init Xray stats API: %v", err)
+	}
+	t.Cleanup(api.Close)
+	return *api.StatsServiceClient
+}
+
+func checkRelayTraffic(t *testing.T, client stats.StatsServiceClient, email string, payloadBytes int) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	// Linux splice credits the downlink when ReadFrom returns. The echo may
+	// reach the client before Xray processes the echo server's FIN.
+	for _, direction := range []string{"uplink", "downlink"} {
+		name := "user>>>" + email + ">>>traffic>>>" + direction
+		req := &stats.GetStatsRequest{Name: name}
+		var lastGot int64
 		for {
-			output := log.String()
-			if strings.Contains(output, counter) {
+			resp, err := client.GetStats(ctx, req, grpc.WaitForReady(true))
+			if err != nil {
+				if ctx.Err() != nil {
+					t.Fatalf("counter %q = %d bytes, want at least %d (%v)", name, lastGot, payloadBytes, err)
+				}
+				t.Fatalf("GetStats(%q): %v", name, err)
+			}
+			lastGot = resp.GetStat().GetValue()
+			if lastGot >= int64(payloadBytes) {
 				break
 			}
-			if time.Now().After(deadline) {
-				t.Fatalf("xray log missing stats counter %q\nfull log:\n%s", counter, output)
+			select {
+			case <-ctx.Done():
+				t.Fatalf("counter %q = %d bytes, want at least %d", name, lastGot, payloadBytes)
+			case <-time.After(20 * time.Millisecond):
 			}
-			time.Sleep(10 * time.Millisecond)
 		}
 	}
 }
@@ -495,7 +475,9 @@ func firstNonLoopbackIPv4() (netip.Addr, bool) {
 	return netip.Addr{}, false
 }
 
-func startTCPEcho(t *testing.T, addr netip.Addr) (io interface{ Close() error }, ap netip.AddrPort) {
+// Echo exactly one complete payload, then send EOF so Xray can finish
+// accounting for the TCP response even while the client remains open.
+func startTCPEcho(t *testing.T, addr netip.Addr, payloadBytes int) (net.Listener, netip.AddrPort) {
 	t.Helper()
 	ln, err := net.Listen("tcp", net.JoinHostPort(addr.String(), "0"))
 	if err != nil {
@@ -509,18 +491,8 @@ func startTCPEcho(t *testing.T, addr netip.Addr) (io interface{ Close() error },
 			}
 			go func() {
 				defer c.Close()
-				buf := make([]byte, 4096)
-				for {
-					n, err := c.Read(buf)
-					if n > 0 {
-						if _, werr := c.Write(buf[:n]); werr != nil {
-							return
-						}
-					}
-					if err != nil {
-						return
-					}
-				}
+				_ = c.SetDeadline(time.Now().Add(10 * time.Second))
+				_, _ = io.CopyN(c, c, int64(payloadBytes))
 			}()
 		}
 	}()
@@ -548,43 +520,6 @@ func startUDPEcho(t *testing.T, addr netip.Addr) (io interface{ Close() error },
 	}()
 	port := pc.LocalAddr().(*net.UDPAddr).Port
 	return pc, netip.AddrPortFrom(addr, uint16(port))
-}
-
-// readFull reads exactly len(buf) bytes or fails after timeout, since
-// gonet.TCPConn (and net.Conn generally) may return short reads.
-func readFull(r interface{ Read([]byte) (int, error) }, buf []byte, timeout time.Duration) (int, error) {
-	deadline := time.Now().Add(timeout)
-	total := 0
-	for total < len(buf) {
-		if time.Now().After(deadline) {
-			return total, fmt.Errorf("timed out after reading %d/%d bytes", total, len(buf))
-		}
-		n, err := r.Read(buf[total:])
-		total += n
-		if err != nil {
-			return total, err
-		}
-	}
-	return total, nil
-}
-
-// syncBuffer is a concurrency-safe bytes buffer for capturing a subprocess's
-// combined stdout/stderr while the test may read it from another goroutine.
-type syncBuffer struct {
-	mu  sync.Mutex
-	buf strings.Builder
-}
-
-func (s *syncBuffer) Write(p []byte) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.buf.Write(p)
-}
-
-func (s *syncBuffer) String() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.buf.String()
 }
 
 func freePort(t *testing.T) int {
