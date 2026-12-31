@@ -629,6 +629,9 @@ func (s *AllSetting) checkSubPathsRoutable() error {
 	if s.SubClashEnable {
 		served = append(served, struct{ name, path string }{"subscription Clash path", s.SubClashPath})
 	}
+	if s.SubAwgEnable { // LUCX-HOOK
+		served = append(served, struct{ name, path string }{"subscription AWG path", s.SubAwgPath})
+	}
 	subAssets := strings.Trim(strings.Trim(s.SubPath, "/")+"/assets", "/") // sub.go mounts assets here too
 	for i, p := range served {
 		trimmed := strings.Trim(p.path, "/")

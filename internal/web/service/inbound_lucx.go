@@ -200,31 +200,31 @@ func InboundAwgPeerAddresses(settings string) map[string]string {
 // LucX protocols inside the shared inbound-option hint cache. Node-dependent
 // picks (local vs node-hosted AWG export) happen from the row at mapping time.
 type lucxInboundOptionHints struct {
-	awgAddrLocal string // inboundAwgHints(settings, true)
-	awgAddrNode  string // inboundAwgHints(settings, false) — HeaderProtectionKey dropped
-	awgObf       string
-	awgVer       string
-	awgPeers     map[string]string
-	wgObf        string // wgobfs preset JSON for kernel-WG exports
-	wgosocksCfg  string // raw wgosocks settings for phobos:// links
+	awgAddr     string
+	awgObfLocal string // inboundAwgHints(settings, true) — gated by local kernel module
+	awgObfNode  string // inboundAwgHints(settings, false) — keeps remote node AWG3/3.1 fields
+	awgVer      string
+	awgPeers    map[string]string
+	wgObf       string // wgobfs preset JSON for kernel-WG exports
+	wgosocksCfg string // raw wgosocks settings for phobos:// links
 }
 
-// resolve picks the node-aware AWG address; everything else is row-independent.
+// resolve picks the node-aware AWG obfuscation; everything else is row-independent.
 func (h lucxInboundOptionHints) resolve(localInbound bool) (awgAddr, awgObf, awgVer string, awgPeers map[string]string, wgObf, wgosocksCfg string) {
 	if localInbound {
-		awgAddr = h.awgAddrLocal
+		awgObf = h.awgObfLocal
 	} else {
-		awgAddr = h.awgAddrNode
+		awgObf = h.awgObfNode
 	}
-	return awgAddr, h.awgObf, h.awgVer, h.awgPeers, h.wgObf, h.wgosocksCfg
+	return h.awgAddr, awgObf, h.awgVer, h.awgPeers, h.wgObf, h.wgosocksCfg
 }
 
 func deriveLucxInboundOptionHints(protocol, settings string) lucxInboundOptionHints {
 	var h lucxInboundOptionHints
 	switch model.Protocol(protocol) {
 	case model.AWG:
-		h.awgAddrLocal, h.awgObf, h.awgVer = inboundAwgHints(settings, true)
-		h.awgAddrNode, _, _ = inboundAwgHints(settings, false)
+		h.awgAddr, h.awgObfLocal, h.awgVer = inboundAwgHints(settings, true)
+		_, h.awgObfNode, _ = inboundAwgHints(settings, false)
 		h.awgPeers = InboundAwgPeerAddresses(settings)
 	case model.Wgosocks:
 		h.wgosocksCfg = settings
@@ -1794,6 +1794,11 @@ func (s *InboundService) normalizeLucxSidecarsOnCreate(inbound *model.Inbound) e
 			return err
 		}
 		s.normalizeCsqttSettings(inbound)
+		if cfg, ok := tunnel.CsqttConfigFromInbound(inbound); ok {
+			if err := cfg.Merge().Validate(); err != nil {
+				return err
+			}
+		}
 	}
 	if inbound.Protocol == model.Masterdns {
 		if err := s.checkVkTurnExclusive(model.Masterdns, 0, inbound.NodeID); err != nil {
@@ -1916,6 +1921,11 @@ func (s *InboundService) normalizeLucxSidecarsOnUpdate(inbound, oldInbound *mode
 			return err
 		}
 		s.normalizeCsqttSettings(inbound)
+		if cfg, ok := tunnel.CsqttConfigFromInbound(inbound); ok {
+			if err := cfg.Merge().Validate(); err != nil {
+				return err
+			}
+		}
 	}
 	if inbound.Protocol == model.Masterdns {
 		if err := s.checkVkTurnExclusive(model.Masterdns, inbound.Id, inbound.NodeID); err != nil {

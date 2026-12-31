@@ -31,9 +31,8 @@ func validateInboundCoreBuild(inbound, stored *model.Inbound) error {
 
 func inboundCoreBuildError(inbound *model.Inbound) error {
 	// Settings of "null" are refused by the client parser, with a clearer reason.
-	// LUCX-HOOK: LucX sidecar protocols are not Xray inbounds — the core build
-	// check would refuse them (unknown protocol awg, etc.).
-	if servedOutsideXray(inbound.Protocol) || lucxRuntimeSidecar(inbound.Protocol) ||
+	// LUCX-HOOK: LucX runtime sidecars and opt-in kernel WireGuard are not served by Xray-core.
+	if servedOutsideXray(inbound.Protocol) || lucxRuntimeSidecar(inbound.Protocol) || isKernelWireguardInbound(inbound) ||
 		strings.TrimSpace(inbound.Settings) == "null" {
 		return nil
 	}

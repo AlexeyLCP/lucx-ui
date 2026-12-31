@@ -7,25 +7,23 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
+	"github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
 	"github.com/mhsanaei/3x-ui/v3/internal/xray"
 
 	"gorm.io/gorm"
 )
 
-// sidecarOnlineProc holds local/node online maps when Xray is not running, so
-// sidecar jobs and node sync still have a place to stamp emails/tags.
-var sidecarOnlineProc = xray.NewProcess(nil)
-
+// onlineProcess delegates to upstream onlineState so sidecar jobs and node sync
+// share the exact same fallback state when Xray is stopped.
 func onlineProcess() *xray.Process {
-	if p := currentXrayProcess(); p != nil {
-		return p
-	}
-	return sidecarOnlineProc
+	return onlineState()
 }
 
 func shareOnlySidecar(p model.Protocol) bool {
@@ -102,10 +100,10 @@ func mergeShareOnlySlimClients(settings string, clients []shareOnlySlimClient) s
 // the client_inbounds links only, plus the stat/IP purge for emails that
 // survive on no other inbound. These cores authenticate one shared secret,
 // not a per-client list, so there is no settings.clients blob to rewrite and
-// no Xray user to remove — the tunnel reconcile job owns the runtime. The
-// caller holds the inbound lock (lockInbound already taken on every path
-// that routes here).
-func (s *ClientService) detachShareOnlyClient(inboundSvc *InboundService, inboundId int, emails []string, keepTraffic bool) error {
+// no Xray user to remove — the tunnel reconcile job owns local runtime, while
+// remote nodes still need fencing, dirty marking, pending deletes, and RPC delivery.
+// The caller holds the inbound mutation lock.
+func (s *ClientService) detachShareOnlyClient(mutation *inboundClientMutation, oldInbound *model.Inbound, inboundSvc *InboundService, emails []string, keepTraffic, fullDelete bool, target *clientDeleteTarget) error {
 	clean := make([]string, 0, len(emails))
 	for _, e := range emails {
 		if e = strings.TrimSpace(e); e != "" {
@@ -115,10 +113,27 @@ func (s *ClientService) detachShareOnlyClient(inboundSvc *InboundService, inboun
 	if len(clean) == 0 {
 		return nil
 	}
+	slices.Sort(clean)
+	clean = slices.Compact(clean)
 
-	return runSerializedTx(func(tx *gorm.DB) error {
+	var rt runtime.Runtime
+	var push bool
+	if oldInbound.NodeID != nil {
+		var perr error
+		rt, push, _, perr = inboundSvc.nodePushPlan(oldInbound)
+		if perr != nil {
+			return perr
+		}
+	}
+
+	work := nodeClientDelta
+	if fullDelete {
+		work = nodeFullClientDelete
+	}
+	var pending []model.NodePendingClientDelete
+	if txErr := mutation.commit(oldInbound, work, func(tx *gorm.DB) error {
 		if !keepTraffic {
-			shared, err := inboundSvc.emailsUsedByOtherInbounds(tx, clean, inboundId)
+			shared, err := inboundSvc.emailsUsedByOtherInbounds(tx, clean, oldInbound.Id)
 			if err != nil {
 				return err
 			}
@@ -136,6 +151,47 @@ func (s *ClientService) detachShareOnlyClient(inboundSvc *InboundService, inboun
 				}
 			}
 		}
-		return s.ApplyInboundClientDelta(tx, inboundId, nil, clean)
-	})
+		if err := s.ApplyInboundClientDelta(tx, oldInbound.Id, nil, clean); err != nil {
+			return err
+		}
+		if fullDelete {
+			var rowIdentities map[string][]string
+			if target != nil && oldInbound.NodeID != nil {
+				rowIdentities = target.rows.add(*oldInbound.NodeID, clean, nil)
+			}
+			var err error
+			pending, err = queueNodeClientDeletes(tx, oldInbound.NodeID, clean, rowIdentities)
+			return err
+		}
+		return nil
+	}); txErr != nil {
+		return txErr
+	}
+
+	if oldInbound.NodeID != nil {
+		if push && len(clean) <= nodeBulkPushThreshold {
+			mutation.push(s, rt, oldInbound, func(ctx context.Context, batch *nodeClientBatch) bool {
+				if fullDelete {
+					complete := len(pending) > 0
+					for _, row := range pending {
+						result, attempted, err := applyNodeClientDelete(ctx, rt, row)
+						if !batch.acknowledge(result, err) {
+							return false
+						}
+						complete = complete && attempted
+					}
+					return complete
+				}
+				for _, email := range clean {
+					if !batch.acknowledge(rt.DeleteUser(ctx, oldInbound, email)) {
+						return false
+					}
+				}
+				return true
+			})
+		} else {
+			s.recordClientNodeDeferred(oldInbound.NodeID)
+		}
+	}
+	return nil
 }

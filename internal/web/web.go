@@ -190,6 +190,7 @@ func panelMaxBodyBytesMiddleware() gin.HandlerFunc {
 		"/panel/api/tunnel/olcrtc/upload",
 		"/panel/api/tunnel/qwdtt/upload",
 		"/panel/api/tunnel/csqtt/upload",
+		"/panel/api/tunnel/mrtt/upload", // LUCX-HOOK
 		"/panel/api/tunnel/masterdns/upload",
 		"/panel/api/tunnel/aivpn/upload",
 		"/panel/api/tunnel/openflux/upload",

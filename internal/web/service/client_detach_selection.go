@@ -204,6 +204,8 @@ func (p *DetachPlan) Total() int { return len(p.ids) }
 // ApplyDetachPlan updates the source settings once, even for a large selection.
 // SQL lookup/delta batches are bounded and commit with the same membership check.
 func (s *ClientService) ApplyDetachPlan(ctx context.Context, p *DetachPlan, progress func(int)) (*DetachSelectionResult, error) {
+	defer TriggerCsqttMemberSync() // LUCX-HOOK
+	defer TriggerMrttDesiredSync() // LUCX-HOOK
 	defer lockInbound(p.inboundID).Unlock()
 	result := &DetachSelectionResult{}
 	var previous, inbound model.Inbound
@@ -242,9 +244,13 @@ func (s *ClientService) ApplyDetachPlan(ctx context.Context, p *DetachPlan, prog
 		if len(emails) == 0 {
 			return nil
 		}
-		settings, err := detachClientSettings(inbound.Settings, emails)
-		if err != nil {
-			return err
+		settings := inbound.Settings
+		if !shareOnlySidecar(inbound.Protocol) { // LUCX-HOOK
+			var err error
+			settings, err = detachClientSettings(inbound.Settings, emails)
+			if err != nil {
+				return err
+			}
 		}
 		previous = inbound
 		// The running core can have users that are missing or disabled in settings.
@@ -283,7 +289,7 @@ func applyLocalScopedDetach(ctx context.Context, previous, inbound *model.Inboun
 	inbounds := &InboundService{}
 	core := &XrayService{}
 	rt, err := inbounds.runtimeFor(inbound)
-	if servedOutsideXray(inbound.Protocol) {
+	if servedOutsideXray(inbound.Protocol) || lucxRuntimeSidecar(inbound.Protocol) || isKernelWireguardInbound(inbound) { // LUCX-HOOK
 		if err != nil {
 			return err
 		}

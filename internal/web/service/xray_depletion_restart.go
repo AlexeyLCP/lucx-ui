@@ -110,7 +110,7 @@ func sessionDropStillUncoveredLocked(targetGen uint64) bool {
 }
 
 func removalLeavesXraySessions(inbound *model.Inbound) bool {
-	if !inbound.Enable {
+	if inbound == nil || !inbound.Enable || lucxRuntimeSidecar(inbound.Protocol) { // LUCX-HOOK
 		return false
 	}
 	switch inbound.Protocol {
@@ -431,6 +431,9 @@ func activeDepletionEmails(ctx context.Context, emails []string) (map[string]str
 			return nil, err
 		}
 		for _, row := range rows {
+			if lucxRuntimeSidecar(row.Protocol) { // LUCX-HOOK
+				continue
+			}
 			if row.Protocol == model.Shadowsocks && validateShadowsocksReality(&model.Inbound{
 				Protocol:       row.Protocol,
 				StreamSettings: row.StreamSettings,

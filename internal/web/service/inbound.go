@@ -520,7 +520,7 @@ func resolveInboundOptionRows(db *gorm.DB, rows []inboundOptionRow, loadFull fun
 	var missing []int
 	for _, r := range rows {
 		fresh[r.Id] = r
-		if cached, ok := cachedInboundOptionHints(inboundOptionHintsKey{db, r.Id, r.SnapshotRevision}); ok {
+		if cached, ok := cachedInboundOptionHints(inboundOptionHintsKey{db, r.Id, r.SnapshotRevision}); ok && r.Protocol != string(model.AWG) { // LUCX-HOOK: AWG kernel module support is live
 			hints[r.Id] = cached
 		} else {
 			missing = append(missing, r.Id)
@@ -534,7 +534,9 @@ func resolveInboundOptionRows(db *gorm.DB, rows []inboundOptionRow, loadFull fun
 		}
 		for _, r := range full {
 			derived := deriveInboundOptionHints(r.Protocol, r.StreamSettings, r.Settings)
-			rememberInboundOptionHints(inboundOptionHintsKey{db, r.Id, r.SnapshotRevision}, derived)
+			if r.Protocol != string(model.AWG) { // LUCX-HOOK
+				rememberInboundOptionHints(inboundOptionHintsKey{db, r.Id, r.SnapshotRevision}, derived)
+			}
 			hints[r.Id] = derived
 			r.StreamSettings, r.Settings = "", ""
 			fresh[r.Id] = r
@@ -1834,10 +1836,6 @@ func (s *InboundService) AddInboundContext(ctx context.Context, inbound *model.I
 			return inbound, false, err
 		}
 	}
-	if err := validateInboundCoreBuild(inbound, nil); err != nil {
-		return inbound, false, err
-	}
-	dropUnusableMixedIP(inbound)
 	// LUCX-HOOK: LucX-only protocols may only deploy to LucX-capable nodes.
 	if err := s.ensureNodeSupportsProtocol(inbound.Protocol, inbound.NodeID); err != nil {
 		return inbound, false, err
@@ -1856,6 +1854,10 @@ func (s *InboundService) AddInboundContext(ctx context.Context, inbound *model.I
 		return inbound, false, err
 	}
 	// END LUCX-HOOK
+	if err := validateInboundCoreBuild(inbound, nil); err != nil {
+		return inbound, false, err
+	}
+	dropUnusableMixedIP(inbound)
 	if err := s.validateNodeTrafficReset(inbound, nil); err != nil {
 		return inbound, false, err
 	}
@@ -2558,8 +2560,17 @@ func (s *InboundService) SetInboundEnable(id int, enable bool) (bool, error) {
 	// END LUCX-HOOK
 
 	stream := inbound.StreamSettings
+	var coverSecret []byte
 	if enable {
 		if err := validateInboundTLSCertificates(stream, inbound.NodeID == nil); err != nil {
+			return false, err
+		}
+		// LUCX-HOOK: fetch cover secret before entering runSerializedTx to avoid SQLite deadlock.
+		candidate := *inbound
+		candidate.Enable = true
+		var err error
+		coverSecret, err = naiveCoverSecret(&candidate)
+		if err != nil {
 			return false, err
 		}
 	}
@@ -2591,6 +2602,16 @@ func (s *InboundService) SetInboundEnable(id int, enable bool) (bool, error) {
 		if inbound.Enable == enable {
 			return nil
 		}
+		// LUCX-HOOK: naive-cover pairs must still match when this row turns on
+		// (coverSecret fetched before runSerializedTx to avoid SQLite read deadlock).
+		if enable {
+			candidate := *inbound
+			candidate.Enable = true
+			if err := validateNaiveCoverChange(tx, &candidate, coverSecret); err != nil {
+				return err
+			}
+		}
+		// END LUCX-HOOK
 		// A restored or hand-edited row may reach activation with unchecked ports.
 		if enable && inbound.NodeID == nil {
 			conflict, err := checkPortConflictTx(tx, inbound, id)
@@ -2601,19 +2622,6 @@ func (s *InboundService) SetInboundEnable(id int, enable bool) (bool, error) {
 				return common.NewError(conflict.String())
 			}
 		}
-		// LUCX-HOOK: naive-cover pairs must still match when this row turns on.
-		if enable {
-			candidate := *inbound
-			candidate.Enable = true
-			coverSecret, err := naiveCoverSecret(&candidate)
-			if err != nil {
-				return err
-			}
-			if err := validateNaiveCoverChange(tx, &candidate, coverSecret); err != nil {
-				return err
-			}
-		}
-		// END LUCX-HOOK
 		if err := tx.Model(model.Inbound{}).Where("id = ?", id).
 			Update("enable", enable).Error; err != nil {
 			return err
@@ -2675,6 +2683,8 @@ func (s *InboundService) SetInboundEnable(id int, enable bool) (bool, error) {
 				logger.Warningf("SetInboundEnable: prepare inbound %d for node %d: %v", inbound.Id, nodeID, err)
 				return false, nil
 			}
+			// LUCX-HOOK: preserve client policy flags (limitHwid, neverLogIps) on enable pushes.
+			sent = s.overlayNodeClientPolicy(db.WithContext(ctx), sent)
 			if err := joinsOfNode(db.WithContext(ctx), nodeID).name(sent, false); err != nil {
 				logger.Warningf("SetInboundEnable: read what node %d runs: %v", nodeID, err)
 				return false, nil
@@ -2871,10 +2881,6 @@ func (s *InboundService) UpdateInboundContext(ctx context.Context, inbound *mode
 	if err := validateInboundBuildInput(inbound); err != nil {
 		return inbound, false, err
 	}
-	if err := validateInboundCoreBuild(inbound, oldInbound); err != nil {
-		return inbound, false, err
-	}
-	dropUnusableMixedIP(inbound)
 	// LUCX-HOOK: sidecar normalize + AWG subnet/client allocation.
 	if err := s.normalizeLucxSidecarsOnUpdate(inbound, oldInbound); err != nil {
 		return inbound, false, err
@@ -2882,13 +2888,19 @@ func (s *InboundService) UpdateInboundContext(ctx context.Context, inbound *mode
 	if err := s.migrateAwgSettingsOnUpdate(inbound, oldInbound); err != nil {
 		return inbound, false, err
 	}
-	if newClients, cErr := s.GetClients(inbound); cErr == nil {
-		existingClients, _ := s.GetClients(oldInbound)
-		if err := defaultAwgInlineClients(inbound, existingClients, newClients); err != nil {
-			return inbound, false, err
+	if inbound.Protocol == model.AWG {
+		if newClients, cErr := s.GetClients(inbound); cErr == nil {
+			existingClients, _ := s.GetClients(oldInbound)
+			if err := defaultAwgInlineClients(inbound, existingClients, newClients); err != nil {
+				return inbound, false, err
+			}
 		}
 	}
 	// END LUCX-HOOK
+	if err := validateInboundCoreBuild(inbound, oldInbound); err != nil {
+		return inbound, false, err
+	}
+	dropUnusableMixedIP(inbound)
 	// The node assignment is the stored one, so only a protocol change can
 	// introduce one; a row adopted from a node keeps the protocol it arrived with.
 	if inbound.NodeID != nil && inbound.Protocol != oldInbound.Protocol {
@@ -2915,12 +2927,13 @@ func (s *InboundService) UpdateInboundContext(ctx context.Context, inbound *mode
 
 	tag := oldInbound.Tag
 	oldBits := inboundTransports(oldInbound.Protocol, oldInbound.StreamSettings, oldInbound.Settings)
-	// LUCX-HOOK: an adopted node inbound may carry the bare auto tag the node
-	// pushes; a port change must retarget it with the node prefix. Other edits
-	// leave it alone (upstream's old-build tag rename handles the rest).
-	oldTagWasAuto := isAutoGeneratedTag(tag, oldInbound.Port, oldInbound.NodeID, oldBits) ||
-		(inbound.Port != oldInbound.Port && oldInbound.NodeID != nil &&
-			isAutoGeneratedTag(tag, oldInbound.Port, nil, oldBits))
+	// LUCX-HOOK: an adopted node inbound with a plain auto-tag (in-<port>-<proto>) only
+	// retargets to n<id>-in-<newPort>-<proto> when port or transport actually changes;
+	// remark/client-only edits keep its stored tag (preserving legacy multi-node tag handling).
+	plainNodeAutoRetarget := oldInbound.NodeID != nil &&
+		isAutoGeneratedTag(tag, oldInbound.Port, nil, oldBits) &&
+		(inbound.Port != oldInbound.Port || inboundTransports(inbound.Protocol, inbound.StreamSettings, inbound.Settings) != oldBits)
+	oldTagWasAuto := isAutoGeneratedTag(tag, oldInbound.Port, oldInbound.NodeID, oldBits) || plainNodeAutoRetarget
 
 	// LUCX-HOOK: naive-cover pairing validated inside the transaction below.
 	coverSecret, err := naiveCoverSecret(inbound)
@@ -3158,6 +3171,7 @@ func (s *InboundService) UpdateInboundContext(ctx context.Context, inbound *mode
 		oldInbound.Remark = inbound.Remark
 		oldInbound.SubSortIndex = inbound.SubSortIndex
 		oldInbound.ExcludeFromSub = inbound.ExcludeFromSub
+		oldInbound.BalancerOnly = inbound.BalancerOnly // LUCX-HOOK
 		oldInbound.Enable = inbound.Enable
 		oldInbound.ExpiryTime = inbound.ExpiryTime
 		// A schedule set on this panel runs by its clock; one that still manages the inbound sends its zone again.
@@ -3425,7 +3439,8 @@ func (s *InboundService) UpdateInboundContext(ctx context.Context, inbound *mode
 			newClientsSnapshot = newClients
 		}
 		// A client kept off is judged again when the same push comes back.
-		if s.FromNodeSync && len(switched.kept) == 0 && !mtprotoRoutesThroughXray(oldInbound) {
+		// LUCX-HOOK: routed LucX sidecars need Xray bridge rebuild on retry, like MTProto.
+		if s.FromNodeSync && len(switched.kept) == 0 && !mtprotoRoutesThroughXray(oldInbound) && !lucxRoutesThroughXray(oldInbound) {
 			committedState = inboundPushStateSum(tx, oldInbound.Id)
 		}
 		return nil

@@ -90,7 +90,8 @@ func attachScope(db *gorm.DB, sourceID int, ids []int) ([]int, error) {
 		switch row.Protocol {
 		case model.VMESS, model.VLESS, model.Trojan, model.Shadowsocks, model.Hysteria,
 			model.MTProto, model.WireGuard, model.AmneziaWG, model.AWG, model.TUIC, model.MASQUE,
-			model.Naive, model.Mieru, model.TrustTunnel:
+			model.Naive, model.Mieru, model.TrustTunnel, model.Anytls, model.Wgosocks, model.Telemt, model.Mrtt, model.Aivpn,
+			model.Qwdtt, model.Csqtt, model.Masterdns, model.Olcrtc, model.Openflux, model.Tproxy: // LUCX-HOOK
 		default:
 			return nil, fmt.Errorf("inbound %d does not support attaching clients", row.Id)
 		}
