@@ -19,13 +19,13 @@ import (
 // rosterCredential is what a renamed client keeps: the protocol's own secret.
 func rosterCredential(protocol model.Protocol, c model.Client) string {
 	switch protocol {
-	case model.Trojan, model.Shadowsocks, model.MASQUE:
+	case model.Trojan, model.Shadowsocks, model.MASQUE, model.Wgosocks: // LUCX-HOOK: Wgosocks password
 		return c.Password
 	case model.Hysteria:
 		return c.Auth
-	case model.WireGuard, model.AmneziaWG:
+	case model.WireGuard, model.AmneziaWG, model.AWG: // LUCX-HOOK: AWG publicKey
 		return c.PublicKey
-	case model.MTProto:
+	case model.MTProto, model.Telemt: // LUCX-HOOK: Telemt secret
 		return c.Secret
 	default:
 		return c.ID
@@ -60,13 +60,14 @@ func keepUnclaimedParts(push, stored *model.Inbound) error {
 			push.TrafficResetZone, push.PreserveClientTraffic = stored.TrafficResetZone, stored.PreserveClientTraffic
 			return nil
 		},
-		runtime.InboundPartRemark:      func() error { push.Remark = stored.Remark; return nil },
-		runtime.InboundPartEnable:      func() error { push.Enable = stored.Enable; return nil },
-		runtime.InboundPartTotal:       func() error { push.Total = stored.Total; return nil },
-		runtime.InboundPartExpiry:      func() error { push.ExpiryTime = stored.ExpiryTime; return nil },
-		runtime.InboundPartSubSort:     func() error { push.SubSortIndex = stored.SubSortIndex; return nil },
-		runtime.InboundPartSubExclude:  func() error { push.ExcludeFromSub = stored.ExcludeFromSub; return nil },
-		runtime.InboundPartDisableFlow: func() error { push.DisableFlow = stored.DisableFlow; return nil },
+		runtime.InboundPartRemark:       func() error { push.Remark = stored.Remark; return nil },
+		runtime.InboundPartEnable:       func() error { push.Enable = stored.Enable; return nil },
+		runtime.InboundPartTotal:        func() error { push.Total = stored.Total; return nil },
+		runtime.InboundPartExpiry:       func() error { push.ExpiryTime = stored.ExpiryTime; return nil },
+		runtime.InboundPartSubSort:      func() error { push.SubSortIndex = stored.SubSortIndex; return nil },
+		runtime.InboundPartSubExclude:   func() error { push.ExcludeFromSub = stored.ExcludeFromSub; return nil },
+		runtime.InboundPartBalancerOnly: func() error { push.BalancerOnly = stored.BalancerOnly; return nil }, // LUCX-HOOK
+		runtime.InboundPartDisableFlow:  func() error { push.DisableFlow = stored.DisableFlow; return nil },
 	} {
 		if !slices.Contains(push.ChangedFields, part) {
 			if err := keep(); err != nil {

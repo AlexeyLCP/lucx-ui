@@ -3,6 +3,7 @@ package service
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -131,6 +132,85 @@ func (s *InboundService) ReconcileNode(ctx context.Context, rt *runtime.Remote, 
 		rearmDeferredNodeDepletion(ctx, nodeID, dbGen)
 	}
 	return err
+}
+
+// overlayNodeClientPolicy stamps non-default LimitHwid / NeverLogIPs values from
+// master's clients table onto the inbound settings JSON pushed during full node
+// reconcile. Standard inbounds where every client has default (0, false) policy
+// are returned untouched so wire payloads and fingerprints stay byte-identical.
+func (s *InboundService) overlayNodeClientPolicy(tx *gorm.DB, ib *model.Inbound) *model.Inbound {
+	if ib == nil || ib.Settings == "" || shareOnlySidecar(ib.Protocol) {
+		return ib
+	}
+	var settings map[string]any
+	if err := json.Unmarshal([]byte(ib.Settings), &settings); err != nil {
+		return ib
+	}
+	rawClients, _ := settings["clients"].([]any)
+	if len(rawClients) == 0 {
+		return ib
+	}
+	emails := make([]string, 0, len(rawClients))
+	for _, entry := range rawClients {
+		cm, ok := entry.(map[string]any)
+		if !ok {
+			continue
+		}
+		if email, _ := cm["email"].(string); email != "" {
+			emails = append(emails, email)
+		}
+	}
+	if len(emails) == 0 {
+		return ib
+	}
+	policyByEmail := make(map[string]remoteClientPolicy)
+	for _, batch := range chunkStrings(emails, sqlInChunk) {
+		var rows []remoteClientPolicy
+		if err := tx.Model(&model.ClientRecord{}).
+			Select("email, limit_hwid, never_log_ips").
+			Where("email IN ? AND (limit_hwid <> 0 OR never_log_ips = ?)", batch, true).
+			Find(&rows).Error; err != nil {
+			return ib
+		}
+		for _, row := range rows {
+			policyByEmail[row.Email] = row
+		}
+	}
+	if len(policyByEmail) == 0 {
+		return ib
+	}
+	changed := false
+	for i, entry := range rawClients {
+		cm, ok := entry.(map[string]any)
+		if !ok {
+			continue
+		}
+		email, _ := cm["email"].(string)
+		pol, ok := policyByEmail[email]
+		if !ok {
+			continue
+		}
+		if pol.LimitHwid != 0 {
+			cm["limitHwid"] = pol.LimitHwid
+			changed = true
+		}
+		if pol.NeverLogIPs {
+			cm["neverLogIps"] = true
+			changed = true
+		}
+		rawClients[i] = cm
+	}
+	if !changed {
+		return ib
+	}
+	settings["clients"] = rawClients
+	encoded, err := json.MarshalIndent(settings, "", "  ")
+	if err != nil {
+		return ib
+	}
+	clone := *ib
+	clone.Settings = string(encoded)
+	return &clone
 }
 
 func (s *InboundService) reconcileNode(ctx context.Context, rt *runtime.Remote, n *model.Node, dbGen uint64, recheck func() error) error {
@@ -323,6 +403,18 @@ func (s *InboundService) reconcileNode(ctx context.Context, rt *runtime.Remote, 
 			saveCursor(ib.Id)
 			return errors.Join(append(errs, err)...)
 		}
+		// LUCX-HOOK: a node-hosted AnyTLS inbound rides this push with the
+		// authSeed its revocable per-user passwords derive from.
+		seeded := s.nodeAnytlsSeed(pushCtx, rt, runtimeIb)
+		if seeded != "" {
+			withSeed := *runtimeIb
+			withSeed.Settings = seeded
+			runtimeIb = &withSeed
+		}
+		// LUCX-HOOK: carry non-default client policy flags (limitHwid, neverLogIps)
+		// from master's clients table so deferred full reconciles converge them on nodes.
+		runtimeIb = s.overlayNodeClientPolicy(pushDB, runtimeIb)
+		// END LUCX-HOOK
 		changed := runtime.InboundChangedSinceBase(runtimeIb, nodeID)
 		if changed {
 			if err := joins.name(runtimeIb, match.at == nil); err != nil {
@@ -337,6 +429,8 @@ func (s *InboundService) reconcileNode(ctx context.Context, rt *runtime.Remote, 
 		if refused != nil {
 			if err := s.pushWhereItIs(pushCtx, rt, view, runtimeIb, *match.at, dbGen); err != nil {
 				errs = append(errs, fmt.Errorf("reconcile inbound %d in its old place: %w", ib.Id, err))
+			} else if seeded != "" {
+				keepNodeAnytlsSeed(ib, seeded)
 			}
 			continue
 		}
@@ -363,27 +457,6 @@ func (s *InboundService) reconcileNode(ctx context.Context, rt *runtime.Remote, 
 			}
 			return err
 		}
-
-		// LUCX-HOOK: a node-hosted AnyTLS inbound rides this push with the
-		// authSeed its revocable per-user passwords derive from (minted after
-		// alias adoption); keep it only when the node took the payload.
-		if seed := s.nodeAnytlsSeed(ctx, rt, runtimeIb); seed != "" {
-			inner := push
-			push = func(sent *model.Inbound) error {
-				withSeed := *sent
-				withSeed.Settings = seed
-				if err := inner(&withSeed); err != nil {
-					return err
-				}
-				if pushed {
-					keepNodeAnytlsSeed(ib, seed)
-					// LUCX-HOOK: the delivered baseline must carry the seeded
-					// payload the node took, or the next tick pushes again.
-					*runtimeIb = withSeed
-				}
-				return nil
-			}
-		}
 		runtimeIb, withheld, err := view.pushFallbacks(pushCtx, runtimeIb, match.at, push)
 		if err != nil {
 			if err := loosenInboundBase(ctx, runtimeIb, nodeID); err != nil {
@@ -396,6 +469,9 @@ func (s *InboundService) reconcileNode(ctx context.Context, rt *runtime.Remote, 
 			}
 			fail(ib, "reconcile", err)
 			continue
+		}
+		if pushed && seeded != "" { // LUCX-HOOK: persist authSeed after node accepts it
+			keepNodeAnytlsSeed(ib, seeded)
 		}
 		// Recorded before anything newer is honoured: the node has this config whatever was edited since,
 		// and an unrecorded copy would look like an inbound of the node's own.
@@ -1294,10 +1370,43 @@ func adoptedFlags(c, snapIb *model.Inbound) (excludeFromSub, disableFlow bool) {
 		adoptedFlag(c, snapIb, runtime.InboundPartDisableFlow, c.DisableFlow, snapIb.DisableFlow)
 }
 
+// LUCX-HOOK: Masking Apply/Revert flips an inbound's listen between public
+// (""/"0.0.0.0"/"::"/public IP) and loopback ("127.0.0.1"/"::1"/"localhost").
+func isLoopbackListen(listen string) bool {
+	l := strings.TrimSpace(listen)
+	if l == "" {
+		return false
+	}
+	if ip := net.ParseIP(strings.Trim(l, "[]")); ip != nil {
+		return ip.IsLoopback()
+	}
+	return strings.EqualFold(l, "localhost")
+}
+
+func isMaskingListenFlip(a, b string) bool {
+	return isLoopbackListen(a) != isLoopbackListen(b)
+}
+
+// LUCX-HOOK: adopt BalancerOnly only when the node actually reports it (LucX
+// nodes or a snapshot already carrying BalancerOnly=true), so a vanilla 3x-ui
+// node's zero field never clears master's BalancerOnly=true.
+func adoptedBalancerOnly(c, snapIb *model.Inbound, hasBalancerOnly bool) bool {
+	if !hasBalancerOnly && !snapIb.BalancerOnly {
+		return c.BalancerOnly
+	}
+	return adoptedFlag(c, snapIb, runtime.InboundPartBalancerOnly, c.BalancerOnly, snapIb.BalancerOnly)
+}
+
 // missesFlags reports an inbound whose switches the node was never told.
-func missesFlags(c, snapIb *model.Inbound) bool {
+func missesFlags(c, snapIb *model.Inbound, hasBalancerOnly bool) bool {
 	excluded, noFlow := adoptedFlags(c, snapIb)
-	return !snapIb.LacksFlags && (excluded != snapIb.ExcludeFromSub || noFlow != snapIb.DisableFlow)
+	if snapIb.LacksFlags {
+		return false
+	}
+	if excluded != snapIb.ExcludeFromSub || noFlow != snapIb.DisableFlow {
+		return true
+	}
+	return (hasBalancerOnly || snapIb.BalancerOnly) && adoptedBalancerOnly(c, snapIb, hasBalancerOnly) != snapIb.BalancerOnly
 }
 
 // missesResetZone reports an inbound whose schedules, its clients' included, the node would run by its own
@@ -1307,9 +1416,14 @@ func missesResetZone(c, snapIb *model.Inbound, snap *runtime.TrafficSnapshot) bo
 }
 
 func adoptedWireConfigChanged(c, snapIb *model.Inbound) bool {
+	return adoptedWireConfigChangedWith(c, snapIb, false)
+}
+
+func adoptedWireConfigChangedWith(c, snapIb *model.Inbound, hasBalancerOnly bool) bool {
 	strategy, addr := adoptedShareAddress(c, snapIb)
 	excluded, noFlow := adoptedFlags(c, snapIb)
-	return c.ExcludeFromSub != excluded || c.DisableFlow != noFlow || cmp.Or(snapIb.TrafficResetZone, c.TrafficResetZone) != c.TrafficResetZone || c.ShareAddrStrategy != strategy || c.ShareAddr != addr || c.Enable != snapIb.Enable ||
+	balancerOnly := adoptedBalancerOnly(c, snapIb, hasBalancerOnly)
+	return c.ExcludeFromSub != excluded || c.DisableFlow != noFlow || c.BalancerOnly != balancerOnly || cmp.Or(snapIb.TrafficResetZone, c.TrafficResetZone) != c.TrafficResetZone || c.ShareAddrStrategy != strategy || c.ShareAddr != addr || c.Enable != snapIb.Enable ||
 		c.Remark != snapIb.Remark ||
 		c.SubSortIndex != normalizeSubSortIndex(snapIb.SubSortIndex) ||
 		c.Listen != snapIb.Listen ||
@@ -1324,8 +1438,8 @@ func adoptedWireConfigChanged(c, snapIb *model.Inbound) bool {
 		(snapIb.PreserveClientTraffic != nil && c.PreservesClientTraffic() != snapIb.PreservesClientTraffic())
 }
 
-func nodeInboundConfigUpdates(c, snapIb *model.Inbound) map[string]any {
-	if !adoptedWireConfigChanged(c, snapIb) {
+func nodeInboundConfigUpdates(c, snapIb *model.Inbound, hasBalancerOnly bool) map[string]any {
+	if !adoptedWireConfigChangedWith(c, snapIb, hasBalancerOnly) {
 		return nil
 	}
 	strategy, addr := adoptedShareAddress(c, snapIb)
@@ -1349,6 +1463,9 @@ func nodeInboundConfigUpdates(c, snapIb *model.Inbound) map[string]any {
 		"traffic_reset_day":   normalizeTrafficResetDay(snapIb.TrafficResetDay),
 		"traffic_reset_zone":  cmp.Or(snapIb.TrafficResetZone, c.TrafficResetZone),
 	}
+	if balancerOnly := adoptedBalancerOnly(c, snapIb, hasBalancerOnly); c.BalancerOnly != balancerOnly {
+		updates["balancer_only"] = balancerOnly
+	}
 	if snapIb.PreserveClientTraffic != nil && c.PreservesClientTraffic() != snapIb.PreservesClientTraffic() {
 		updates["preserve_client_traffic"] = snapIb.PreservesClientTraffic()
 	}
@@ -1357,7 +1474,7 @@ func nodeInboundConfigUpdates(c, snapIb *model.Inbound) map[string]any {
 
 // adoptedWireInbound is the central inbound as it reads after adopting the
 // node-reported wire fields — the payload the reconcile fingerprint must track.
-func adoptedWireInbound(c, snapIb *model.Inbound, adoptedSettings string) *model.Inbound {
+func adoptedWireInbound(c, snapIb *model.Inbound, adoptedSettings string, hasBalancerOnly bool) *model.Inbound {
 	a := *c
 	a.Enable = snapIb.Enable
 	a.Remark = snapIb.Remark
@@ -1365,6 +1482,9 @@ func adoptedWireInbound(c, snapIb *model.Inbound, adoptedSettings string) *model
 	// What the node was not told yet stays a difference here, as the zone below does.
 	if a.LacksFlags = snapIb.LacksFlags; !a.LacksFlags {
 		a.ExcludeFromSub, a.DisableFlow = snapIb.ExcludeFromSub, snapIb.DisableFlow
+		if hasBalancerOnly || snapIb.BalancerOnly {
+			a.BalancerOnly = snapIb.BalancerOnly
+		}
 	}
 	a.Listen = snapIb.Listen
 	a.Port = snapIb.Port
@@ -1387,8 +1507,8 @@ func adoptedWireInbound(c, snapIb *model.Inbound, adoptedSettings string) *model
 
 // adoptedWireInboundForRow matches the persisted row after adoption, including
 // GORM's traffic_reset default on newly inserted inbounds.
-func adoptedWireInboundForRow(c, snapIb *model.Inbound, adoptedSettings string, isNew bool) *model.Inbound {
-	a := adoptedWireInbound(c, snapIb, adoptedSettings)
+func adoptedWireInboundForRow(c, snapIb *model.Inbound, adoptedSettings string, isNew, hasBalancerOnly bool) *model.Inbound {
+	a := adoptedWireInbound(c, snapIb, adoptedSettings, hasBalancerOnly)
 	if isNew && a.TrafficReset == "" {
 		a.TrafficReset = "never"
 	}
@@ -1431,11 +1551,11 @@ func loadNodeMergeScope(db *gorm.DB, nodeID int, sampledNode *model.Node) (model
 	var row model.Node
 	if sampledNode == nil {
 		// Direct/internal callers retain their existing narrow merge lookup.
-		db.Select("guid", "config_dirty", "config_dirty_at", "inbound_sync_mode", "inbound_tags").Where("id = ?", nodeID).First(&row)
+		db.Select("guid", "node_type", "config_dirty", "config_dirty_at", "inbound_sync_mode", "inbound_tags").Where("id = ?", nodeID).First(&row)
 		row.Id = nodeID
 		return row, nil
 	}
-	err := db.Select("id", "name", "created_at", "inbounds_adopted_at", "enable", "status", "guid", "config_sequence", "config_run", "uptime_secs", "scheme",
+	err := db.Select("id", "name", "created_at", "inbounds_adopted_at", "enable", "status", "guid", "node_type", "config_sequence", "config_run", "uptime_secs", "scheme",
 		"address", "port", "base_path", "api_token", "allow_private_address",
 		"tls_verify_mode", "pinned_cert_sha256", "outbound_tag", "config_dirty", "config_dirty_at",
 		"inbound_sync_mode", "inbound_tags").Where("id = ?", nodeID).First(&row).Error
@@ -1568,6 +1688,7 @@ func (s *InboundService) setRemoteTrafficObserved(ctx context.Context, nodeID in
 	// client lifecycle merge waits for a snapshot that reflects the push.
 	lifecycleFrozen := dirty || justPushed
 	nodeRow.Id = nodeID
+	nodeIsLucx := nodeRow.NodeType == "lucx"
 	selection := nodeSelectionOf(&nodeRow)
 	picked := selection.picks(&nodeRow, reportedOrigins(snap.Inbounds))
 	selfKey, err := effectiveNodeKeyWithDB(readDB, &nodeRow, masterGuid)
@@ -2056,11 +2177,25 @@ func (s *InboundService) setRemoteTrafficObserved(ctx context.Context, nodeID in
 
 		var reportedLinks []model.NodeInboundLink
 		snapTags := make(map[string]struct{}, len(snap.Inbounds))
+		// LUCX-HOOK: a new auto-tagged inbound must not be mistaken for a port
+		// move of another inbound still served by the node under its own tag
+		// or a same-port alias. Index the entire snapshot before matching moves.
+		type reportedEndpoint struct {
+			origin   string
+			protocol model.Protocol
+			listen   string
+			port     int
+		}
+		endpoints := make(map[reportedEndpoint]struct{}, len(snap.Inbounds))
+		reportedTags := make(map[string]struct{}, len(snap.Inbounds))
 		for _, snapIb := range snap.Inbounds {
 			if snapIb != nil {
 				snapTags[snapIb.Tag] = struct{}{}
+				endpoints[reportedEndpoint{originGuidFor(snapIb), snapIb.Protocol, strings.TrimSpace(snapIb.Listen), snapIb.Port}] = struct{}{}
+				reportedTags[strings.TrimPrefix(snapIb.Tag, prefix)] = struct{}{}
 			}
 		}
+		// END LUCX-HOOK
 		paired := make(map[int]struct{}, len(tagToCentral))
 		for _, c := range tagToCentral {
 			paired[c.Id] = struct{}{}
@@ -2153,8 +2288,29 @@ func (s *InboundService) setRemoteTrafficObserved(ctx context.Context, nodeID in
 						}
 						if candidateOrigin != origin ||
 							candidate.Protocol != snapIb.Protocol ||
-							!autoGeneratedInboundTag(candidate) || !autoGeneratedInboundTag(snapIb) ||
-							!sharesInboundIdentity(candidate, snapIb) {
+							!autoGeneratedInboundTag(candidate) || !autoGeneratedInboundTag(snapIb) {
+							continue
+						}
+						identityOK := sharesInboundIdentity(candidate, snapIb)
+						if !identityOK && isMaskingListenFlip(candidate.Listen, snapIb.Listen) {
+							// Masking Apply/Revert mutates acceptProxyProtocol/dest/behindCover
+							// while flipping between public and loopback listen, changing the
+							// config key of clientless inbounds. Keep strict identity matching
+							// whenever either side carries clients or no listen flip occurred.
+							_, candClientless := inboundKeys(candidate)
+							_, snapClientless := inboundKeys(snapIb)
+							identityOK = candClientless && snapClientless
+						}
+						if !identityOK {
+							continue
+						}
+						if _, present := reportedTags[strings.TrimPrefix(candidate.Tag, prefix)]; present {
+							continue
+						}
+						if _, present := endpoints[reportedEndpoint{candidateOrigin, candidate.Protocol, strings.TrimSpace(candidate.Listen), candidate.Port}]; present {
+							continue
+						}
+						if _, merged := mergedCentral[candidate.Id]; merged {
 							continue
 						}
 						anyListen = append(anyListen, candidate)
@@ -2262,6 +2418,7 @@ func (s *InboundService) setRemoteTrafficObserved(ctx context.Context, nodeID in
 					Remark:                snapIb.Remark,
 					SubSortIndex:          normalizeSubSortIndex(snapIb.SubSortIndex),
 					ExcludeFromSub:        snapIb.ExcludeFromSub,
+					BalancerOnly:          snapIb.BalancerOnly, // LUCX-HOOK
 					Total:                 snapIb.Total,
 					ExpiryTime:            snapIb.ExpiryTime,
 					Up:                    snapIb.Up,
@@ -2335,12 +2492,12 @@ func (s *InboundService) setRemoteTrafficObserved(ctx context.Context, nodeID in
 			if !dirty && !protected && snapshotDropsEveryHubClient(tx, c.Id, adoptedSettings, snap.ConfigMark.VouchesForAnEmptyList(), &settingsCache) {
 				degradedInbounds[c.Id] = c.Tag
 			} else if !dirty && !protected {
-				if c.ExcludeFromSub && !snapIb.ExcludeFromSub || c.DisableFlow && !snapIb.DisableFlow {
+				if c.ExcludeFromSub && !snapIb.ExcludeFromSub || c.DisableFlow && !snapIb.DisableFlow || (nodeIsLucx && c.BalancerOnly && !snapIb.BalancerOnly) {
 					if err := loadInboundBasesTx(tx, []*model.Inbound{c}); err != nil {
 						return false, err
 					}
 				}
-				cfg := nodeInboundConfigUpdates(c, snapIb)
+				cfg := nodeInboundConfigUpdates(c, snapIb, nodeIsLucx)
 				// LUCX-HOOK: auto-generated tags embed the port; a node port change
 				// retags the same row instead of spawning a duplicate inbound.
 				if tag := retargetAutoTag(c, snapIb); tag != "" {
@@ -2350,7 +2507,7 @@ func (s *InboundService) setRemoteTrafficObserved(ctx context.Context, nodeID in
 					cfg["tag"] = tag
 				}
 				pendingAdopts[c.Id] = pendingAdopt{wireSettings: adoptedSettings, config: cfg}
-				owesConfig = owesConfig || missesResetZone(c, snapIb, snap) || missesFlags(c, snapIb)
+				owesConfig = owesConfig || missesResetZone(c, snapIb, snap) || missesFlags(c, snapIb, nodeIsLucx)
 				// A rule to an inbound that was off may be missing there until now.
 				if fallbackTargetChanged(c, snapIb) || snapIb.Enable && !c.Enable {
 					linked, err := s.fallbackService.HasDerivedFallbackTo(tx, c.Id)
@@ -3040,7 +3197,7 @@ func (s *InboundService) setRemoteTrafficObserved(ctx context.Context, nodeID in
 				updates["settings"] = adoptedSettings
 			}
 			var linkResult nodeInboundSyncResult
-			wireChanged := gives || liftChanged || c.Settings != p.wireSettings || adoptedWireConfigChanged(c, snapIb)
+			wireChanged := gives || liftChanged || c.Settings != p.wireSettings || adoptedWireConfigChangedWith(c, snapIb, nodeIsLucx)
 			reported, hasRaw := rawSettings[snapIb]
 			if !hasRaw {
 				reported = snapIb.Settings
@@ -3071,7 +3228,7 @@ func (s *InboundService) setRemoteTrafficObserved(ctx context.Context, nodeID in
 					}
 				}
 				if adopt && !dirty && !justPushed && !rejoins && (isNew || c.NodeDeliveredFp == "" || wireChanged) {
-					wireIb := adoptedWireInboundForRow(c, snapIb, p.wireSettings, isNew)
+					wireIb := adoptedWireInboundForRow(c, snapIb, p.wireSettings, isNew, nodeIsLucx)
 					if built, bErr := s.buildInboundAsHeld(tx, wireIb, reported); bErr == nil {
 						wireForMemory = built
 						fp := runtime.InboundWireFingerprint(built, nodeID)
@@ -3086,11 +3243,11 @@ func (s *InboundService) setRemoteTrafficObserved(ctx context.Context, nodeID in
 				if !adopt || dirty || justPushed {
 					return nil
 				}
-				source := runtime.InboundWireFingerprint(adoptedWireInboundForRow(c, snapIb, reported, isNew), nodeID) + verdicts.mark()
+				source := runtime.InboundWireFingerprint(adoptedWireInboundForRow(c, snapIb, reported, isNew, nodeIsLucx), nodeID) + verdicts.mark()
 				if source == baseSources[c.Id] {
 					return nil
 				}
-				pushed, err := s.buildInboundAsHeld(tx, adoptedWireInboundForRow(c, snapIb, adoptedSettings, isNew), reported)
+				pushed, err := s.buildInboundAsHeld(tx, adoptedWireInboundForRow(c, snapIb, adoptedSettings, isNew, nodeIsLucx), reported)
 				if err != nil {
 					return err
 				}
@@ -3107,7 +3264,7 @@ func (s *InboundService) setRemoteTrafficObserved(ctx context.Context, nodeID in
 				syncFailedInbounds[c.Id] = struct{}{}
 				// The row holds what the node reported: pushing it back gets refused there and keeps the node dirty.
 				if isNew {
-					adoptedInbounds = append(adoptedInbounds, adoptedWireInboundForRow(c, snapIb, p.wireSettings, true))
+					adoptedInbounds = append(adoptedInbounds, adoptedWireInboundForRow(c, snapIb, p.wireSettings, true, nodeIsLucx))
 				}
 				continue
 			}
@@ -3126,7 +3283,7 @@ func (s *InboundService) setRemoteTrafficObserved(ctx context.Context, nodeID in
 			// Stamp the un-lifted wire blob so reconciliation can push lifecycle lifts.
 			if adopt && !rejoins && (isNew || wireChanged) {
 				if wireForMemory == nil {
-					wireForMemory = adoptedWireInboundForRow(c, snapIb, p.wireSettings, isNew)
+					wireForMemory = adoptedWireInboundForRow(c, snapIb, p.wireSettings, isNew, nodeIsLucx)
 				}
 				adoptedInbounds = append(adoptedInbounds, wireForMemory)
 			}

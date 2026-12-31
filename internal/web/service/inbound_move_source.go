@@ -65,7 +65,53 @@ func moveSourceConfigDigests(row model.Inbound, clients []model.Client) ([]strin
 		return nil, err
 	}
 	whole, err := moveSourceConfigDigest(row, clients)
-	return slices.Compact([]string{digest, whole}), err
+	if err != nil {
+		return nil, err
+	}
+	out := slices.Compact([]string{digest, whole})
+	// LUCX-HOOK: a vanilla 3x-ui source node does not persist BalancerOnly,
+	// LimitHwid, or NeverLogIPs, so its CaptureSource digest omits them.
+	// Append vanilla-compatible variants (preserving out[0] as the primary
+	// digest) whenever any LucX-only move field is non-default on master.
+	if hasLucxMoveFields(row, clients) {
+		vanillaRow := row
+		vanillaRow.BalancerOnly = false
+		for _, candidate := range [][]model.Client{
+			stripLucxClientMoveFields(carried),
+			stripLucxClientMoveFields(clients),
+		} {
+			vd, err := moveSourceConfigDigest(vanillaRow, candidate)
+			if err != nil {
+				return nil, err
+			}
+			if !slices.Contains(out, vd) {
+				out = append(out, vd)
+			}
+		}
+	}
+	return out, nil
+}
+
+func hasLucxMoveFields(row model.Inbound, clients []model.Client) bool {
+	if row.BalancerOnly {
+		return true
+	}
+	for i := range clients {
+		if clients[i].LimitHwid != 0 || clients[i].NeverLogIPs {
+			return true
+		}
+	}
+	return false
+}
+
+func stripLucxClientMoveFields(clients []model.Client) []model.Client {
+	stripped := make([]model.Client, len(clients))
+	copy(stripped, clients)
+	for i := range stripped {
+		stripped[i].LimitHwid = 0
+		stripped[i].NeverLogIPs = false
+	}
+	return stripped
 }
 
 // clientCarriedBy leaves out what an inbound of protocol does not carry of a client: the credentials of its other

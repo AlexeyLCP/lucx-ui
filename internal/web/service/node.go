@@ -1439,10 +1439,6 @@ func (s *NodeService) updateHeartbeat(ctx context.Context, sampled *model.Node, 
 		"last_error":          p.LastError,
 		"xray_state":          p.XrayState,
 		"xray_error":          p.XrayError,
-		// LUCX-HOOK: persist LucX capability for inbound deploy gating.
-		"node_type":     p.NodeType,
-		"node_features": p.Features,
-		// END LUCX-HOOK
 	}
 	if p.Status == "online" {
 		updates["last_heartbeat"] = p.ProbedAt
@@ -1451,6 +1447,13 @@ func (s *NodeService) updateHeartbeat(ctx context.Context, sampled *model.Node, 
 	if p.Guid != "" {
 		updates["guid"] = p.Guid
 	}
+	// LUCX-HOOK: only persist LucX capability when a probe observed one, so a
+	// transient offline heartbeat never clears a known LucX node back to vanilla.
+	if p.NodeType != "" {
+		updates["node_type"] = p.NodeType
+		updates["node_features"] = p.Features
+	}
+	// END LUCX-HOOK
 	// Skip implicit transaction wrappers so a single UPDATE returns clean context cancellation.
 	db := database.GetDB().WithContext(ctx).Session(&gorm.Session{SkipDefaultTransaction: true})
 	id := sampled.Id
@@ -1661,6 +1664,17 @@ func (s *NodeService) MarkNodeDirtyTx(tx *gorm.DB, id int) error {
 		Updates(map[string]any{
 			"config_dirty":    true,
 			"config_dirty_at": gorm.Expr(database.GreatestExpr("COALESCE(config_dirty_at, 0) + 1", "?"), now),
+		}).Error
+}
+
+// MarkNodeDirtyIfClean schedules a missing sidecar seed without superseding an
+// already pending config delivery. LUCX-HOOK.
+func (s *NodeService) MarkNodeDirtyIfClean(id int) error {
+	return database.GetDB().Model(&model.Node{}).
+		Where("id = ? AND config_dirty = ?", id, false).
+		Updates(map[string]any{
+			"config_dirty":    true,
+			"config_dirty_at": gorm.Expr(database.GreatestExpr("COALESCE(config_dirty_at, 0) + 1", "?"), time.Now().UnixMilli()),
 		}).Error
 }
 

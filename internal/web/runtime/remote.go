@@ -1008,32 +1008,15 @@ func (r *Remote) updateInboundAt(ctx context.Context, id int, oldTag string, new
 		form["joinedClients"] = newIb.JoinedClients
 		payload = form
 	}
-	if _, err := r.doWithTimeout(ctx, http.MethodPost, "panel/api/inbounds/update/"+strconv.Itoa(id), payload, inboundPushTimeout(ctx)); err != nil {
+	// LUCX-HOOK: retry once with refetched remote ID when cached id returns "record not found" (lucx.283).
+	id, err := r.postUpdate(ctx, id, oldTag, newIb, payload)
+	if err != nil {
 		if !AnsweredByNode(err) {
 			// It may have been taken, so what the node holds is no longer known.
 			r.ForgetPushedInbound(oldTag)
 			r.ForgetPushedInbound(newIb.Tag)
-			return err
 		}
-		// LUCX-HOOK: a "record not found" answer means the cached id is stale —
-		// the row was deleted and recreated on the node, so the tag now maps to
-		// a different id. Drop the stale entry and retry once with a fresh id;
-		// a tag that is gone entirely falls back to create.
-		if !strings.Contains(err.Error(), "record not found") {
-			return err
-		}
-		logger.Infof("remote update: node %s has no inbound %q by id %d — refetching", r.node.Name, oldTag, id)
-		r.ForgetInbound(oldTag)
-		next, rerr := r.resolveRemoteID(ctx, newIb)
-		if rerr != nil {
-			return r.AddInbound(ctx, newIb)
-		}
-		if _, err := r.doWithTimeout(ctx, http.MethodPost, "panel/api/inbounds/update/"+strconv.Itoa(next), payload, inboundPushTimeout(ctx)); err != nil {
-			return err
-		}
-		r.noteHeld(newIb.Tag, next)
-		r.recordPushedInbound(newIb)
-		return nil
+		return err
 	}
 	if oldTag != newIb.Tag {
 		r.mu.Lock()
@@ -1041,10 +1024,77 @@ func (r *Remote) updateInboundAt(ctx context.Context, id int, oldTag string, new
 		delete(r.inboundRetries, oldTag)
 		r.mu.Unlock()
 	}
-	r.noteHeld(newIb.Tag, id)
+	if id > 0 {
+		r.noteHeld(newIb.Tag, id)
+	}
 	r.recordPushedInbound(newIb)
 	return nil
 }
+
+// postUpdate POSTs one inbound update. A "record not found" answer means the
+// cached id is stale — the row was deleted and recreated on the node, so the
+// tag now maps to a different id. The stale cache entry is dropped and a
+// fresh id resolves once; a tag that is gone entirely falls back to create
+// (unless it belongs to a server below this node).
+func (r *Remote) postUpdate(ctx context.Context, id int, tag string, newIb *model.Inbound, payload any) (int, error) {
+	_, firstErr := r.doWithTimeout(ctx, http.MethodPost, "panel/api/inbounds/update/"+strconv.Itoa(id), payload, inboundPushTimeout(ctx))
+	if firstErr == nil {
+		return id, nil
+	}
+	var apiErr *remoteAPIError
+	explicitNotFound := errors.Is(firstErr, errRemoteInboundNotFound) ||
+		(errors.As(firstErr, &apiErr) && strings.Contains(apiErr.msg, "record not found"))
+	// LUCX-HOOK: v3.12+/v3.13.5 nodes sanitize gorm.ErrRecordNotFound on update
+	// into wirecodec.InboundApplyFailed without "record not found" in msg.
+	// Refresh the remote catalog without clearing retry/cooldown state to check
+	// whether the cached id went stale; if the id still resolves to the same row
+	// (or the catalog probe fails), return the original rejection untouched.
+	ambiguousApplyFailed := !explicitNotFound && errors.Is(firstErr, wirecodec.InboundApplyFailed)
+	if !explicitNotFound && !ambiguousApplyFailed {
+		return 0, firstErr
+	}
+	lookup := &model.Inbound{Tag: tag, OriginNodeGuid: newIb.OriginNodeGuid}
+	var (
+		next int
+		err  error
+	)
+	if ambiguousApplyFailed {
+		if _, loadErr := r.loadInboundCatalog(ctx, nil); loadErr != nil {
+			return 0, firstErr
+		}
+		foundID, found := r.InboundID(lookup)
+		next, err = r.confirmRemoteID(ctx, lookup, foundID, found)
+		if err == nil && next == id {
+			return 0, firstErr
+		}
+		if err != nil && !errors.Is(err, errRemoteInboundNotFound) {
+			return 0, firstErr
+		}
+	} else {
+		r.forgetInbound(tag, false)
+		next, err = r.resolveRemoteID(ctx, lookup)
+	}
+	if err != nil {
+		if errors.Is(err, errRemoteInboundNotFound) && r.node.ServerBelow(newIb.OriginNodeGuid) == "" {
+			logger.Infof("remote update: node %s has no inbound %q by id %d — recreating", r.node.Name, tag, id)
+			if addErr := r.AddInbound(ctx, newIb); addErr != nil {
+				return 0, addErr
+			}
+			if addedID, ok := r.InboundID(newIb); ok {
+				return addedID, nil
+			}
+			return 0, nil
+		}
+		return 0, err
+	}
+	logger.Infof("remote update: node %s has no inbound %q by id %d — refetching (now id %d)", r.node.Name, tag, id, next)
+	if _, err := r.doWithTimeout(ctx, http.MethodPost, "panel/api/inbounds/update/"+strconv.Itoa(next), payload, inboundPushTimeout(ctx)); err != nil {
+		return 0, err
+	}
+	return next, nil
+}
+
+// END LUCX-HOOK
 
 func (r *Remote) SetInboundSubSortIndex(ctx context.Context, ib *model.Inbound, index int) error {
 	id, err := r.resolveRemoteID(ctx, ib)
@@ -1610,10 +1660,19 @@ func (r *Remote) UpdateUser(ctx context.Context, ib *model.Inbound, oldEmail str
 		path += "&" + KnownSwitchParam + "=" + strconv.FormatInt(payload.KnownSwitch, 10)
 	}
 	payload = payload.ForOtherPanel()
-	var body any = pushedClient{payload, payload.Flow, payload.Reverse, payload.Group, payload.AdTag}
+	// LUCX-HOOK: UpdateUser is a full update, including explicit zero/false.
+	var body any = struct {
+		pushedClient
+		LimitHwid   int  `json:"limitHwid"`
+		NeverLogIPs bool `json:"neverLogIps"`
+	}{pushedClient{payload, payload.Flow, payload.Reverse, payload.Group, payload.AdTag}, payload.LimitHwid, payload.NeverLogIPs}
 	if r.nodeSupportsProtobuf() {
-		body = &nodepb.ClientUpdateRequest{Client: pushedClientToProto(payload)}
+		client := pushedClientToProto(payload)
+		client.LimitHwid = ptrInt32(payload.LimitHwid)
+		client.NeverLogIps = ptrBool(payload.NeverLogIPs)
+		body = &nodepb.ClientUpdateRequest{Client: client}
 	}
+	// END LUCX-HOOK
 	env, err := r.do(ctx, http.MethodPost, path, body)
 	return remoteClientApplyResult(env, err)
 }
@@ -2056,6 +2115,7 @@ func wireInbound(ib *model.Inbound, remoteNodeID int) url.Values {
 	v.Set("remark", ib.Remark)
 	v.Set("subSortIndex", strconv.Itoa(ib.SubSortIndex))
 	v.Set("excludeFromSub", strconv.FormatBool(ib.ExcludeFromSub))
+	v.Set("balancerOnly", strconv.FormatBool(ib.BalancerOnly)) // LUCX-HOOK
 	v.Set("enable", strconv.FormatBool(ib.Enable))
 	v.Set("expiryTime", strconv.FormatInt(ib.ExpiryTime, 10))
 	v.Set("listen", ib.Listen)
@@ -2249,6 +2309,9 @@ func (r *Remote) HostCheck(ctx context.Context, ib *model.Inbound) (HostCheckSta
 		return HostCheckStatus{}, errors.New("host check: nil inbound")
 	}
 	tag := ib.Tag
+	if r.node != nil {
+		tag = r.node.TagThere(tag)
+	}
 	env, err := r.do(ctx, http.MethodPost, "panel/api/tunnel/hostCheck", map[string]any{
 		"protocol": string(ib.Protocol),
 		"port":     ib.Port,

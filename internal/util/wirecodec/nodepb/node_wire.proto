@@ -117,6 +117,8 @@ message Inbound {
   string origin_node_guid = 27;
   optional FallbackParentInfo fallback_parent = 28;
   string traffic_reset_zone = 29;
+  // LUCX-HOOK: high field numbers stay wire-compatible with vanilla 3x-ui.
+  bool balancer_only = 501;
 }
 
 message InboundList {
@@ -240,6 +242,8 @@ message InboundConfigPushRequest {
   repeated int64 switch_stamps = 29;
   // The clients that the node runs on another inbound already: it keeps its own values of them.
   repeated string joined_clients = 30;
+  // LUCX-HOOK: high field number stays wire-compatible with vanilla 3x-ui.
+  optional bool balancer_only = 501;
 }
 
 message SubSortIndexRequest {
@@ -326,6 +330,8 @@ message Client {
   optional int64 created_at = 35;
   optional int64 updated_at = 36;
   optional int32 limit_hwid = 37;
+  // LUCX-HOOK: high field numbers stay wire-compatible with vanilla 3x-ui.
+  optional bool never_log_ips = 501;
 }
 
 message ClientPortableTraffic {
@@ -566,6 +572,22 @@ message ServerStatus {
   uint32 app_stats_threads = 41;
   uint64 app_stats_mem = 42;
   uint64 app_stats_uptime = 43;
+  // LUCX-HOOK: host AWG snapshot and extra public addresses.
+  optional AwgHostStatus awg = 501;
+  repeated string public_ip_extra = 502;
+}
+
+message AwgHostStatus {
+  string state = 1;
+  string error_msg = 2;
+  string version = 3;
+  bool module_loaded = 4;
+  bool module_awg3 = 5;
+  bool module_awg31 = 6;
+  int32 interfaces = 7;
+  repeated string ifnames = 8;
+  bool rebuild_running = 9;
+  bool reboot_needed = 10;
 }
 
 message ServerStatusResponse {

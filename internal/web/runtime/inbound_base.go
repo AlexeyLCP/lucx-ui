@@ -21,13 +21,14 @@ const (
 	InboundPartShare    = "share"
 	InboundPartReset    = "reset"
 
-	InboundPartRemark      = "remark"
-	InboundPartEnable      = "enable"
-	InboundPartTotal       = "total"
-	InboundPartExpiry      = "expiryTime"
-	InboundPartSubSort     = "subSortIndex"
-	InboundPartSubExclude  = "excludeFromSub"
-	InboundPartDisableFlow = "disableFlow"
+	InboundPartRemark       = "remark"
+	InboundPartEnable       = "enable"
+	InboundPartTotal        = "total"
+	InboundPartExpiry       = "expiryTime"
+	InboundPartSubSort      = "subSortIndex"
+	InboundPartSubExclude   = "excludeFromSub"
+	InboundPartBalancerOnly = "balancerOnly" // LUCX-HOOK
+	InboundPartDisableFlow  = "disableFlow"
 )
 
 // Fields that are only valid together are named together: a listener's protocol, settings and transport,
@@ -109,6 +110,7 @@ func digestInbound(ib *model.Inbound, settings string, nodeID int, clients, own 
 	}
 	if ib.LacksFlags {
 		delete(base.Fields, InboundPartSubExclude)
+		delete(base.Fields, InboundPartBalancerOnly) // LUCX-HOOK
 		delete(base.Fields, InboundPartDisableFlow)
 	}
 	stamps := make(map[string]int64, len(own))

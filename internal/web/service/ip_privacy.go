@@ -93,14 +93,18 @@ func NeverLogIPEmails() map[string]bool {
 	return neverLog
 }
 
-// subNeverLogsIPs reports whether any client on the subscription has "Never
+// SubNeverLogsIPs reports whether any client on the subscription has "Never
 // log IPs" set; a device's address belongs to all of them.
-func subNeverLogsIPs(subID string) bool {
+func SubNeverLogsIPs(subID string) bool {
 	if strings.TrimSpace(subID) == "" {
 		return false
 	}
+	db := database.GetDB()
+	if db == nil {
+		return false
+	}
 	var n int64
-	database.GetDB().Model(&model.ClientRecord{}).
+	db.Model(&model.ClientRecord{}).
 		Where("sub_id = ? AND never_log_ips = ?", subID, true).Count(&n)
 	return n > 0
 }
@@ -119,6 +123,9 @@ func ForgetClientIPs(email string) {
 	if err := db.Where("client_email = ?", email).Delete(&model.InboundClientIps{}).Error; err != nil {
 		logger.Warning("never log IPs: clear IP log of", email, "failed:", err)
 	}
+	if err := db.Where("email = ?", email).Delete(&model.NodeClientIp{}).Error; err != nil {
+		logger.Warning("never log IPs: clear node IP attribution of", email, "failed:", err)
+	}
 	var subID string
 	db.Model(&model.ClientRecord{}).Where("email = ?", email).Pluck("sub_id", &subID)
 	if subID = strings.TrimSpace(subID); subID != "" {
@@ -126,6 +133,31 @@ func ForgetClientIPs(email string) {
 			logger.Warning("never log IPs: clear device IPs of", email, "failed:", err)
 		}
 	}
+}
+
+type remoteClientPolicy struct {
+	Email       string
+	LimitHwid   int
+	NeverLogIPs bool
+}
+
+func loadRemoteClientPolicies(emails []string) map[string]remoteClientPolicy {
+	policyByEmail := make(map[string]remoteClientPolicy, len(emails))
+	if len(emails) == 0 {
+		return policyByEmail
+	}
+	for _, batch := range chunkStrings(emails, sqlInChunk) {
+		var rows []remoteClientPolicy
+		if err := database.GetDB().Model(&model.ClientRecord{}).
+			Select("email, limit_hwid, never_log_ips").
+			Where("email IN ?", batch).
+			Find(&rows).Error; err == nil {
+			for _, row := range rows {
+				policyByEmail[row.Email] = row
+			}
+		}
+	}
+	return policyByEmail
 }
 
 // LabelClientIP returns ip as the panel may show it under the Xray "Mask

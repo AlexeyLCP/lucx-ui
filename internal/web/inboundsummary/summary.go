@@ -26,6 +26,7 @@ type InboundSummaryRow struct {
 	TrafficReset           string                          `json:"trafficReset"`
 	TrafficResetDay        int                             `json:"trafficResetDay"`
 	LastResetTime          int64                           `json:"lastTrafficResetTime"`
+	BalancerOnly           bool                            `json:"balancerOnly"` // LUCX-HOOK
 	ExcludeFromSub         bool                            `json:"excludeFromSub"`
 	ShareAddrStrategy      string                          `json:"shareAddrStrategy"`
 	ShareAddr              string                          `json:"shareAddr"`

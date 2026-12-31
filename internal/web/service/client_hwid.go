@@ -155,7 +155,7 @@ func (s *ClientService) EnforceHwidForSubIDWithContext(ctx context.Context, subI
 	}
 	req = normalizeHwidRequest(req)
 	// LUCX-HOOK: "Never log IPs" drops the address (lucx.342)
-	if req.IP != "" && subNeverLogsIPs(subID) {
+	if req.IP != "" && SubNeverLogsIPs(subID) {
 		req.IP = "" // "Never log IPs"
 	}
 	// END LUCX-HOOK

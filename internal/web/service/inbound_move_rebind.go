@@ -197,7 +197,7 @@ func checkMoveRebindState(tx *gorm.DB, p inboundmove.ParticipantRequest, proof i
 	if err := tx.Take(&row, receipt.LocalInboundID).Error; err != nil {
 		return err
 	}
-	if receipt.LocalInboundID <= 0 || row.NodeID != nil || "tag:"+row.Tag != p.Resource || !moveSupportsProtocol(row.Protocol) {
+	if receipt.LocalInboundID <= 0 || row.NodeID != nil || "tag:"+row.Tag != p.Resource || !moveSupportsInbound(&row) {
 		return inboundmove.ErrIdentityMismatch
 	}
 	if (p.Role == inboundmove.Destination || has(inboundmove.QuiesceSource)) && row.Enable {

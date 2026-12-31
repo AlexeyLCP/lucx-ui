@@ -14,6 +14,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/inboundmove"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	kernelwg "github.com/mhsanaei/3x-ui/v3/internal/lucx/wireguard" // LUCX-HOOK: kernel WireGuard cannot move as an Xray inbound
 	"github.com/mhsanaei/3x-ui/v3/internal/util/wirecodec"
 	"github.com/mhsanaei/3x-ui/v3/internal/xray"
 )
@@ -21,6 +22,22 @@ import (
 type MoveStagePayload struct {
 	Inbound model.Inbound  `json:"inbound"`
 	Clients []model.Client `json:"clients"`
+}
+
+// LUCX-HOOK: omit default BalancerOnly=false in MoveStagePayload JSON so live-move
+// digests match vanilla 3x-ui (v3.13.0/v3.13.5) while still preserving BalancerOnly=true.
+func (p MoveStagePayload) MarshalJSON() ([]byte, error) {
+	inboundRaw, err := p.Inbound.MarshalMoveJSON()
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(struct {
+		Inbound json.RawMessage `json:"inbound"`
+		Clients []model.Client  `json:"clients"`
+	}{
+		Inbound: inboundRaw,
+		Clients: p.Clients,
+	})
 }
 
 var (
@@ -50,7 +67,7 @@ func ReserveInboundMoveParticipant(ctx context.Context, p inboundmove.Participan
 			if err != nil {
 				return 0, err
 			}
-			if row.NodeID != nil || !moveSupportsProtocol(row.Protocol) {
+			if row.NodeID != nil || !moveSupportsInbound(&row) {
 				return 0, inboundmove.ErrInvalidPlan
 			}
 			return row.Id, inboundmove.CheckInboundFence(ctx, tx, row.Id)
@@ -70,12 +87,18 @@ func moveSupportsProtocol(protocol model.Protocol) bool {
 	}
 }
 
+// LUCX-HOOK: kernel WireGuard is Protocol==wireguard with settings.kernel, so the
+// Xray move path would otherwise accept it and leave the host interface behind.
+func moveSupportsInbound(ib *model.Inbound) bool {
+	return ib != nil && moveSupportsProtocol(ib.Protocol) && !kernelwg.IsKernel(ib)
+}
+
 func ApplyInboundMoveParticipant(ctx context.Context, intent inboundmove.ParticipantIntent, payload *MoveStagePayload, recoverRuntime bool) (receipt model.InboundMoveParticipant, action model.InboundMoveParticipantAction, err error) {
 	if !intent.Participant.KeepDisabled || (payload != nil) != (intent.Step == inboundmove.StageDestination) {
 		return receipt, action, inboundmove.ErrInvalidPlan
 	}
 	if payload != nil && (payload.Inbound.Enable || payload.Inbound.NodeID != nil ||
-		"tag:"+payload.Inbound.Tag != intent.Participant.Resource || !moveSupportsProtocol(payload.Inbound.Protocol)) {
+		"tag:"+payload.Inbound.Tag != intent.Participant.Resource || !moveSupportsInbound(&payload.Inbound)) {
 		return receipt, action, inboundmove.ErrInvalidPlan
 	}
 	// Serialize move-only actions with abort, including a late stage request.
@@ -205,7 +228,7 @@ func readMoveParticipantInbound(tx *gorm.DB, receipt *model.InboundMoveParticipa
 	if err := tx.Take(&row, receipt.LocalInboundID).Error; err != nil {
 		return row, err
 	}
-	if row.NodeID != nil || "tag:"+row.Tag != receipt.Resource || !moveSupportsProtocol(row.Protocol) {
+	if row.NodeID != nil || "tag:"+row.Tag != receipt.Resource || !moveSupportsInbound(&row) {
 		return row, inboundmove.ErrIdentityMismatch
 	}
 	return row, nil
@@ -325,14 +348,14 @@ func CheckInboundMoveParticipant(ctx context.Context, p inboundmove.ParticipantR
 			if err := tx.Take(&source, p.ExpectedLocalID).Error; err != nil {
 				return err
 			}
-			if source.Tag != tag || source.NodeID != nil || !moveSupportsProtocol(source.Protocol) {
+			if source.Tag != tag || source.NodeID != nil || !moveSupportsInbound(&source) {
 				return inboundmove.ErrIdentityMismatch
 			}
 			return verifyMoveSourceConfig(tx, &source, sourceDigest)
 		})
 	case inboundmove.Destination:
 		if payload == nil || payload.Inbound.Tag != tag || payload.Inbound.Enable || payload.Inbound.NodeID != nil ||
-			!moveSupportsProtocol(payload.Inbound.Protocol) {
+			!moveSupportsInbound(&payload.Inbound) {
 			return inboundmove.ErrInvalidPlan
 		}
 		var found int64

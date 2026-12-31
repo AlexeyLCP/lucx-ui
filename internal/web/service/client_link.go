@@ -95,7 +95,12 @@ func applyClientRecordMerge(row *model.ClientRecord, incoming *model.ClientRecor
 	row.ExpiryTime = incoming.ExpiryTime
 	row.Enable = incoming.Enable
 	row.TgID = incoming.TgID
-	row.NeverLogIPs = incoming.NeverLogIPs // LUCX-HOOK (lucx.342)
+	// LUCX-HOOK (lucx.342): inbound settings JSON omits neverLogIps, so incoming false
+	// must never clear the stored flag during delta/snapshot merges; Update/UpdateByEmailJSON
+	// persist explicit false directly, and FromNodeSync reconciles authoritative master state.
+	if incoming.NeverLogIPs {
+		row.NeverLogIPs = true
+	}
 	if incoming.Group != "" {
 		row.Group = incoming.Group
 	}
@@ -426,6 +431,16 @@ func (s *ClientService) syncInboundDeltas(tx *gorm.DB, deltas []inboundClientDel
 			}
 			if replaced := pushedOver[email]; replaced != nil {
 				dropPushedAway(row, replaced, incoming)
+			}
+			// LUCX-HOOK: authoritative master→node config pushes carry the canonical
+			// HWID limit and NeverLogIPs flags; preserve master values on all other paths
+			// (local inbound edits and node→master snapshots).
+			if s.FromNodeSync && node == nil {
+				row.LimitHwid = incoming.LimitHwid
+				row.NeverLogIPs = incoming.NeverLogIPs
+				if row.NeverLogIPs != stepBefore.NeverLogIPs {
+					resetIPPrivacyCache()
+				}
 			}
 			keepLinkOwnedFields(row, &stepBefore, owns)
 			_, alreadyAttached := existingInboundLinks[inboundClientKey{inboundID: ibID, clientID: row.Id}]

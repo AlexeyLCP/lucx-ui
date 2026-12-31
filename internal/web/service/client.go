@@ -97,6 +97,7 @@ func (p *ClientCreatePayload) UnmarshalJSON(data []byte) error {
 		}
 	}
 	p.Client = withHwid.Client
+	p.Client.LimitHwid = withHwid.LimitHwid // LUCX-HOOK: preserve HWID limit on Client for remote node fanout
 	p.InboundIds = raw.InboundIds
 	p.LimitHwid = withHwid.LimitHwid
 	p.Traffic = raw.Traffic

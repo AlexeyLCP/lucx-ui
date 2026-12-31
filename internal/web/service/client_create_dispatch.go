@@ -37,6 +37,27 @@ func (q *queuedClientCreate) prepare(turn *nodeConfigTurn, remote *runtime.Remot
 	}
 }
 
+// stampQueuedCreateLimitHwid injects limitHwid into each queued remote create payload
+// only after local DB commits succeed, keeping failed partial creates uncapped.
+func stampQueuedCreateLimitHwid(pushes []queuedClientCreate, limitHwid int) {
+	if limitHwid <= 0 {
+		return
+	}
+	for i := range pushes {
+		if pushes[i].client == "" {
+			continue
+		}
+		var m map[string]any
+		if err := json.Unmarshal([]byte(pushes[i].client), &m); err != nil {
+			continue
+		}
+		m["limitHwid"] = limitHwid
+		if b, err := json.Marshal(m); err == nil {
+			pushes[i].client = string(b)
+		}
+	}
+}
+
 func (s *ClientService) pushClientCreates(parent context.Context, pushes []queuedClientCreate) (bool, error) {
 	ctx, cancel := context.WithTimeout(parent, nodeClientPushTimeout)
 	defer cancel()
