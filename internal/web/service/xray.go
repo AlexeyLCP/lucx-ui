@@ -39,8 +39,8 @@ import (
 
 	// LUCX-HOOK: AWG - restore policy routing synchronously after Xray restarts.
 	"github.com/mhsanaei/3x-ui/v3/internal/awg"
-	"github.com/mhsanaei/3x-ui/v3/internal/lucx" // optional stock geodata prune (lucx.305)
-	// NaiveProxy tunnel SOCKS egress (injectTunnelEgress).
+	// NaiveProxy tunnel SOCKS egress (injectTunnelEgress) + optional stock geodata prune (lucx.305).
+	"github.com/mhsanaei/3x-ui/v3/internal/lucx"
 	"github.com/mhsanaei/3x-ui/v3/internal/lucx/tunnel"
 	// END LUCX-HOOK
 )
@@ -1065,22 +1065,19 @@ func (s *XrayService) buildXrayConfig(db *gorm.DB, requireComplete, redactOpenVP
 	// / mieru / naive / mtproto injectors, so a selected AWG outbound like "SW"
 	// was "not found" and injectSocksEgress skipped the whole bridge (VladufQa
 	// lucx.133: TrustTunnel socks5 → :39431 with nothing listening).
-	// LUCX-HOOK: bounded config-build reads - the recovery goroutine builds a
-	// candidate on its own context, and the single-connection tests must not
-	// deadlock on a pool slot; on timeout the error path degrades to a config
-	// without the bridges (injected again on the next normal build).
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	if awgOuts, err := (&AwgOutboundService{}).GetOutboundsCtx(ctx); err == nil {
+	// LUCX-HOOK: read through the caller's DB handle - the recovery goroutine
+	// builds a candidate on one reserved connection (xray_recovery.go), so a
+	// query on the global pool would deadlock the single-connection tests.
+	if awgOuts, err := (&AwgOutboundService{}).GetOutboundsFrom(db); err == nil {
 		injectAwgOutbounds(xrayConfig, awgOuts)
 	} else {
 		logger.Warning("awg outbound: read enabled outbounds failed:", err)
 	}
-	if scOuts, err := (&SidecarOutboundService{}).GetOutboundsCtx(ctx); err == nil {
+	if scOuts, err := (&SidecarOutboundService{}).GetOutboundsFrom(db); err == nil {
 		injectSidecarOutbounds(xrayConfig, scOuts)
 	} else {
 		logger.Warning("sidecar outbound: read enabled outbounds failed:", err)
 	}
-	cancel()
 	// END LUCX-HOOK
 
 	// LUCX-HOOK: standard Linux kernel WireGuard uses a transparent bridge.
@@ -1204,7 +1201,7 @@ func (s *XrayService) buildXrayConfig(db *gorm.DB, requireComplete, redactOpenVP
 		injectAnytlsEgress(xrayConfig, inbound)
 	}
 	if !naiveInboundSeen {
-		if naiveCfg, err := (&TunnelService{}).LoadNaiveConfig(); err == nil {
+		if naiveCfg, err := (&TunnelService{}).LoadNaiveConfigFrom(db); err == nil {
 			injectTunnelEgress(xrayConfig, naiveCfg)
 		} else {
 			logger.Warning("tunnel egress: load naive config failed:", err)

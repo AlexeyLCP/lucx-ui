@@ -258,6 +258,17 @@ conflicts resolved from the terminal, no blanket `--ours`.
   the geofile refusal; xray-e2e timeout was the single-connection recovery
   deadlock (fixed by GetOutboundsCtx).
 
+### CI green-up round 3
+
+- Recovery deadlock, final fix: upstream's `withXrayRecoveryConnectionCtx`
+  holds the one connection while the recovery goroutine rebuilds the config,
+  so every DB read in `buildXrayConfig` must go through the `db` handle the
+  build receives. AWG/sidecar outbound reads use `GetOutboundsFrom(db)` and
+  the naive legacy fallback `LoadNaiveConfigFrom(db)` (the `GetOutboundsCtx`
+  timeout variant is gone).
+- golangci: removed the dead `toUint32` helper (`internal/xray/api.go`);
+  goimports-clean import layout in `xray.go`; gofmt LF on touched files.
+
 ## lucx.434 - csqtt: settable web panel password (webPass field in the form)
 
 The tester could not log into the CSQTT web panel: `webPass` was always

@@ -7,7 +7,6 @@
 package service
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +22,8 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
 	wgutil "github.com/mhsanaei/3x-ui/v3/internal/util/wireguard"
+
+	"gorm.io/gorm"
 )
 
 // ErrDuplicateOutboundTag is returned when an AWG outbound's Tag collides
@@ -297,12 +298,12 @@ func (s *AwgOutboundService) GetOutbounds() ([]*model.AwgOutbound, error) {
 	return out, err
 }
 
-// GetOutboundsCtx is the config-build read: it carries a caller budget so the
-// recovery goroutine (built on a single-connection pool in tests) degrades to
-// a config without the bridges instead of waiting on a pool slot forever.
-func (s *AwgOutboundService) GetOutboundsCtx(ctx context.Context) ([]*model.AwgOutbound, error) {
+// GetOutboundsFrom reads through the caller's DB handle: the recovery path
+// builds a candidate on one reserved connection, and a query on the global
+// pool there would wait forever (TestXrayRecoveryWithSingleDBConnection).
+func (s *AwgOutboundService) GetOutboundsFrom(db *gorm.DB) ([]*model.AwgOutbound, error) {
 	var out []*model.AwgOutbound
-	err := database.GetDB().WithContext(ctx).Order("id ASC").Find(&out).Error
+	err := db.Order("id ASC").Find(&out).Error
 	return out, err
 }
 

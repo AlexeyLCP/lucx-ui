@@ -23,6 +23,8 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/lucx/tunnel"
 	"github.com/mhsanaei/3x-ui/v3/internal/mtproto"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
+
+	"gorm.io/gorm"
 )
 
 type SidecarOutboundService struct{}
@@ -107,10 +109,11 @@ func (s *SidecarOutboundService) GetOutbounds() ([]*model.SidecarOutbound, error
 	return out, err
 }
 
-// GetOutboundsCtx mirrors AwgOutboundService.GetOutboundsCtx: bounded config-build read.
-func (s *SidecarOutboundService) GetOutboundsCtx(ctx context.Context) ([]*model.SidecarOutbound, error) {
+// GetOutboundsFrom mirrors AwgOutboundService.GetOutboundsFrom: config-build read
+// through the caller's DB handle (recovery holds a single reserved connection).
+func (s *SidecarOutboundService) GetOutboundsFrom(db *gorm.DB) ([]*model.SidecarOutbound, error) {
 	var out []*model.SidecarOutbound
-	err := database.GetDB().WithContext(ctx).Order("id ASC").Find(&out).Error
+	err := db.Order("id ASC").Find(&out).Error
 	return out, err
 }
 
