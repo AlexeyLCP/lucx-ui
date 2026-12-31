@@ -86,7 +86,7 @@ const PROBE_BADGE: Record<
 
 export default function TunnelsPage() {
   const { t } = useTranslation();
-  const { antdThemeConfig } = useTheme();
+  const { isDark, isUltra, antdThemeConfig } = useTheme();
   const queryClient = useQueryClient();
   const [messageApi, messageContextHolder] = message.useMessage();
 
@@ -199,7 +199,7 @@ export default function TunnelsPage() {
 
   return (
     <ConfigProvider theme={antdThemeConfig}>
-      <Layout className="page-shell">
+      <Layout className={`tunnels-page${isDark ? ' is-dark' : ''}${isUltra ? ' is-ultra' : ''}`}>
         <AppSidebar />
         <Layout className="content-shell">
           <Layout.Content id="content-layout" className="content-area">

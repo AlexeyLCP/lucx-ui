@@ -559,6 +559,8 @@ export interface GenWireguardFanoutInput {
   peerOffset?: number;
   hostOverride?: string;
   fallbackHostname: string;
+  nodeId?: number | null;
+  hostAwgSupport?: GenAwgLinkInput['hostAwgSupport'];
 }
 
 // WireGuard is multi-client: each client is one accepted peer. The canonical
@@ -576,7 +578,7 @@ function wgRenderPeers(settings: WireguardInboundSettings): WireguardInboundPeer
 
 // Hosts reach wireguard/amneziawg as externalProxy entries (withHostEndpoints);
 // with none, every peer is advertised on the inbound's own address.
-function tunnelEndpoints(
+export function tunnelEndpoints(
   inbound: Inbound,
   addr: string,
 ): Array<{ address: string; port: number; remark: string }> {
@@ -587,7 +589,7 @@ function tunnelEndpoints(
   return [{ address: addr, port: inbound.port, remark: '' }];
 }
 
-function tunnelPeerRemark(
+export function tunnelPeerRemark(
   remark: string,
   endpointRemark: string,
   index: number,

@@ -70,6 +70,7 @@ function summaryFixture(
     trafficReset: 'never',
     trafficResetDay: 1,
     lastTrafficResetTime: 0,
+    balancerOnly: false,
     excludeFromSub: false,
     shareAddrStrategy: 'node',
     shareAddr: '',

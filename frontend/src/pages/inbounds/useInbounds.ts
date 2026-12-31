@@ -92,11 +92,17 @@ const TRACKED_PROTOCOLS: readonly string[] = [
   Protocols.NAIVE,
   Protocols.OLCRTC,
   Protocols.QWDTT,
+  Protocols.CSQTT,
+  Protocols.MRTT,
+  Protocols.MASTERDNS,
+  Protocols.AIVPN,
+  Protocols.OPENFLUX,
   Protocols.MIERU,
   Protocols.TRUSTTUNNEL,
   Protocols.ANYTLS,
   Protocols.Wgosocks,
   Protocols.TPROXY,
+  Protocols.TELEMT,
   // END LUCX-HOOK
   Protocols.MASQUE,
 ];

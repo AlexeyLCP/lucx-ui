@@ -675,13 +675,18 @@ function InboundsPageView({
           if (!isCurrentView()) return;
           const msg = await HttpUtil.post(
             '/panel/api/inbounds/add',
-            buildClonePayload(dbInbound, RandomUtil.randomInteger(10000, 60000), null),
+            buildClonePayload(
+              dbInbound,
+              RandomUtil.randomInteger(10000, 60000),
+              null,
+              clonePortsInUse.get(0),
+            ),
           );
           if (msg?.success) await refresh();
         },
       });
     },
-    [isCurrentView, modal, nodesList, refresh, t],
+    [clonePortsInUse, isCurrentView, modal, nodesList, refresh, t],
   );
 
   const onGeneralAction = useCallback(

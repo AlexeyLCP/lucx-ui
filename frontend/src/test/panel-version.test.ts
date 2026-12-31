@@ -109,4 +109,20 @@ describe('detectPanelChannel, supportsExplicitUpdateChannel and isNodePanelUpdat
     expect(isNodePanelUpdateAvailable({ dev: 'dev+22222222' }, 'dev+11111111')).toBe(true);
     expect(isNodePanelUpdateAvailable({ dev: 'dev+22222222' }, '3.13.0')).toBe(false);
   });
+
+  it('classifies and compares LucX -lucx.<N> stable release tags', () => {
+    expect(detectPanelChannel('v3.13.5-lucx.436')).toBe('stable');
+    expect(detectPanelChannel('3.13.5-lucx.435')).toBe('stable');
+    expect(detectPanelChannel('3.13.5-lucx.abc')).toBe('unknown');
+    expect(supportsExplicitUpdateChannel('v3.13.5-lucx.436')).toBe(true);
+    expect(isPanelUpdateAvailable('v3.13.5-lucx.436', '3.13.5-lucx.435')).toBe(true);
+    expect(isPanelUpdateAvailable('v3.13.5-lucx.435', 'v3.13.5-lucx.436')).toBe(false);
+    expect(isPanelUpdateAvailable('v3.13.5-lucx.436', '3.13.5-lucx.436')).toBe(false);
+    expect(isNodePanelUpdateAvailable({ stable: 'v3.13.5-lucx.436' }, '3.13.5-lucx.435')).toBe(
+      true,
+    );
+    expect(isNodePanelUpdateAvailable({ stable: 'v3.13.5-lucx.436' }, 'v3.13.5-lucx.436')).toBe(
+      false,
+    );
+  });
 });

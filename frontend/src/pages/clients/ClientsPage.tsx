@@ -2240,11 +2240,11 @@ export default function ClientsPage() {
                                   />
                                   {(() => {
                                     const speed = clientSpeed[row.email];
-                                    if (!isActiveSpeed(speed)) return null;
+                                    const showSpeed = isActiveSpeed(speed);
                                     return (
                                       // LUCX-HOOK: devices cell on the mobile card (lucx.342)
                                       <div className="client-card-speed">
-                                        <ClientSpeedTag speed={speed} />
+                                        {showSpeed && <ClientSpeedTag speed={speed} />}
                                         <ClientDevicesCell
                                           email={row.email}
                                           devices={clientDevices[row.email]}

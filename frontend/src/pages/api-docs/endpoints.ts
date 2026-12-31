@@ -3025,6 +3025,21 @@ export const sections: readonly Section[] = [
       },
       {
         method: 'GET',
+        path: '/panel/api/clients/routingSuggestions',
+        summary: 'Return up to 50 clients with tunnel IPs and inbound IDs for routing rules.',
+        params: [
+          {
+            name: 'search',
+            in: 'query',
+            type: 'string',
+            desc: 'Optional case-insensitive email, tunnel address, inbound tag or protocol substring.',
+            optional: true,
+          },
+        ],
+        responseSchema: 'RoutingClientSuggestions',
+      },
+      {
+        method: 'GET',
         path: '/panel/api/clients/list/paged',
         summary:
           'Filter, sort, and paginate clients on the server. Each item is a slim row (no uuid/password/auth/flow/security/reverse/tgId) so the clients page can ship 25-ish rows in a few KB instead of the full table. The response also includes a summary computed across the full DB row set so dashboard counters stay stable as the user paginates or filters: the *Count fields are exact, while the email arrays beside them stop at 200 entries so the payload does not grow with the panel. Page size capped at 200; fetch /get/:email to obtain the full per-client payload for an edit/info modal.',

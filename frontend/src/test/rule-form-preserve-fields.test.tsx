@@ -106,6 +106,9 @@ describe('RuleFormModal edit preserves unsurfaced fields', () => {
       if (String(url).includes('inbounds/options')) {
         return new Msg(true, '', [{ id: 1, protocol: 'awg', tag: 'awg-1' }]);
       }
+      if (String(url).includes('clients/routingSuggestions')) {
+        return new Msg(true, '', { clients });
+      }
       return new Msg(true, '', clients);
     });
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -125,7 +128,7 @@ describe('RuleFormModal edit preserves unsurfaced fields', () => {
 
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Client' }));
     await waitFor(() =>
-      expect(queryClient.getQueryData(['routing', 'clientPickList'])).toHaveLength(40),
+      expect(queryClient.getQueryData(['routing', 'clientPickList', ''])).toHaveLength(40),
     );
     await waitFor(() => expect(queryClient.getQueryData(['inbounds', 'options'])).toBeTruthy());
 

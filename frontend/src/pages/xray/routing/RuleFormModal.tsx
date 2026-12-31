@@ -26,7 +26,7 @@ import { useClientOptions } from '@/api/queries/useClientOptions';
 import { useInboundOptions } from '@/api/queries/useInboundOptions';
 import { HttpUtil } from '@/utils';
 import { RuleFormSchema, type RuleFormValues } from '@/schemas/xray';
-import type { ClientRecord, InboundOption } from '@/schemas/client';
+import type { InboundOption } from '@/schemas/client';
 import {
   arrJoin,
   buildRemarkByTag,
@@ -136,7 +136,13 @@ function singleHostIps(allowedIPs: string | undefined): string[] {
   return out;
 }
 
-function clientProtocols(c: ClientRecord, byId: Map<number, InboundOption>): Set<string> {
+interface RoutingClientPick {
+  email: string;
+  allowedIPs?: string;
+  inboundIds?: number[];
+}
+
+function clientProtocols(c: RoutingClientPick, byId: Map<number, InboundOption>): Set<string> {
   const s = new Set<string>();
   for (const id of c.inboundIds || []) {
     const p = byId.get(id)?.protocol;
@@ -152,13 +158,17 @@ type ClientOpt = {
   token: string;
 };
 
-function buildClientOptions(clients: ClientRecord[], inbounds: InboundOption[]): ClientOpt[] {
+function buildClientOptions(
+  clients: RoutingClientPick[],
+  inbounds: InboundOption[],
+  shared?: boolean,
+): ClientOpt[] {
   const byId = new Map(inbounds.map((i) => [i.id, i]));
   const opts: ClientOpt[] = [];
   for (const c of clients) {
     if (!c.email) continue;
     const protos = clientProtocols(c, byId);
-    const isAwg = protos.has('awg');
+    const isAwg = protos.has('awg') || protos.has('amneziawg');
     const isWg = protos.has('wireguard');
     const isNaive = protos.has('naive');
     if (isAwg || isWg) {
@@ -175,7 +185,8 @@ function buildClientOptions(clients: ClientRecord[], inbounds: InboundOption[]):
       }
     }
     // NaiveProxy -> Xray SOCKS bridge is tagged with the inbound's tag.
-    if (isNaive) {
+    // Shared rules hide inboundTag, so omit Naive inbound options in shared mode.
+    if (isNaive && !shared) {
       for (const id of c.inboundIds || []) {
         const ib = byId.get(id);
         if (!ib || ib.protocol !== 'naive' || !ib.tag) continue;
@@ -191,6 +202,7 @@ function buildClientOptions(clients: ClientRecord[], inbounds: InboundOption[]):
       const hasXrayUser = [...protos].some(
         (p) =>
           p !== 'awg' &&
+          p !== 'amneziawg' &&
           p !== 'wireguard' &&
           p !== 'tun' &&
           p !== 'tunnel' &&
@@ -213,6 +225,7 @@ function buildClientOptions(clients: ClientRecord[], inbounds: InboundOption[]):
             .filter(
               (p) =>
                 p !== 'awg' &&
+                p !== 'amneziawg' &&
                 p !== 'wireguard' &&
                 p !== 'naive' &&
                 p !== 'mieru' &&
@@ -355,6 +368,7 @@ export default function RuleFormModal({
   const [checkingAttrs, setCheckingAttrs] = useState(false);
   const [clientPick, setClientPick] = useState<string[]>([]);
   const [clientPickerOpen, setClientPickerOpen] = useState(false);
+  const [clientSearch, setClientSearch] = useState('');
 
   const openRule = open ? rule : undefined;
   const [checkedRule, setCheckedRule] = useState<typeof openRule>(undefined);
@@ -368,26 +382,33 @@ export default function RuleFormModal({
   const inboundList = useMemo(() => inboundOptions ?? [], [inboundOptions]);
   const remarkByTag = useMemo(() => buildRemarkByTag(inboundList), [inboundList]);
 
-  // LUCX-HOOK: picker options for AWG/WG tunnel source IPs and Naive inbounds.
-  // Lazy: no request until the picker opens or an existing pick needs labels
-  // (upstream contracts: opening the modal issues no requests).
+  // LUCX-HOOK: bounded picker options for AWG/AmneziaWG/WG tunnel source IPs
+  // and Naive inbounds. Lazy: no request until opened or an existing pick needs labels.
+  const trimmedClientSearch = clientSearch.trim();
   const { data: clients = [] } = useQuery({
-    queryKey: ['routing', 'clientPickList'],
+    queryKey: ['routing', 'clientPickList', trimmedClientSearch],
     queryFn: async () => {
-      const msg = await HttpUtil.get<ClientRecord[]>('/panel/api/clients/list', undefined, {
-        silent: true,
-      });
-      return (msg?.success && Array.isArray(msg.obj) ? msg.obj : []) as ClientRecord[];
+      const params = trimmedClientSearch ? { search: trimmedClientSearch } : undefined;
+      const msg = await HttpUtil.get<{ clients?: RoutingClientPick[] }>(
+        '/panel/api/clients/routingSuggestions',
+        params,
+        { silent: true },
+      );
+      const list = msg?.success ? msg.obj?.clients : undefined;
+      return Array.isArray(list) ? list : [];
     },
     enabled: open && (clientPickerOpen || clientPick.length > 0),
     staleTime: 30_000,
   });
   useEffect(() => {
-    if (!open) setClientPickerOpen(false);
+    if (!open) {
+      setClientPickerOpen(false);
+      setClientSearch('');
+    }
   }, [open]);
   const clientOptions = useMemo(
-    () => buildClientOptions(clients, inboundList).filter((o) => o.kind !== 'user'),
-    [clients, inboundList],
+    () => buildClientOptions(clients, inboundList, shared).filter((o) => o.kind !== 'user'),
+    [clients, inboundList, shared],
   );
   const clientOptByValue = useMemo(() => {
     const m = new Map<string, ClientOpt>();
@@ -458,29 +479,48 @@ export default function RuleFormModal({
   const attrs = useWatch({ control: methods.control, name: 'attrs' }) ?? [];
   const webhookUrl = useWatch({ control: methods.control, name: 'webhookUrl' }) ?? '';
 
-  // LUCX-HOOK: AWG/WG source IPs and Naive inbound tags picked from clients.
+  // LUCX-HOOK: AWG/AmneziaWG/WG source IPs and Naive inbound tags picked from clients.
+  // Compute delta against previous pick so manually typed sourceIP / inboundTag entries survive.
   function applyClientPick(values: string[]) {
-    setClientPick(values);
-    const users: string[] = [];
-    const sources: string[] = [];
-    const inboundFromPick: string[] = [];
-    for (const v of values) {
-      const opt = clientOptByValue.get(v);
-      if (opt) {
-        if (opt.kind === 'user') users.push(opt.token);
-        else if (opt.kind === 'inbound') inboundFromPick.push(opt.token);
-        else sources.push(opt.token);
-        continue;
+    const parsePickTokens = (items: string[]) => {
+      const users: string[] = [];
+      const sources: string[] = [];
+      const inbounds: string[] = [];
+      for (const v of items) {
+        const opt = clientOptByValue.get(v);
+        if (opt) {
+          if (opt.kind === 'user') users.push(opt.token);
+          else if (opt.kind === 'inbound') inbounds.push(opt.token);
+          else sources.push(opt.token);
+          continue;
+        }
+        if (v.startsWith('in:')) inbounds.push(v.slice(3));
+        else if (v.includes('@') || v.startsWith('user:')) users.push(v.replace(/^user:/, ''));
+        else sources.push(v.replace(/^src:/, ''));
       }
-      if (v.startsWith('in:')) inboundFromPick.push(v.slice(3));
-      else if (v.includes('@') || v.startsWith('user:')) users.push(v.replace(/^user:/, ''));
-      else sources.push(v.replace(/^src:/, ''));
+      return { users, sources, inbounds };
+    };
+    const prev = parsePickTokens(clientPick);
+    const next = parsePickTokens(values);
+    setClientPick(values);
+    if (next.users.length > 0)
+      methods.setValue('user', next.users.join(','), { shouldDirty: true });
+
+    const prevSourceSet = new Set(prev.sources);
+    const nextSourceSet = new Set(next.sources);
+    const currentSources = splitMatcherCsv(methods.getValues('sourceIP') || '');
+    const keptSources = currentSources.filter((s) => !prevSourceSet.has(s) || nextSourceSet.has(s));
+    const mergedSources = [...new Set([...keptSources, ...next.sources.filter(Boolean)])];
+    methods.setValue('sourceIP', mergedSources.join(','), { shouldDirty: true });
+
+    if (!shared) {
+      const prevInboundSet = new Set(prev.inbounds);
+      const nextInboundSet = new Set(next.inbounds);
+      const existing = (methods.getValues('inboundTag') as string[] | undefined) || [];
+      const keptInbounds = existing.filter((s) => !prevInboundSet.has(s) || nextInboundSet.has(s));
+      const mergedInbounds = [...new Set([...keptInbounds, ...next.inbounds.filter(Boolean)])];
+      methods.setValue('inboundTag', mergedInbounds, { shouldDirty: true });
     }
-    if (users.length > 0) methods.setValue('user', users.join(','), { shouldDirty: true });
-    methods.setValue('sourceIP', sources.join(','), { shouldDirty: true });
-    const existing = (methods.getValues('inboundTag') as string[] | undefined) || [];
-    const merged = [...new Set([...existing, ...inboundFromPick.filter(Boolean)])];
-    methods.setValue('inboundTag', merged, { shouldDirty: true });
   }
   // END LUCX-HOOK
 
@@ -784,13 +824,16 @@ export default function RuleFormModal({
               id="clientPick"
               mode="tags"
               tagRender={selectTagRender}
-              showSearch
+              showSearch={{ searchValue: clientSearch, onSearch: setClientSearch }}
               allowClear
               // rc-virtual-list reuses rows by value; scrolling paints one client over the rest.
               virtual={false}
               value={clientPick}
               onChange={applyClientPick}
-              onOpenChange={setClientPickerOpen}
+              onOpenChange={(next) => {
+                setClientPickerOpen(next);
+                if (!next) setClientSearch('');
+              }}
               optionFilterProp="label"
               placeholder={t('pages.xray.ruleForm.clientPickPlaceholder')}
               options={clientOptions}

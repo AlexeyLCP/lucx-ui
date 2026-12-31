@@ -113,7 +113,10 @@ export default function XrayPage() {
       : location.pathname === '/routing'
         ? 'routing'
         : '';
-  const sectionSlug = pathSection || location.hash.replace(/^#/, '');
+  const rawSlug = pathSection || location.hash.replace(/^#/, '');
+  // LUCX-HOOK: preserve legacy #awg-outbound and #sidecar-outbound bookmarks after tab merge.
+  const sectionSlug =
+    rawSlug === 'awg-outbound' || rawSlug === 'sidecar-outbound' ? 'outbound' : rawSlug;
   const activeSection = SECTION_SLUGS.includes(sectionSlug) ? sectionSlug : 'basic';
 
   const mutate = useCallback(

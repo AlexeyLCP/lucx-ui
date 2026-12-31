@@ -6,6 +6,7 @@ import { DownloadOutlined } from '@ant-design/icons';
 
 import { INBOUND_PEER_PAGE_SIZE, fetchInboundInfo } from '@/api/inboundInfo';
 import { keys } from '@/api/queryKeys';
+import { useStatusQuery } from '@/api/queries/useStatusQuery';
 import { allHostsExcluded } from '@/lib/hosts/host-link';
 import { DBInbound, type DBInboundInit } from '@/models/dbinbound';
 
@@ -27,6 +28,14 @@ export default function PagedInboundInfoModal({
   const [exporting, setExporting] = useState(false);
   const exportRequest = useRef<AbortController | null>(null);
   const [messages, holder] = message.useMessage();
+  const { status, fetched: statusFetched } = useStatusQuery();
+  const hostAwgSupport = useMemo(
+    () =>
+      statusFetched
+        ? { moduleAwg3: !!status.awg?.moduleAwg3, moduleAwg31: !!status.awg?.moduleAwg31 }
+        : undefined,
+    [statusFetched, status.awg?.moduleAwg3, status.awg?.moduleAwg31],
+  );
   const info = useQuery({
     queryKey: [...keys.inbounds.root(), 'info', inboundID, page],
     queryFn: ({ signal }) => fetchInboundInfo(inboundID, page, signal),
@@ -54,7 +63,11 @@ export default function PagedInboundInfoModal({
     setExporting(true);
     try {
       const { buildInboundPeerArchive, saveInboundPeerArchive } = await import('./peerExport');
-      const archive = await buildInboundPeerArchive(inboundID, props, controller.signal);
+      const archive = await buildInboundPeerArchive(
+        inboundID,
+        { ...props, hostAwgSupport },
+        controller.signal,
+      );
       if (!controller.signal.aborted) saveInboundPeerArchive(archive, inboundID);
     } catch {
       if (!controller.signal.aborted) messages.error(t('somethingWentWrong'));
@@ -65,7 +78,7 @@ export default function PagedInboundInfoModal({
   }
 
   const total = data?.totalPeers ?? 0;
-  const isTunnel = inbound?.isWireguard || inbound?.isAmneziawg;
+  const isTunnel = inbound?.isWireguard || inbound?.isAmneziawg || inbound?.isAwg;
   const canExport = !allHostsExcluded(props.hosts ?? [], inboundID);
   const peerTools =
     isTunnel && total > 0 ? (
@@ -107,6 +120,7 @@ export default function PagedInboundInfoModal({
     <InboundInfoModal
       {...props}
       dbInbound={inbound}
+      hostAwgSupport={hostAwgSupport}
       peerOffset={data?.peerOffset}
       peerTools={peerTools}
       feedback={feedback}

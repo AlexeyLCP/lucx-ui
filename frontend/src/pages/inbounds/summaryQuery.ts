@@ -9,6 +9,7 @@ import { useSummaryLive } from './useSummaryLive';
 
 const count = z.number().int().nonnegative();
 const summaryRowSchema = InboundSummaryRowSchema.extend({
+  balancerOnly: z.boolean().default(false), // LUCX-HOOK: tolerate older summary snapshots
   online: count.nullable(),
   onlineAttribution: z.enum(['pending', 'unavailable', 'inbound', 'node', 'unsupported']),
 });

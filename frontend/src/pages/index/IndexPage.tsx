@@ -73,6 +73,7 @@ export default function IndexPage() {
   }, [messageApi]);
 
   const [accessLogEnable, setAccessLogEnable] = useState(false);
+  const [devChannelEnable, setDevChannelEnable] = useState(false);
   const [panelUpdateInfo, setPanelUpdateInfo] = useState<PanelUpdateInfo>({
     currentVersion: '',
     latestVersion: '',
@@ -107,14 +108,23 @@ export default function IndexPage() {
   };
   const history = useOverviewHistory(status, fetched && !fetchError, historyRange);
 
+  const handleUpdateChannelChange = useCallback(async (dev: boolean) => {
+    const msg = await HttpUtil.post('/panel/api/server/setUpdateChannel', { dev });
+    if (!msg?.success) return;
+    setDevChannelEnable(dev);
+    const infoMsg = await HttpUtil.get<PanelUpdateInfo>('/panel/api/server/getPanelUpdateInfo');
+    if (infoMsg?.success && infoMsg.obj) setPanelUpdateInfo(infoMsg.obj);
+  }, []);
+
   useEffect(() => {
-    HttpUtil.post<{ accessLogEnable?: boolean }>('/panel/api/setting/defaultSettings').then(
-      (msg) => {
-        if (msg?.success && msg.obj) {
-          setAccessLogEnable(!!msg.obj.accessLogEnable);
-        }
-      },
-    );
+    HttpUtil.post<{ accessLogEnable?: boolean; devChannelEnable?: boolean }>(
+      '/panel/api/setting/defaultSettings',
+    ).then((msg) => {
+      if (msg?.success && msg.obj) {
+        setAccessLogEnable(!!msg.obj.accessLogEnable);
+        setDevChannelEnable(!!msg.obj.devChannelEnable);
+      }
+    });
     HttpUtil.get<PanelUpdateInfo>('/panel/api/server/getPanelUpdateInfo').then((msg) => {
       if (msg?.success && msg.obj) setPanelUpdateInfo(msg.obj);
     });
@@ -367,6 +377,8 @@ export default function IndexPage() {
           <PanelUpdateModal
             open={panelUpdateOpen}
             info={panelUpdateInfo}
+            devChannelEnable={devChannelEnable}
+            onChannelChange={handleUpdateChannelChange}
             onClose={() => setPanelUpdateOpen(false)}
             onBusy={setBusy}
           />

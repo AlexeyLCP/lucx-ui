@@ -11,6 +11,7 @@ const UPSTREAM_NODE_PROTOCOLS = new Set<string>([
   Protocols.MTPROTO,
   Protocols.AMNEZIAWG,
   Protocols.TUIC,
+  Protocols.MASQUE,
 ]);
 
 const LUCX_NODE_PROTOCOLS = new Set<string>([
@@ -18,6 +19,7 @@ const LUCX_NODE_PROTOCOLS = new Set<string>([
   Protocols.NAIVE,
   Protocols.OLCRTC,
   Protocols.QWDTT,
+  Protocols.OPENFLUX,
   Protocols.MIERU,
   Protocols.TRUSTTUNNEL,
   Protocols.ANYTLS,

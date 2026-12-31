@@ -14,7 +14,16 @@ const MAX_VERSION_PART = 2147483647;
 const COMMIT_SHA_RE = /^[0-9a-f]{7,40}$/i;
 
 function parseVersionParts(version: string): [number, number, number] | null {
-  const parts = version.trim().replace(/^v/, '').split('.');
+  let clean = version.trim().replace(/^v/, '');
+  // LUCX-HOOK: LucX tags look like "3.13.5-lucx.436" — strip the trailing
+  // "-lucx.<N>" build suffix while requiring a valid numeric build number.
+  const dashIdx = clean.indexOf('-');
+  if (dashIdx !== -1) {
+    const suffix = clean.slice(dashIdx);
+    if (!/^-lucx\.\d+$/.test(suffix)) return null;
+    clean = clean.slice(0, dashIdx);
+  }
+  const parts = clean.split('.');
   if (parts.length !== 3) return null;
   const out: number[] = [];
   for (const part of parts) {
@@ -24,6 +33,14 @@ function parseVersionParts(version: string): [number, number, number] | null {
     out.push(n);
   }
   return [out[0], out[1], out[2]];
+}
+
+// LUCX-HOOK: trailing "-lucx.<N>" build counter (0 for vanilla tags).
+function lucxMinor(version: string): number {
+  const m = /-lucx\.(\d+)$/.exec(version.trim());
+  if (!m) return 0;
+  const n = Number(m[1]);
+  return Number.isSafeInteger(n) && n >= 0 ? n : 0;
 }
 
 function compareVersionParts(a: [number, number, number], b: [number, number, number]): number {
@@ -79,7 +96,10 @@ function isBehindWithinChannel(
   const latestParts = parseVersionParts(latest);
   const currentParts = parseVersionParts(current);
   if (!latestParts || !currentParts) return false;
-  return compareVersionParts(latestParts, currentParts) > 0;
+  const cmp = compareVersionParts(latestParts, currentParts);
+  if (cmp !== 0) return cmp > 0;
+  // LUCX-HOOK: same base 3x-ui version — compare the "-lucx.<N>" build suffix.
+  return lucxMinor(latest) > lucxMinor(current);
 }
 
 // Format a panel version for display. Dev builds report a "dev+<commit>"
