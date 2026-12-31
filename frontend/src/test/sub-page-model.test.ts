@@ -103,6 +103,7 @@ describe('buildSubApps', () => {
       { name: 'V2RayTun', url: `v2raytun://import/${subUrl}` },
       { name: 'Happ', url: `happ://add/${subUrl}` },
       { name: 'Incy', url: `incy://add/${subUrl}` },
+      { name: 'Ghostlane', url: `ghostlane://add/${subUrl}` },
     ]);
   });
 
@@ -115,6 +116,7 @@ describe('buildSubApps', () => {
       { name: 'V2RayTun', url: `v2raytun://import/${subUrl}` },
       { name: 'Happ', url: `happ://add/${subUrl}` },
       { name: 'Incy', url: `incy://add/${subUrl}` },
+      { name: 'Ghostlane', url: `ghostlane://add/${subUrl}` },
     ]);
   });
 
