@@ -59,6 +59,12 @@ describe('wgo link builders', () => {
     expect(instanceSection(mediaNoSsrc, '1.2.3.4')).not.toContain('media-ssrc');
   });
 
+  it('MEDIA preset writes obfuscate-bytes = 16 and STUN omits it', () => {
+    const media = { ...fixturePreset(), masking: 'MEDIA', mediaSsrc: '' } as WgoPreset;
+    expect(instanceSection(media, '1.2.3.4')).toContain('obfuscate-bytes = 16');
+    expect(instanceSection(fixturePreset(), '1.2.3.4')).not.toContain('obfuscate-bytes');
+  });
+
   it('obfuscatedEndpoint is loopback', () => {
     expect(obfuscatedEndpoint(fixturePreset())).toBe('127.0.0.1:13255');
   });
