@@ -3897,7 +3897,7 @@
       },
       "olcrtc": {
         "title": "olcRTC",
-        "subtitle": "TCP-over-WebRTC tunnel via a legal video-call room (Jitsi / Yandex Telemost / WB Stream). No public ports on the VPS — the binary joins the room as a silent participant. Client apps: owenclave, olcbox.",
+        "subtitle": "TCP-over-WebRTC tunnel via a legal video-call room (Jitsi / Yandex Telemost / WB Stream). No public ports on the VPS — the binary joins the room as a silent participant. Client apps: Ghostlane, owenclave, olcbox.",
         "status": {
           "running": "Running",
           "stopped": "Stopped"

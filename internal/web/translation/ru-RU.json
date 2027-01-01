@@ -3897,7 +3897,7 @@
       },
       "olcrtc": {
         "title": "olcRTC",
-        "subtitle": "TCP-over-WebRTC туннель через легальную видео-комнату (Jitsi / Яндекс Телемост / WB Stream). На VPS нет публичных портов — бинарник входит в комнату как тихий участник. Клиенты: owenclave, olcbox.",
+        "subtitle": "TCP-over-WebRTC туннель через легальную видео-комнату (Jitsi / Яндекс Телемост / WB Stream). На VPS нет публичных портов — бинарник входит в комнату как тихий участник. Клиенты: Ghostlane, owenclave, olcbox.",
         "status": {
           "running": "Работает",
           "stopped": "Остановлен"
