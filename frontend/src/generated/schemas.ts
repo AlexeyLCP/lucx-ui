@@ -2690,6 +2690,10 @@ export const SCHEMAS: Record<string, unknown> = {
         "description": "IP limit for this client",
         "type": "integer"
       },
+      "login": {
+        "description": "LUCX-HOOK: wgosocks RFC 1929 login",
+        "type": "string"
+      },
       "neverLogIps": {
         "description": "NeverLogIPs keeps this client's addresses out of the panel: no live IP\nlist, no device last-IP, no IP-limit log. The IP limit can't apply to it.",
         "type": "boolean"

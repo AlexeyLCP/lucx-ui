@@ -701,6 +701,7 @@ export const EXAMPLES: Record<string, unknown> = {
     "keepAlive": 0,
     "limitHwid": 0,
     "limitIp": 0,
+    "login": "",
     "neverLogIps": false,
     "password": "",
     "preSharedKey": "",

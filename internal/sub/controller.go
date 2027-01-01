@@ -599,7 +599,7 @@ func (a *SUBController) buildSubPageData(c *gin.Context, includeLinks bool) (Pag
 	page.SubAnnounce = metadata.Announce
 	// LUCX-HOOK: AWG row on the subscription page — .conf / vpn:// downloads
 	// and body copy, same options the panel client card offers (lucx.135).
-	if a.awgEnabled {
+	if a.awgEnabled && access == service.SubConfigsAll {
 		page.SubAwgUrl = subReq.BuildAwgURL(a.subAwgPath, subId)
 	}
 	// END LUCX-HOOK
@@ -609,6 +609,9 @@ func (a *SUBController) buildSubPageData(c *gin.Context, includeLinks bool) (Pag
 		if err != nil {
 			writeSubError(c, err)
 			return PageData{}, false
+		}
+		if final != service.SubConfigsAll {
+			page.SubAwgUrl = ""
 		}
 		if final == service.SubConfigsNone || (final == service.SubConfigsHandImport && access != final) {
 			page.Result, page.LinkRemarks = []string{}, []string{}
@@ -1210,6 +1213,9 @@ func (a *SUBController) serveClashBody(c *gin.Context, rawDownload bool, legacy 
 // .conf / vpn:// body. (maybeServeSubPage was hijacking Accept: text/html
 // and showing "Информация о подписке" instead of conf — report Aleksandr.)
 func (a *SUBController) subAwgs(c *gin.Context) {
+	if !a.enforceHwid(c, hwidLinks) {
+		return
+	}
 	rawDownload := strings.EqualFold(c.Query("view"), "raw") ||
 		strings.Contains(strings.ToLower(c.GetHeader("Accept")), "text/html")
 	if !a.serveAwgBody(c, rawDownload) {

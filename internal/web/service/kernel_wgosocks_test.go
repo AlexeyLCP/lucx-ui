@@ -37,6 +37,27 @@ func TestNormalizeWgosocksSettings(t *testing.T) {
 		t.Fatal("clients must survive normalization")
 	}
 
+	kept := &model.Inbound{
+		Id: 3, Port: 51862, Protocol: model.Wgosocks,
+		Settings: `{"clients":[{"email":"u1@x","login":"alice","password":"pw","enable":true,"totalGB":10,"expiryTime":99,"limitIp":2,"neverLogIps":true}]}`,
+	}
+	s.normalizeWgosocksSettings(kept)
+	if !strings.Contains(kept.Settings, `"totalGB": 10`) && !strings.Contains(kept.Settings, `"totalGB":10`) {
+		t.Fatalf("normalize dropped shared client quota fields: %s", kept.Settings)
+	}
+	if !strings.Contains(kept.Settings, `"neverLogIps": true`) && !strings.Contains(kept.Settings, `"neverLogIps":true`) {
+		t.Fatalf("normalize dropped neverLogIps: %s", kept.Settings)
+	}
+
+	omitted := &model.Inbound{
+		Id: 4, Port: 51862, Protocol: model.Wgosocks,
+		Settings: `{"key":"k","masking":"MEDIA","maxDummy":4,"idleTimeout":300,"maxClients":16}`,
+	}
+	s.normalizeWgosocksSettings(omitted)
+	if strings.Contains(omitted.Settings, `"clients"`) {
+		t.Fatalf("omitted clients must stay omitted so PreserveOmittedClients can restore them, got %s", omitted.Settings)
+	}
+
 	// second save: minted values persist, not regenerated (Rule 0)
 	oldKey := cfg.Key
 	oldLogin := cfg.Clients[0].Login

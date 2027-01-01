@@ -693,6 +693,7 @@ export const ClientSchema = z.object({
   keepAlive: z.union([z.number().int(), z.string()]).optional(),
   limitHwid: z.number().int().optional(),
   limitIp: z.number().int(),
+  login: z.string().optional(),
   neverLogIps: z.boolean().optional(),
   password: z.string().optional(),
   preSharedKey: z.string().optional(),

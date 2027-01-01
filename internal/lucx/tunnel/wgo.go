@@ -34,6 +34,10 @@ const (
 	WgoMaskAuto  = "AUTO"
 )
 
+// WgoMediaObfuscateBytes is the Phobos MEDIA default. HydraRoute writes 0 when
+// the client conf omits the key, so MEDIA exports must pin this value.
+const WgoMediaObfuscateBytes = 16
+
 // WgoPreset is one obfuscation listener in front of a kernel WireGuard
 // inbound: its own public UDP port, XOR key and masking mode (Phobos preset).
 type WgoPreset struct {
@@ -229,6 +233,7 @@ func InstanceSection(p WgoPreset, host string) string {
 	fmt.Fprintf(&b, "idle-timeout = %d\n", p.IdleTimeout)
 	fmt.Fprintf(&b, "max-dummy = %d\n", p.MaxDummy)
 	if p.Masking == WgoMaskMedia {
+		fmt.Fprintf(&b, "obfuscate-bytes = %d\n", WgoMediaObfuscateBytes)
 		if s := strings.TrimSpace(p.MediaSsrc); s != "" {
 			fmt.Fprintf(&b, "media-ssrc = %s\n", s)
 		}

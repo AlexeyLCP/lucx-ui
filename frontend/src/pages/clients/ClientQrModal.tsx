@@ -20,7 +20,13 @@ import { HttpUtil } from '@/utils';
 import type { HappLinkResult } from '@/generated/types';
 import { HappLinkResultSchema } from '@/generated/zod';
 // LUCX-HOOK: AWG export version select
-import { awgVersionAtLeast, awgVersionCeiling, isPostQuantumLink } from '@/lib/xray/inbound-link';
+import {
+  awgVersionAtLeast,
+  awgVersionCeiling,
+  isPostQuantumLink,
+  preferPublicHost,
+  resolveShareHost,
+} from '@/lib/xray/inbound-link';
 import type { AwgVersion } from '@/lib/xray/inbound-link';
 import { LinkTags, linkMetaText, displaySubLinks } from '@/lib/xray/link-label';
 import { QrPanel } from '@/pages/inbounds/qr';
@@ -378,7 +384,12 @@ function ClientQrModalContent({
             preset,
             conf,
             link: conf ? phobosLink(conf, client.email) : '',
-            ini: conf ? clustermIni(preset, host) : '',
+            ini: conf
+              ? clustermIni(
+                  preset,
+                  resolveShareHost(ib, ib.nodeAddress ?? '', preferPublicHost(host, publicHost)),
+                )
+              : '',
           };
         }),
       )

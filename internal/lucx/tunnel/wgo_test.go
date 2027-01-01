@@ -175,6 +175,17 @@ max-dummy = 4
 	}
 }
 
+func TestInstanceSectionMediaWritesObfuscateBytes(t *testing.T) {
+	media := InstanceSection(wgoFixture().Presets[1], "1.2.3.4")
+	if !strings.Contains(media, "obfuscate-bytes = 16\n") {
+		t.Fatalf("MEDIA client instance must pin obfuscate-bytes = 16, got:\n%s", media)
+	}
+	stun := InstanceSection(wgoFixture().Presets[0], "vpn.example.com")
+	if strings.Contains(stun, "obfuscate-bytes") {
+		t.Fatalf("STUN client instance must omit obfuscate-bytes, got:\n%s", stun)
+	}
+}
+
 func TestInstanceSectionIPv6Target(t *testing.T) {
 	p := wgoFixture().Presets[0]
 	for _, host := range []string{"2001:db8::1", "[2001:db8::1]"} {

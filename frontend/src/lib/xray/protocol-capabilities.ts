@@ -161,7 +161,9 @@ export function canEnableSniffing(values: { protocol: string }): boolean {
     values.protocol !== 'anytls' &&
     values.protocol !== 'tproxy' &&
     values.protocol !== 'cover' &&
-    values.protocol !== 'gateway'
+    values.protocol !== 'gateway' &&
+    values.protocol !== 'telemt' &&
+    values.protocol !== 'wgosocks'
   );
 }
 

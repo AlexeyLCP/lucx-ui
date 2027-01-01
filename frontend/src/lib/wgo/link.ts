@@ -35,8 +35,12 @@ export function instanceSection(preset: WgoPreset, host: string): string {
     `idle-timeout = ${preset.idleTimeout}`,
     `max-dummy = ${preset.maxDummy}`,
   ];
-  if (preset.masking === 'MEDIA' && preset.mediaSsrc.trim() !== '') {
-    lines.push(`media-ssrc = ${preset.mediaSsrc.trim()}`);
+  if (preset.masking === 'MEDIA') {
+    // HydraRoute treats a missing key as 0; the Phobos MEDIA default is 16.
+    lines.push('obfuscate-bytes = 16');
+    if (preset.mediaSsrc.trim() !== '') {
+      lines.push(`media-ssrc = ${preset.mediaSsrc.trim()}`);
+    }
   }
   return lines.join('\n') + '\n';
 }
