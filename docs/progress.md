@@ -1,5 +1,20 @@
 # LucX-UI - Progress
 
+## lucx.437 - merged PRs #335, #323, #346
+
+- **#335** — AWG relay e2e checks uplink/downlink bytes via Xray `StatsService`
+  instead of grepping the asynchronous debug log.
+- **#323** — LucX audit fixes: wgo MEDIA `obfuscate-bytes = 16`, wgosocks/telemt
+  credentials and login preservation, HWID gate on `/awg/:subid`, client forms
+  and QR/sharing fixes. Follow-up: `obfuscate-bytes = 16` now also emitted by
+  the wgosocks client config renderer (Go + frontend), which PR #323 missed.
+- **#346** — post-v3.13.5 regressions: multi-node BalancerOnly/LimitHwid/
+  NeverLogIPs protobuf sync, sidecar CRUD/bulk/summary parity, Xray fail-closed
+  guards, link parsing, UI/theming, scripts/OpenAPI. Resolved conflict with
+  `c0ca3dd0f` by keeping the LucX-aware dev version parser (plus strict numeric
+  `-lucx.<N>` suffix in Go and TS); kept upstream `mutation-service` job and
+  added job-level `continue-on-error: true` to `mutation-packages`.
+
 ## lucx.437 - fix: node panel updates blocked for LucX version labels
 
 A tester on v3.13.5-lucx.436 could not update nodes from the master panel
