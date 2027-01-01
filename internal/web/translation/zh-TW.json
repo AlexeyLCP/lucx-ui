@@ -3897,7 +3897,7 @@
       },
       "olcrtc": {
         "title": "olcRTC",
-        "subtitle": "經合法視訊會議房間（Jitsi / Yandex Telemost / WB Stream）的 TCP-over-WebRTC 隧道。VPS 無需公網埠——二進位以靜默參與者加入房間。客戶端：owenclave、olcbox。",
+        "subtitle": "經合法視訊會議房間（Jitsi / Yandex Telemost / WB Stream）的 TCP-over-WebRTC 隧道。VPS 無需公網埠——二進位以靜默參與者加入房間。客戶端：Ghostlane、owenclave、olcbox。",
         "status": {
           "running": "執行中",
           "stopped": "已停止"
