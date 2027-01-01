@@ -104,8 +104,11 @@ export function wgosocksClientConf(
     `masking = ${preset.masking}`,
     'verbose = INFO',
   ];
-  if (preset.masking === 'MEDIA' && preset.mediaSsrc && preset.mediaSsrc.trim() !== '') {
-    lines.push(`media-ssrc = ${preset.mediaSsrc.trim()}`);
+  if (preset.masking === 'MEDIA') {
+    lines.push('obfuscate-bytes = 16');
+    if (preset.mediaSsrc && preset.mediaSsrc.trim() !== '') {
+      lines.push(`media-ssrc = ${preset.mediaSsrc.trim()}`);
+    }
   }
   lines.push('', '[socks5]', `login = ${login}`, `password = ${password}`);
   return lines.join('\n') + '\n';

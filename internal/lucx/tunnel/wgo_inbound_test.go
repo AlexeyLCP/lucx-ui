@@ -156,6 +156,7 @@ target = vpn.example.com:51862
 key = sk
 masking = MEDIA
 verbose = INFO
+obfuscate-bytes = 16
 media-ssrc = 305419896
 
 [socks5]

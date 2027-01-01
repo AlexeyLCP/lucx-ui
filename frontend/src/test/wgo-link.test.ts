@@ -108,6 +108,7 @@ describe('wgo link builders', () => {
         'key = sk',
         'masking = MEDIA',
         'verbose = INFO',
+        'obfuscate-bytes = 16',
         'media-ssrc = 305419896',
         '',
         '[socks5]',
@@ -122,5 +123,8 @@ describe('wgo link builders', () => {
     const link = wgosocksPhobosLink('u1', 'h', 1, 'l', 'p', { key: 'k', masking: 'NONE' });
     expect(link.startsWith('phobos://')).toBe(true);
     expect(link.endsWith('#u1')).toBe(true);
+    expect(wgosocksClientConf('h', 1, 'l', 'p', { key: 'k', masking: 'STUN' })).not.toContain(
+      'obfuscate-bytes',
+    );
   });
 });

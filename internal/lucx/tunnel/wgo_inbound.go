@@ -202,6 +202,7 @@ func WgosocksClientConf(s WgosocksSettings, port int, host string, c WgosocksCli
 	fmt.Fprintf(&b, "masking = %s\n", s.Masking)
 	fmt.Fprintf(&b, "verbose = INFO\n")
 	if s.Masking == WgoMaskMedia {
+		fmt.Fprintf(&b, "obfuscate-bytes = %d\n", WgoMediaObfuscateBytes)
 		if v := strings.TrimSpace(s.MediaSsrc); v != "" {
 			fmt.Fprintf(&b, "media-ssrc = %s\n", v)
 		}
