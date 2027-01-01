@@ -62,6 +62,7 @@ type PreviewResult = {
   applied: boolean;
   publicHost: string;
   bindIP?: string;
+  logLevel?: string;
   rows: PreviewRow[];
   ufw?: boolean;
   ufwAllow?: string[];
@@ -109,6 +110,7 @@ export default function MaskingPage() {
   const { isMobile } = useMediaQuery();
   const queryClient = useQueryClient();
   const [publicHost, setPublicHost] = useState<string | null>(null);
+  const [logLevel, setLogLevel] = useState<string | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
   const [steal, setSteal] = useState<number[]>([]);
   const [picked, setPicked] = useState(false);
@@ -175,6 +177,7 @@ export default function MaskingPage() {
     rows.find((r) => r.class === 'caddy' && r.sni)?.sni ||
     '';
   const host = publicHost ?? (preview?.publicHost || settingHost || coverHost || '');
+  const caddyLogLevel = logLevel ?? preview?.logLevel ?? 'ERROR';
 
   const behind = rows.filter((r) => r.class !== 'skip');
   const outside = rows.filter((r) => r.class === 'skip');
@@ -217,6 +220,7 @@ export default function MaskingPage() {
           inside,
           paths: Object.fromEntries(inside.map((id) => [id, paths[id] || ''])),
           publicHost: host,
+          logLevel: caddyLogLevel,
           ufw,
           hidePanel,
           sni: Object.fromEntries(
@@ -423,6 +427,16 @@ export default function MaskingPage() {
             placeholder={t('pages.masking.publicHost')}
             value={host}
             onChange={(e) => setPublicHost(e.target.value)}
+          />
+          <Typography.Paragraph type="secondary" style={{ marginTop: 12 }}>
+            {t('pages.inbounds.form.naiveLogLevel')}
+          </Typography.Paragraph>
+          <Select
+            style={{ width: 160 }}
+            value={caddyLogLevel}
+            disabled={applied}
+            onChange={(v) => setLogLevel(v)}
+            options={['ERROR', 'WARN', 'INFO', 'DEBUG'].map((v) => ({ value: v, label: v }))}
           />
         </Card>
       </Col>

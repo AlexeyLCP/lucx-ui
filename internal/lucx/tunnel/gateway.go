@@ -151,6 +151,7 @@ type GatewayConfig struct {
 	UFWWasActive bool         `json:"ufwWasActive,omitempty"`
 	HidePanel    bool         `json:"hidePanel,omitempty"`
 	PanelRoutes  []CoverRoute `json:"panelRoutes,omitempty"`
+	LogLevel     string       `json:"logLevel,omitempty"`
 }
 
 // Binds returns the gateway's listen IPs; empty = all interfaces.
@@ -191,11 +192,25 @@ func gatewayListen(port int, bindIPs []string) string {
 }
 
 func DefaultGatewayConfig() GatewayConfig {
-	return GatewayConfig{}
+	return GatewayConfig{LogLevel: gatewayDefaultLogLevel}
+}
+
+const gatewayDefaultLogLevel = "ERROR"
+
+// NormalizeGatewayLogLevel upper-cases a configured Caddy log level and falls
+// back to ERROR for empty or unknown values.
+func NormalizeGatewayLogLevel(level string) string {
+	switch l := strings.ToUpper(strings.TrimSpace(level)); l {
+	case "DEBUG", "INFO", "WARN", "ERROR":
+		return l
+	default:
+		return gatewayDefaultLogLevel
+	}
 }
 
 func (c GatewayConfig) Merge() GatewayConfig {
 	c.PublicHost = strings.ToLower(strings.TrimSpace(c.PublicHost))
+	c.LogLevel = NormalizeGatewayLogLevel(c.LogLevel)
 	if c.Routes == nil {
 		c.Routes = []GatewayRoute{}
 	}
@@ -238,6 +253,10 @@ func LocalIPv4() string {
 // RenderGatewayCaddyfile is Caddy L4 TLS SNI mux. Empty fallback = drop.
 // bindIPs set → listen IP:port on each so loopback:port stays free for backends.
 func RenderGatewayCaddyfile(listenPort int, routes []GatewayRoute, fallback string, bindIPs ...string) string {
+	return renderGatewayCaddyfile(listenPort, routes, fallback, gatewayDefaultLogLevel, bindIPs...)
+}
+
+func renderGatewayCaddyfile(listenPort int, routes []GatewayRoute, fallback, logLevel string, bindIPs ...string) string {
 	if listenPort <= 0 {
 		listenPort = gatewayDefaultPort
 	}
@@ -247,10 +266,12 @@ func RenderGatewayCaddyfile(listenPort int, routes []GatewayRoute, fallback stri
 	}
 	listen := gatewayListen(listenPort, bindIPs)
 	var b strings.Builder
-	b.WriteString("{\n\tadmin off\n\tlayer4 {\n\t\t")
+	b.WriteString("{\n\tadmin off\n")
+	writeGatewayLogBlock(&b, logLevel)
+	b.WriteString("\tlayer4 {\n\t\t")
 	b.WriteString(listen)
 	b.WriteString(" {\n")
-	// Legacy mode proxies every route over loopback — strip Chan so routes
+	// Legacy mode proxies every route over loopback - strip Chan so routes
 	// built by a newer preview never emit l4http into a file with no sites.
 	legacy := make([]GatewayRoute, len(routes))
 	for i, r := range routes {
@@ -262,23 +283,31 @@ func RenderGatewayCaddyfile(listenPort int, routes []GatewayRoute, fallback stri
 	return b.String()
 }
 
+func writeGatewayLogBlock(b *strings.Builder, logLevel string) {
+	b.WriteString("\tlog {\n\t\tlevel ")
+	b.WriteString(NormalizeGatewayLogLevel(logLevel))
+	b.WriteString("\n\t}\n")
+}
+
 // RenderUnifiedGatewayCaddyfile renders the same SNI mux plus the absorbed
 // caddy-class services as site blocks in one Caddyfile: Chan routes hand the
 // conn to a named in-process listener via `l4http` (caddylucx module in the
 // merged binary), so TLS terminates in the HTTP app with the real client IP.
 func RenderUnifiedGatewayCaddyfile(listenPort int, routes []GatewayRoute, fallbackChan string, bindIPs, sites []string, globals ...string) string {
-	return renderUnifiedGateway(listenPort, routes, fallbackChan, bindIPs, bindIPs, sites, globals...)
+	return renderUnifiedGateway(listenPort, routes, fallbackChan, bindIPs, bindIPs, sites, gatewayDefaultLogLevel, globals...)
 }
 
 // renderUnifiedGateway is RenderUnifiedGatewayCaddyfile with its own set of
 // :80 binds (the gateway IPs plus HTTPBinds).
-func renderUnifiedGateway(listenPort int, routes []GatewayRoute, fallbackChan string, bindIPs, httpBinds, sites []string, globals ...string) string {
+func renderUnifiedGateway(listenPort int, routes []GatewayRoute, fallbackChan string, bindIPs, httpBinds, sites []string, logLevel string, globals ...string) string {
 	if listenPort <= 0 {
 		listenPort = gatewayDefaultPort
 	}
 	listen := gatewayListen(listenPort, bindIPs)
 	var b strings.Builder
-	b.WriteString("{\n\tadmin off\n\tauto_https off\n\tgrace_period 1s\n\tlog {\n\t\tlevel WARN\n\t}\n\tservers {\n\t\tprotocols h1 h2\n\t}\n")
+	b.WriteString("{\n\tadmin off\n\tauto_https off\n\tgrace_period 1s\n")
+	writeGatewayLogBlock(&b, logLevel)
+	b.WriteString("\tservers {\n\t\tprotocols h1 h2\n\t}\n")
 	for _, g := range globals {
 		b.WriteString(g)
 	}

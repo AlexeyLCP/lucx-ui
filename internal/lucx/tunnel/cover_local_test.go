@@ -75,7 +75,7 @@ func TestStandaloneCoverBindsItsOwnIP(t *testing.T) {
 
 func TestGatewayPort80CoversPanelIP(t *testing.T) {
 	out := renderUnifiedGateway(443, []GatewayRoute{{SNI: "a.example.com", Chan: "cover-1"}}, "cover-1",
-		[]string{"203.0.113.5"}, []string{"203.0.113.5", "203.0.113.8"}, []string{":8443, a.example.com:8443 {\n}"})
+		[]string{"203.0.113.5"}, []string{"203.0.113.5", "203.0.113.8"}, []string{":8443, a.example.com:8443 {\n}"}, gatewayDefaultLogLevel)
 	if !strings.Contains(out, "http:// {\n\tbind 203.0.113.5 203.0.113.8\n") {
 		t.Errorf(":80 must cover the panel IP too:\n%s", out)
 	}

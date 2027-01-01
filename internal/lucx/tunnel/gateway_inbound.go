@@ -130,13 +130,13 @@ func GatewayInstanceFromInbound(ib *model.Inbound, others []*model.Inbound, secr
 		if len(binds) > 0 && len(cfg.HTTPBinds) > 0 {
 			httpBinds = CleanBinds(append(append([]string{}, binds...), cfg.HTTPBinds...))
 		}
-		conf = renderUnifiedGateway(port, routes, fallbackChan, binds, httpBinds, sites, globals...)
+		conf = renderUnifiedGateway(port, routes, fallbackChan, binds, httpBinds, sites, cfg.LogLevel, globals...)
 	} else {
 		fallback := cfg.Fallback
 		if fallback == "" {
 			fallback = CoverFallback(rows, selected)
 		}
-		conf = RenderGatewayCaddyfile(port, routes, fallback, binds...)
+		conf = renderGatewayCaddyfile(port, routes, fallback, cfg.LogLevel, binds...)
 	}
 	return Instance{
 		Core:             Gateway,

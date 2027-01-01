@@ -602,6 +602,30 @@ func TestRenderUnifiedGatewayCaddyfile_NoFallbackDrops(t *testing.T) {
 	if strings.Contains(got, "proxy 127.0.0.1:1\n") || strings.Contains(got, "proxy 127.0.0.1:1 {") {
 		t.Fatalf("empty fallback dials a dead port and caddy logs every hit:\n%s", got)
 	}
+	if !strings.Contains(got, "level ERROR") {
+		t.Fatalf("default gateway log level must be ERROR:\n%s", got)
+	}
+}
+
+func TestGatewayLogLevel(t *testing.T) {
+	if got := NormalizeGatewayLogLevel(" warn "); got != "WARN" {
+		t.Fatalf("normalize warn = %q", got)
+	}
+	if got := NormalizeGatewayLogLevel("LOUD"); got != "ERROR" {
+		t.Fatalf("invalid level = %q, want ERROR", got)
+	}
+	if got := (GatewayConfig{}).Merge().LogLevel; got != "ERROR" {
+		t.Fatalf("default merged log level = %q, want ERROR", got)
+	}
+	legacy := renderGatewayCaddyfile(443, []GatewayRoute{{SNI: "a.example.com", Dest: "127.0.0.1:8443"}}, "", "INFO", "")
+	if !strings.Contains(legacy, "level INFO") {
+		t.Fatalf("legacy render missing configured log level:\n%s", legacy)
+	}
+	unified := renderUnifiedGateway(443, []GatewayRoute{{SNI: "a.example.com", Chan: "cover-1"}}, "cover-1", nil, nil,
+		[]string{":8443, a.example.com:8443 {\n}"}, "DEBUG")
+	if !strings.Contains(unified, "level DEBUG") {
+		t.Fatalf("unified render missing configured log level:\n%s", unified)
+	}
 }
 
 func TestRenderGatewayCaddyfile_StripsChan(t *testing.T) {

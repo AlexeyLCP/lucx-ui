@@ -29,6 +29,7 @@ type GatewayApplyRequest struct {
 	Selected     []int             `json:"selected"`
 	Steal        []int             `json:"steal"`
 	PublicHost   string            `json:"publicHost"`
+	LogLevel     string            `json:"logLevel,omitempty"`
 	UFW          bool              `json:"ufw"`
 	HidePanel    bool              `json:"hidePanel"`
 	HideNaive    []int             `json:"hideNaive"`
@@ -42,6 +43,7 @@ type GatewayPreviewResult struct {
 	Applied    bool                `json:"applied"`
 	PublicHost string              `json:"publicHost"`
 	BindIP     string              `json:"bindIP"`
+	LogLevel   string              `json:"logLevel"`
 	Rows       []tunnel.PreviewRow `json:"rows"`
 	MaskedIds  []int               `json:"maskedIds,omitempty"`
 	UFW        bool                `json:"ufw"`
@@ -75,6 +77,7 @@ func (s *InboundService) GatewayPreview(gatewayID int, publicHost string) (*Gate
 		Applied:    cfg.Applied(),
 		PublicHost: publicHost,
 		BindIP:     strings.Join(binds, ", "),
+		LogLevel:   cfg.LogLevel,
 		Rows:       rows,
 		MaskedIds:  masked,
 		UFW:        cfg.UFW,
@@ -307,6 +310,9 @@ func (s *InboundService) GatewayApply(gatewayID int, req GatewayApplyRequest) er
 		snapRows = append(snapRows, *sr)
 	}
 	cfg.PublicHost = host
+	if strings.TrimSpace(req.LogLevel) != "" {
+		cfg.LogLevel = tunnel.NormalizeGatewayLogLevel(req.LogLevel)
+	}
 	cfg.BindIPs = binds
 	cfg.HTTPBinds = panelHTTPBinds(binds)
 	cfg.BindIP = ""
