@@ -1,7 +1,15 @@
 # LucX-UI - Progress
 
-## lucx.437 - merged PRs #335, #323, #346
+## lucx.437 - merged PRs #335, #323, #346 + issues #345, #320
 
+- **#345** — MRTT per-client traffic and `last_online`: `collectMrttTraffic`
+  reads the mrtt-server `passwords.json` cumulative `up_bytes`/`down_bytes`
+  counters, maps them to attached clients through `MrttPassword`, credits
+  deltas into `client_traffics`, handles counter resets and keeps routed
+  inbound totals free of client-bridge double counting.
+- **#320** — Gateway Caddy log level is configurable in `GatewayConfig`
+  (`logLevel`: `ERROR` default, `WARN`, `INFO`, `DEBUG`), rendered into both
+  legacy and unified Caddyfiles and selectable on the Masking page.
 - **#335** — AWG relay e2e checks uplink/downlink bytes via Xray `StatsService`
   instead of grepping the asynchronous debug log.
 - **#323** — LucX audit fixes: wgo MEDIA `obfuscate-bytes = 16`, wgosocks/telemt
