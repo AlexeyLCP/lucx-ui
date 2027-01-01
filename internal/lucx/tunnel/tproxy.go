@@ -117,7 +117,13 @@ func validateTproxyHostname(h string) error {
 	if h == "" {
 		return errors.New("tproxy: hostname is required")
 	}
-	if strings.ContainsAny(h, "/:?#@ ") || strings.Contains(h, "://") {
+	if len(h) > 253 || strings.HasPrefix(h, ".") || strings.HasSuffix(h, ".") || strings.Contains(h, "..") {
+		return errors.New("tproxy: hostname must be a bare lowercase DNS name")
+	}
+	for _, r := range h {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '.' || r == '-' || r == '_' {
+			continue
+		}
 		return errors.New("tproxy: hostname must be a bare lowercase DNS name")
 	}
 	return nil

@@ -9,6 +9,7 @@ package tunnel
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"reflect"
@@ -181,12 +182,15 @@ func CleanBinds(ips []string) []string {
 // or :port on all interfaces when there is none.
 func gatewayListen(port int, bindIPs []string) string {
 	binds := CleanBinds(bindIPs)
-	if len(binds) == 0 {
-		return ":" + strconv.Itoa(port)
+	addrs := make([]string, 0, len(binds))
+	for _, ip := range binds {
+		if !validGatewayBind(ip) {
+			continue
+		}
+		addrs = append(addrs, net.JoinHostPort(ip, strconv.Itoa(port)))
 	}
-	addrs := make([]string, len(binds))
-	for i, ip := range binds {
-		addrs[i] = net.JoinHostPort(ip, strconv.Itoa(port))
+	if len(addrs) == 0 {
+		return ":" + strconv.Itoa(port)
 	}
 	return strings.Join(addrs, " ")
 }
@@ -222,6 +226,104 @@ func (c GatewayConfig) Merge() GatewayConfig {
 
 func (c GatewayConfig) Applied() bool {
 	return len(c.Snapshot) > 0
+}
+
+func validGatewaySNI(s string) bool {
+	k := sniMapKey(s)
+	if k == "" || len(k) > 253 {
+		return false
+	}
+	for _, r := range k {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '.' || r == '-' || r == '_' || r == '*' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func validGatewayDest(dest string) bool {
+	d := strings.TrimSpace(dest)
+	host, port, err := net.SplitHostPort(d)
+	if err != nil || host == "" || port == "" {
+		return false
+	}
+	for _, r := range port {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	p, err := strconv.Atoi(port)
+	if err != nil || p < 1 || p > 65535 {
+		return false
+	}
+	if net.ParseIP(strings.Trim(host, "[]")) != nil {
+		return true
+	}
+	h := strings.ToLower(host)
+	if len(h) > 253 {
+		return false
+	}
+	for _, r := range h {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '.' || r == '-' || r == '_' {
+			continue
+		}
+		return false
+	}
+	return h != "" && !strings.HasPrefix(h, ".") && !strings.HasSuffix(h, ".")
+}
+
+func validGatewayChan(chanName string) bool {
+	ch := strings.TrimSpace(chanName)
+	if ch == "" || len(ch) > 128 {
+		return false
+	}
+	for _, r := range ch {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' || r == '.' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func validGatewayBind(ip string) bool {
+	return net.ParseIP(strings.TrimSpace(ip)) != nil
+}
+
+func gatewayRouteValid(r GatewayRoute) bool {
+	if s := strings.TrimSpace(r.SNI); s != "" && !validGatewaySNI(s) {
+		return false
+	}
+	if d := strings.TrimSpace(r.Dest); d != "" && !validGatewayDest(d) {
+		return false
+	}
+	if ch := strings.TrimSpace(r.Chan); ch != "" && !validGatewayChan(ch) {
+		return false
+	}
+	return true
+}
+
+// Validate rejects route, fallback and bind values that are unsafe Caddyfile tokens.
+func (c GatewayConfig) Validate() error {
+	for i, r := range c.Routes {
+		if !gatewayRouteValid(r) {
+			return fmt.Errorf("gateway: route %d has an invalid sni, dest or chan", i)
+		}
+	}
+	if f := strings.TrimSpace(c.Fallback); f != "" && !validGatewayDest(f) {
+		return errors.New("gateway: fallback must be host:port")
+	}
+	binds := CleanBinds(c.BindIPs)
+	if len(binds) == 0 {
+		binds = CleanBinds([]string{c.BindIP})
+	}
+	for _, ip := range append(binds, CleanBinds(c.HTTPBinds)...) {
+		if !validGatewayBind(ip) {
+			return fmt.Errorf("gateway: invalid bind IP %q", ip)
+		}
+	}
+	return nil
 }
 
 func sniMapKey(sni string) string {
@@ -338,8 +440,11 @@ func writeL4Mux(b *strings.Builder, routes []GatewayRoute, fallback GatewayRoute
 	seen := map[string]bool{}
 	i := 0
 	for _, r := range routes {
+		if !gatewayRouteValid(r) {
+			continue
+		}
 		k := sniMapKey(r.SNI)
-		if k == "" || (strings.TrimSpace(r.Dest) == "" && r.Chan == "") || seen[k] {
+		if k == "" || (strings.TrimSpace(r.Dest) == "" && strings.TrimSpace(r.Chan) == "") || seen[k] {
 			continue
 		}
 		seen[k] = true
@@ -350,7 +455,7 @@ func writeL4Mux(b *strings.Builder, routes []GatewayRoute, fallback GatewayRoute
 		writeL4Handler(b, r)
 		b.WriteString("\t\t\t}\n")
 	}
-	if dropFallback(fallback) {
+	if !gatewayRouteValid(fallback) || dropFallback(fallback) {
 		return
 	}
 	b.WriteString("\t\t\troute {\n")
@@ -379,12 +484,12 @@ func dropDeadChans(routes []GatewayRoute, live map[string]bool) []GatewayRoute {
 }
 
 func writeL4Handler(b *strings.Builder, r GatewayRoute) {
-	if r.Chan != "" {
-		b.WriteString("\t\t\t\tl4http " + r.Chan + "\n")
+	if ch := strings.TrimSpace(r.Chan); ch != "" && validGatewayChan(ch) {
+		b.WriteString("\t\t\t\tl4http " + ch + "\n")
 		return
 	}
 	d := strings.TrimSpace(r.Dest)
-	if d == "" {
+	if d == "" || !validGatewayDest(d) {
 		d = gatewayDropBackend
 	}
 	if r.NoProxy {

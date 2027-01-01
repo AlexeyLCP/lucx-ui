@@ -1,5 +1,15 @@
 # LucX-UI - Progress
 
+## lucx.438 - security: strict Gateway and Caddy input validation
+
+- `GatewayConfig.Validate` now rejects unsafe SNI/route/fallback/bind values;
+  the legacy and unified Caddyfile renderers skip invalid routes and sanitize
+  fallback/binds as defense in depth.
+- Gateway settings are validated on add/update, preview/apply and instance
+  rendering; invalid stored configs disable the gateway instead of rendering.
+- Caddy site hostnames for Cover/Tproxy are restricted to bare DNS names.
+- Regression tests cover invalid route/fallback/bind fields and hostnames.
+
 ## lucx.437 - merged PRs #335, #323, #346 + issues #345, #320
 
 - **#345** — MRTT per-client traffic and `last_online`: `collectMrttTraffic`

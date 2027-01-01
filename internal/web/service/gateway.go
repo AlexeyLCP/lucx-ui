@@ -59,6 +59,9 @@ func (s *InboundService) GatewayPreview(gatewayID int, publicHost string) (*Gate
 		return nil, err
 	}
 	cfg, _ := tunnel.GatewayConfigFromInbound(gw)
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
 	if publicHost == "" {
 		publicHost = tunnel.ResolveGatewayPublicHost("", cfg.PublicHost, panelPublicHost(), others)
 	}
@@ -327,6 +330,9 @@ func (s *InboundService) GatewayApply(gatewayID int, req GatewayApplyRequest) er
 	cfg.UFW = req.UFW
 	if req.UFW {
 		cfg.UFWWasActive = tunnel.UFWActive()
+	}
+	if err := cfg.Validate(); err != nil {
+		return err
 	}
 	body, err := json.Marshal(cfg)
 	if err != nil {

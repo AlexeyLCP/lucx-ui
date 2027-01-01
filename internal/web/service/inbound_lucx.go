@@ -1165,10 +1165,10 @@ func (s *InboundService) checkSingleCover(inbound *model.Inbound, ignoreId int) 
 	return nil
 }
 
-func (s *InboundService) normalizeGatewaySettings(inbound *model.Inbound) {
+func (s *InboundService) normalizeGatewaySettings(inbound *model.Inbound) error {
 	cfg, ok := tunnel.GatewayConfigFromInbound(inbound)
 	if !ok {
-		return
+		return nil
 	}
 	// The inbound drawer round-trips only {publicHost} (frontend gateway
 	// schema), while the applied state — snapshot, applied settings,
@@ -1188,14 +1188,18 @@ func (s *InboundService) normalizeGatewaySettings(inbound *model.Inbound) {
 		}
 	}
 	cfg = cfg.Merge()
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
 	if inbound.Port <= 0 {
 		inbound.Port = 443
 	}
 	body, err := json.Marshal(cfg)
 	if err != nil {
-		return
+		return err
 	}
 	inbound.Settings = string(body)
+	return nil
 }
 
 func (s *InboundService) checkSingleGateway(inbound *model.Inbound, ignoreId int) error {
@@ -1895,7 +1899,9 @@ func (s *InboundService) normalizeLucxSidecarsOnCreate(inbound *model.Inbound) e
 		}
 	}
 	if inbound.Protocol == model.Gateway {
-		s.normalizeGatewaySettings(inbound)
+		if err := s.normalizeGatewaySettings(inbound); err != nil {
+			return err
+		}
 		if err := s.checkSingleGateway(inbound, 0); err != nil {
 			return err
 		}
@@ -2022,7 +2028,9 @@ func (s *InboundService) normalizeLucxSidecarsOnUpdate(inbound, oldInbound *mode
 		}
 	}
 	if inbound.Protocol == model.Gateway {
-		s.normalizeGatewaySettings(inbound)
+		if err := s.normalizeGatewaySettings(inbound); err != nil {
+			return err
+		}
 		if err := s.checkSingleGateway(inbound, inbound.Id); err != nil {
 			return err
 		}

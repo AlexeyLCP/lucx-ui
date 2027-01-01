@@ -628,6 +628,60 @@ func TestGatewayLogLevel(t *testing.T) {
 	}
 }
 
+func TestGatewayConfigValidateRejectsInvalidFields(t *testing.T) {
+	payload := "127.0.0.1:1\n}"
+	cfg := GatewayConfig{
+		Enabled:  true,
+		Snapshot: []GatewaySnapshotRow{{InboundID: 1}},
+		Routes: []GatewayRoute{{
+			SNI:     "bench.invalid",
+			Dest:    payload,
+			NoProxy: true,
+		}},
+	}
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("GatewayConfig.Validate accepted a newline/brace route field")
+	}
+	for _, bad := range []GatewayRoute{
+		{SNI: "bench.invalid\n}", Dest: "127.0.0.1:1"},
+		{SNI: "bench.invalid", Dest: "127.0.0.1:1", Chan: "cover-1\n}"},
+		{SNI: "bench.invalid", Dest: "127.0.0.1:1; evil"},
+	} {
+		if err := (GatewayConfig{Routes: []GatewayRoute{bad}}).Validate(); err == nil {
+			t.Fatalf("malicious route accepted: %+v", bad)
+		}
+	}
+	for _, bad := range []GatewayConfig{
+		{Fallback: "127.0.0.1:1\n}"},
+		{BindIP: "127.0.0.1\n}"},
+		{BindIPs: []string{"127.0.0.1", "evil"}},
+		{HTTPBinds: []string{"127.0.0.1\n}"}},
+	} {
+		if err := bad.Validate(); err == nil {
+			t.Fatalf("malicious gateway config accepted: %+v", bad)
+		}
+	}
+	rendered := RenderGatewayCaddyfile(443, []GatewayRoute{{SNI: "bench.invalid", Dest: payload, NoProxy: true}}, "", "127.0.0.1\n}")
+	if strings.Contains(rendered, "evil") || strings.Contains(rendered, payload) {
+		t.Fatalf("renderer emitted injected Caddyfile:\n%s", rendered)
+	}
+	unified := renderUnifiedGateway(443, []GatewayRoute{{SNI: "bench.invalid", Dest: payload, NoProxy: true}}, "cover-1\n}", nil, nil, nil, "ERROR")
+	if strings.Contains(unified, "evil") || strings.Contains(unified, payload) || strings.Contains(unified, "cover-1\n") {
+		t.Fatalf("unified renderer emitted injected Caddyfile:\n%s", unified)
+	}
+}
+
+func TestValidateTproxyHostnameRejectsInvalidChars(t *testing.T) {
+	for _, bad := range []string{"shop.example.com\n}", "shop.example.com { evil", "shop example.com", "shop/example.com", "shop\"example.com"} {
+		if err := validateTproxyHostname(bad); err == nil {
+			t.Fatalf("hostname %q accepted", bad)
+		}
+	}
+	if err := validateTproxyHostname("shop.example.com"); err != nil {
+		t.Fatalf("valid hostname rejected: %v", err)
+	}
+}
+
 func TestRenderGatewayCaddyfile_StripsChan(t *testing.T) {
 	got := RenderGatewayCaddyfile(443, []GatewayRoute{
 		{SNI: "a.example.com", Dest: "127.0.0.1:8443", Chan: "naive-1"},

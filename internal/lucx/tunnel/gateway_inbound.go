@@ -48,6 +48,10 @@ func GatewayInstanceFromInbound(ib *model.Inbound, others []*model.Inbound, secr
 	if !cfg.Enabled || !cfg.Applied() {
 		return disabled, true
 	}
+	if err := cfg.Validate(); err != nil {
+		logger.Warningf("tunnel: gateway-%d disabled: %v", ib.Id, err)
+		return disabled, true
+	}
 	port := ib.Port
 	if port <= 0 {
 		port = gatewayDefaultPort

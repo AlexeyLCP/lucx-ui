@@ -29,7 +29,9 @@ func TestNormalizeGatewaySettings_PreservesAppliedStateOnDrawerEdit(t *testing.T
 
 	// The drawer edit: bare settings from the form round-trip.
 	edit := model.Inbound{Id: ib.Id, UserId: 1, Tag: "gateway-1", Enable: true, Port: 443, Protocol: model.Gateway, Settings: `{"publicHost":"mask2.example.com"}`}
-	svc.normalizeGatewaySettings(&edit)
+	if err := svc.normalizeGatewaySettings(&edit); err != nil {
+		t.Fatalf("normalizeGatewaySettings: %v", err)
+	}
 
 	var stored model.Inbound
 	if err := database.GetDB().First(&stored, ib.Id).Error; err != nil {
@@ -57,13 +59,27 @@ func TestNormalizeGatewaySettings_PreservesAppliedStateOnDrawerEdit(t *testing.T
 
 	// A payload that already carries the applied state (GatewayApply) wins.
 	reapply := model.Inbound{Id: ib.Id, UserId: 1, Tag: "gateway-1", Enable: true, Port: 443, Protocol: model.Gateway, Settings: `{"publicHost":"mask3.example.com","snapshot":[{"inboundId":12}]}`}
-	svc.normalizeGatewaySettings(&reapply)
+	if err := svc.normalizeGatewaySettings(&reapply); err != nil {
+		t.Fatalf("normalizeGatewaySettings reapply: %v", err)
+	}
 	var cfg2 tunnel.GatewayConfig
 	if json.Unmarshal([]byte(reapply.Settings), &cfg2) != nil {
 		t.Fatalf("settings unparsable: %s", reapply.Settings)
 	}
 	if len(cfg2.Snapshot) != 1 || cfg2.Snapshot[0].InboundID != 12 {
 		t.Fatalf("gateway apply state must not be second-guessed, snapshot = %+v", cfg2.Snapshot)
+	}
+}
+
+func TestNormalizeGatewaySettingsRejectsInvalidRoute(t *testing.T) {
+	_ = initTrafficTestDB(t)
+	payload := "127.0.0.1:1\\n}"
+	ib := model.Inbound{
+		UserId: 1, Tag: "gateway-1", Enable: true, Port: 443, Protocol: model.Gateway,
+		Settings: `{"enabled":true,"routes":[{"sni":"bench.invalid","dest":"` + payload + `","noProxy":true}]}`,
+	}
+	if err := (&InboundService{}).normalizeGatewaySettings(&ib); err == nil {
+		t.Fatal("invalid Gateway settings accepted")
 	}
 }
 
