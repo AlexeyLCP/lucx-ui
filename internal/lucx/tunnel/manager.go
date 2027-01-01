@@ -225,6 +225,7 @@ type Manager struct {
 	trustTunnelTraffic map[string]*trustTunnelCursor
 	anytlsTraffic      map[string]*anytlsCursor
 	sidecarDelta       map[string]*deltaCursor
+	mrttMemberDelta    map[string]map[string][2]int64
 }
 
 func (m *Manager) lockKey(key string) func() {
@@ -241,6 +242,7 @@ func newManager() *Manager {
 		trustTunnelTraffic: make(map[string]*trustTunnelCursor),
 		anytlsTraffic:      make(map[string]*anytlsCursor),
 		sidecarDelta:       make(map[string]*deltaCursor),
+		mrttMemberDelta:    make(map[string]map[string][2]int64),
 	}
 }
 
@@ -453,6 +455,7 @@ func (m *Manager) Remove(key string) {
 	m.mu.Lock()
 	mc, ok := m.cores[key]
 	delete(m.cores, key)
+	delete(m.mrttMemberDelta, key)
 	m.mu.Unlock()
 	if ok {
 		// The record is already out of the map, but a concurrent Ensure may

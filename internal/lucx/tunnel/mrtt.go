@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -269,6 +270,87 @@ func MrttPassword(secret []byte, inboundID int, email string) string {
 	mac := hmac.New(sha256.New, secret)
 	fmt.Fprintf(mac, "lucx-mrtt-pass:%d:%s", inboundID, strings.ToLower(strings.TrimSpace(email)))
 	return hex.EncodeToString(mac.Sum(nil))[:32]
+}
+
+// MrttPasswordCounter is one member's cumulative counter from the mrtt-server
+// passwords.json database (upstream server/statistics.go increments it on raw
+// datapath traffic and persists it periodically).
+type MrttPasswordCounter struct {
+	Up   int64
+	Down int64
+}
+
+// MrttMemberDelta is one member's traffic increment since the previous scrape.
+type MrttMemberDelta struct {
+	Password string
+	Up       int64
+	Down     int64
+}
+
+// ReadMrttPasswordCounters reads the per-member cumulative counters the
+// mrtt-server instance persists in <configDir>/passwords.json. A missing file
+// (process not started yet) is not an error and returns an empty map.
+func ReadMrttPasswordCounters(configDir string) (map[string]MrttPasswordCounter, error) {
+	path := filepath.Join(strings.TrimSpace(configDir), "passwords.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return map[string]MrttPasswordCounter{}, nil
+		}
+		return nil, err
+	}
+	var file struct {
+		Passwords map[string]struct {
+			UpBytes   int64 `json:"up_bytes"`
+			DownBytes int64 `json:"down_bytes"`
+		} `json:"passwords"`
+	}
+	if err := json.Unmarshal(data, &file); err != nil {
+		return nil, err
+	}
+	out := make(map[string]MrttPasswordCounter, len(file.Passwords))
+	for password, count := range file.Passwords {
+		if password == "" || count.UpBytes < 0 || count.DownBytes < 0 {
+			continue
+		}
+		out[password] = MrttPasswordCounter{Up: count.UpBytes, Down: count.DownBytes}
+	}
+	return out, nil
+}
+
+// CollectMrttMemberTraffic diffs cumulative passwords.json counters for one
+// mrtt instance. The first observation of a password establishes the
+// baseline (counters survive panel restarts), and a decrease starts a new
+// epoch credited from the fresh value.
+func (m *Manager) CollectMrttMemberTraffic(key string, counters map[string]MrttPasswordCounter) []MrttMemberDelta {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.mrttMemberDelta == nil {
+		m.mrttMemberDelta = make(map[string]map[string][2]int64)
+	}
+	prev := m.mrttMemberDelta[key]
+	if prev == nil {
+		prev = make(map[string][2]int64, len(counters))
+		m.mrttMemberDelta[key] = prev
+	}
+	next := make(map[string][2]int64, len(counters))
+	deltas := make([]MrttMemberDelta, 0)
+	for password, count := range counters {
+		next[password] = [2]int64{count.Up, count.Down}
+		old, seen := prev[password]
+		if !seen {
+			continue
+		}
+		up, down := count.Up-old[0], count.Down-old[1]
+		if up < 0 || down < 0 {
+			up, down = count.Up, count.Down
+		}
+		if up > 0 || down > 0 {
+			deltas = append(deltas, MrttMemberDelta{Password: password, Up: up, Down: down})
+		}
+	}
+	m.mrttMemberDelta[key] = next
+	return deltas
 }
 
 // mrttDesired is one upstream server/desired.go file.

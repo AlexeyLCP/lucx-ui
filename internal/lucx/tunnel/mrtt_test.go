@@ -3,6 +3,8 @@ package tunnel
 import (
 	"encoding/base64"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -171,6 +173,47 @@ func TestMrttClientURI_Envelope(t *testing.T) {
 	}
 	if !strings.HasPrefix(second, prefix) {
 		t.Fatalf("second link = %q", second)
+	}
+}
+
+func TestReadMrttPasswordCounters(t *testing.T) {
+	dir := t.TempDir()
+	got, err := ReadMrttPasswordCounters(dir)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("missing passwords.json = %v, %v; want empty map, nil", got, err)
+	}
+	body := `{"passwords":{"pw1":{"up_bytes":120,"down_bytes":340},"pw2":{"up_bytes":-1,"down_bytes":5},"":{"up_bytes":1,"down_bytes":2}}}`
+	if err := os.WriteFile(filepath.Join(dir, "passwords.json"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err = ReadMrttPasswordCounters(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got["pw1"].Up != 120 || got["pw1"].Down != 340 {
+		t.Fatalf("counters = %+v, want only valid pw1", got)
+	}
+}
+
+func TestCollectMrttMemberTrafficDeltas(t *testing.T) {
+	m := newManager()
+	first := map[string]MrttPasswordCounter{"pw1": {Up: 100, Down: 200}}
+	if deltas := m.CollectMrttMemberTraffic("mrtt-1", first); len(deltas) != 0 {
+		t.Fatalf("first scrape must establish baseline, got %+v", deltas)
+	}
+	next := map[string]MrttPasswordCounter{"pw1": {Up: 150, Down: 260}}
+	deltas := m.CollectMrttMemberTraffic("mrtt-1", next)
+	if len(deltas) != 1 || deltas[0].Password != "pw1" || deltas[0].Up != 50 || deltas[0].Down != 60 {
+		t.Fatalf("deltas = %+v, want pw1 +50/+60", deltas)
+	}
+	reset := map[string]MrttPasswordCounter{"pw1": {Up: 7, Down: 9}}
+	deltas = m.CollectMrttMemberTraffic("mrtt-1", reset)
+	if len(deltas) != 1 || deltas[0].Up != 7 || deltas[0].Down != 9 {
+		t.Fatalf("reset deltas = %+v, want fresh counters 7/9", deltas)
+	}
+	m.Remove("mrtt-1")
+	if deltas := m.CollectMrttMemberTraffic("mrtt-1", reset); len(deltas) != 0 {
+		t.Fatalf("after Remove first scrape must baseline again, got %+v", deltas)
 	}
 }
 

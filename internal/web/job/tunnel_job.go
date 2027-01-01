@@ -973,18 +973,27 @@ func (j *TunnelJob) collectAivpnTraffic() {
 	j.commitSidecarScrape("aivpn", snaps, emailsByTag, nil)
 }
 
-// collectMrttTraffic meters mrtt inbounds via /proc/<pid>/io deltas
-// (tproxy/olcRTC pattern). Per-client attribution is not separable (the TUN
-// carries all members); routed inbounds skip the scrape (policy-route bridge
-// meters inbound>>>tag).
+// collectMrttTraffic meters mrtt inbounds via /proc/<pid>/io deltas for
+// inbound totals, and reads the mrtt-server passwords.json counters for
+// per-client attribution (the core persists one up_bytes/down_bytes pair per
+// desired password every 60s). Routed inbounds skip the inbound scrape
+// (policy-route bridge meters inbound>>>tag) but still credit clients.
 func (j *TunnelJob) collectMrttTraffic() {
 	inbounds, err := j.inboundService.GetAllInbounds()
 	if err != nil {
 		logger.Warning("tunnel job: get inbounds failed:", err)
 		return
 	}
+	secret, err := j.settingService.GetSecret()
+	if err != nil {
+		logger.Warning("tunnel job: mrtt get secret failed:", err)
+	}
 	var snaps []tunnel.SidecarTraffic
 	routedTags := map[string]bool{}
+	clientByEmail := map[string]*xray.ClientTraffic{}
+	onlineEmails := make([]string, 0)
+	onlineSeen := map[string]bool{}
+	now := time.Now()
 	for _, ib := range inbounds {
 		if ib == nil || ib.Protocol != model.Mrtt || !ib.Enable || ib.NodeID != nil {
 			continue
@@ -993,12 +1002,63 @@ func (j *TunnelJob) collectMrttTraffic() {
 		if tag == "" {
 			continue
 		}
-		if cfg, ok := tunnel.MrttConfigFromInbound(ib); ok && cfg.RouteThroughXray {
+		cfg, ok := tunnel.MrttConfigFromInbound(ib)
+		if ok && cfg.RouteThroughXray {
 			routedTags[tag] = true
 		}
-		snaps = append(snaps, tunnel.GetManager().CollectMrttTraffic(tunnel.MrttKey(ib.Id), tag))
+		key := tunnel.MrttKey(ib.Id)
+		snaps = append(snaps, tunnel.GetManager().CollectMrttTraffic(key, tag))
+		if !ok || len(secret) == 0 {
+			continue
+		}
+		clients, clientErr := (&service.ClientService{}).ListForInbound(database.GetDB(), ib.Id)
+		if clientErr != nil {
+			continue
+		}
+		emailByPassword := make(map[string]string, len(clients))
+		for _, c := range clients {
+			email := strings.TrimSpace(c.Email)
+			if email == "" {
+				continue
+			}
+			emailByPassword[tunnel.MrttPassword(secret, ib.Id, email)] = email
+		}
+		counters, counterErr := tunnel.ReadMrttPasswordCounters(cfg.ResolveConfigDir())
+		if counterErr != nil || len(emailByPassword) == 0 {
+			continue
+		}
+		for _, d := range tunnel.GetManager().CollectMrttMemberTraffic(key, counters) {
+			email, attached := emailByPassword[d.Password]
+			if !attached {
+				continue
+			}
+			entry := clientByEmail[email]
+			if entry == nil {
+				entry = &xray.ClientTraffic{Email: email}
+				clientByEmail[email] = entry
+			}
+			entry.Up += d.Up
+			entry.Down += d.Down
+			if !onlineSeen[email] {
+				onlineSeen[email] = true
+				onlineEmails = append(onlineEmails, email)
+			}
+			service.RecordLiveInbound(email, tag, d.Up+d.Down, now.UnixMilli())
+		}
 	}
 	j.commitSidecarScrape("mrtt", snaps, nil, routedTags)
+	if len(clientByEmail) > 0 {
+		clientTraffics := make([]*xray.ClientTraffic, 0, len(clientByEmail))
+		for _, entry := range clientByEmail {
+			clientTraffics = append(clientTraffics, entry)
+		}
+		if _, _, err := j.inboundService.AddTraffic(nil, clientTraffics); err != nil {
+			logger.Warningf("tunnel job: add mrtt client traffic failed: %v", err)
+		}
+	}
+	if len(onlineEmails) > 0 {
+		j.inboundService.RefreshLocalOnlineClients(onlineEmails, nil)
+	}
 }
 
 // recordSidecarLive marks each online email as using the sidecar inbounds it
