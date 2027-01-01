@@ -63,6 +63,14 @@ func IsCommitSHA(s string) bool {
 // ParseDevCommit extracts the normalized commit SHA from a "dev+<hex>" build version.
 func ParseDevCommit(v string) (string, bool) {
 	s := strings.TrimSpace(v)
+	// LUCX-HOOK: fork dev builds advertise "lucx.<N>+dev+<hex>" (config.GetPanelVersion).
+	if strings.HasPrefix(s, "lucx.") {
+		marker := strings.Index(s, "+dev+")
+		if marker < 0 || !isLucxMinor(s[:marker]) {
+			return "", false
+		}
+		s = s[marker+1:]
+	}
 	if !strings.HasPrefix(s, "dev+") {
 		return "", false
 	}
@@ -71,6 +79,19 @@ func ParseDevCommit(v string) (string, bool) {
 		return "", false
 	}
 	return strings.ToLower(commit), true
+}
+
+func isLucxMinor(s string) bool {
+	rest, ok := strings.CutPrefix(s, "lucx.")
+	if !ok || rest == "" {
+		return false
+	}
+	for _, r := range rest {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // CommitsEqual matches short and full git commit SHAs by case-insensitive prefix.

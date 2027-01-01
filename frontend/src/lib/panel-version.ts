@@ -13,8 +13,14 @@ export const MIN_EXPLICIT_UPDATE_CHANNEL_VERSION = '3.4.1';
 const MAX_VERSION_PART = 2147483647;
 const COMMIT_SHA_RE = /^[0-9a-f]{7,40}$/i;
 
+function normalizeVersion(version: string): string {
+  const v = version.trim().replace(/^v/, '');
+  const lucx = v.indexOf('-lucx.');
+  return lucx >= 0 ? v.slice(0, lucx) : v;
+}
+
 function parseVersionParts(version: string): [number, number, number] | null {
-  const parts = version.trim().replace(/^v/, '').split('.');
+  const parts = normalizeVersion(version).split('.');
   if (parts.length !== 3) return null;
   const out: number[] = [];
   for (const part of parts) {
@@ -26,6 +32,14 @@ function parseVersionParts(version: string): [number, number, number] | null {
   return [out[0], out[1], out[2]];
 }
 
+function lucxMinor(version: string): number {
+  const v = version.trim().replace(/^v/, '');
+  const idx = v.indexOf('-lucx.');
+  if (idx < 0) return -1;
+  const match = /^\d+/.exec(v.slice(idx + '-lucx.'.length));
+  return match ? Number(match[0]) : 0;
+}
+
 function compareVersionParts(a: [number, number, number], b: [number, number, number]): number {
   for (let i = 0; i < 3; i++) {
     if (a[i] > b[i]) return 1;
@@ -35,7 +49,12 @@ function compareVersionParts(a: [number, number, number], b: [number, number, nu
 }
 
 export function parseDevCommit(version: string | undefined | null): string | null {
-  const s = (version || '').trim();
+  let s = (version || '').trim();
+  if (s.startsWith('lucx.')) {
+    const marker = s.indexOf('+dev+');
+    if (marker < 0 || !/^lucx\.\d+$/.test(s.slice(0, marker))) return null;
+    s = s.slice(marker + 1);
+  }
   if (!s.startsWith('dev+')) return null;
   const commit = s.slice('dev+'.length);
   return COMMIT_SHA_RE.test(commit) ? commit.toLowerCase() : null;
@@ -79,7 +98,9 @@ function isBehindWithinChannel(
   const latestParts = parseVersionParts(latest);
   const currentParts = parseVersionParts(current);
   if (!latestParts || !currentParts) return false;
-  return compareVersionParts(latestParts, currentParts) > 0;
+  const cmp = compareVersionParts(latestParts, currentParts);
+  if (cmp !== 0) return cmp > 0;
+  return lucxMinor(latest) > lucxMinor(current);
 }
 
 // Format a panel version for display. Dev builds report a "dev+<commit>"
@@ -96,10 +117,12 @@ export function formatPanelVersion(version: string | undefined | null): string {
 
 export function isPanelUpdateAvailable(latest: string, current: string): boolean {
   if (!latest || !current) return false;
+  const latestDev = parseDevCommit(latest) !== null;
+  const currentDev = parseDevCommit(current) !== null;
   // A dev+<sha> label and a release tag sit on different channels and carry no
   // order, so a node moved to the other channel is not "behind" the master's latest.
-  if (latest.trim().startsWith('dev+') !== current.trim().startsWith('dev+')) return false;
-  if (latest.trim().startsWith('dev+')) {
+  if (latestDev !== currentDev) return false;
+  if (latestDev) {
     return isBehindWithinChannel('dev', latest, current);
   }
   if (parseVersionParts(latest) && parseVersionParts(current)) {

@@ -1,5 +1,18 @@
 # LucX-UI - Progress
 
+## lucx.437 - fix: node panel updates blocked for LucX version labels
+
+A tester on v3.13.5-lucx.436 could not update nodes from the master panel
+(only manually on each node), and updating every panel did not help. Upstream
+v3.13.5 gates node updates on `supportsExplicitUpdateChannel(panelVersion)`;
+frontend `panel-version.ts` only parsed plain `X.Y.Z` and `dev+<sha>`, so LucX
+labels `3.13.5-lucx.436` and `lucx.436+dev+<sha>` classified as `unknown`:
+single/bulk update was disabled and update badges never showed. The Go parser
+already stripped `-lucx.` but did not accept the fork dev label. Parity fixed
+in `frontend/src/lib/panel-version.ts` and `internal/util/version/version.go`:
+stable `-lucx.N` suffix, fork `lucx.N+dev+<sha>` dev format, and fork minor
+comparison. Tests: `panel-version.test.ts`, `version_test.go`.
+
 ## lucx.436 - AWG module rolled back after Debian kernel upgrade (dkms 3.x parse)
 
 The AWG kernel module came back as the PREVIOUS build after a Debian kernel
