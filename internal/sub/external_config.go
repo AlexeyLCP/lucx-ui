@@ -286,7 +286,7 @@ func parsedExternalOutbound(rawLink string) json_util.RawMessage {
 // parseExternalLink parses a share link into the Xray outbound wire shape
 // (map), or nil if unsupported/invalid.
 func parseExternalLink(rawLink string) map[string]any {
-	res, err := link.ParseLink(strings.TrimSpace(rawLink))
+	res, err := link.ParseExternalLink(strings.TrimSpace(rawLink))
 	if err != nil || res == nil || res.Outbound == nil {
 		return nil
 	}

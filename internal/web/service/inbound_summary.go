@@ -29,6 +29,9 @@ func (s *InboundService) GetInboundSummaries(ctx context.Context, userID int) ([
 	if err != nil {
 		return nil, err
 	}
+	// LUCX-HOOK: share-only sidecars keep membership in client_inbounds, not settings.clients.
+	s.injectShareOnlySlimClients(db.WithContext(ctx), inbounds)
+	// END LUCX-HOOK
 	rows := make([]inboundsummary.Row, 0, len(inbounds))
 	if len(inbounds) == 0 {
 		return rows, nil
@@ -90,7 +93,12 @@ func (s *InboundService) GetInboundSummaries(ctx context.Context, userID int) ([
 				}
 			}
 			var members []inboundsummary.FoldedMembership
-			if proj != nil {
+			// LUCX-HOOK: share-only sidecars inject slim clients after loadSummaryInboundRows.
+			if shareOnlySidecar(ib.Protocol) {
+				if shareProj := parseInboundSummaryProjection(ib.Protocol, ib.Settings); shareProj != nil {
+					members = shareProj.members
+				}
+			} else if proj != nil {
 				members = proj.members
 			}
 			counts, onlineCount, next := inboundsummary.ObserveFolded(ib.Enable, members, trafficIndex.lookupFor(ib.Id), online, now.UnixMilli(), settings.expireDiff, settings.trafficDiff)
@@ -152,21 +160,25 @@ func inboundSummaryPresence(guid string) (map[string][]string, map[string][]stri
 func inboundSummaryTracksClients(protocol model.Protocol) bool {
 	switch protocol {
 	case model.VMESS, model.VLESS, model.Trojan, model.Shadowsocks, model.Hysteria, model.WireGuard,
-		model.MTProto, model.AmneziaWG, model.TUIC, model.MASQUE:
+		model.MTProto, model.AmneziaWG, model.TUIC, model.MASQUE,
+		model.AWG, model.Naive, model.Mieru, model.TrustTunnel, model.Anytls,
+		model.Olcrtc, model.Qwdtt, model.Csqtt, model.Mrtt, model.Masterdns,
+		model.Openflux, model.Tproxy, model.Wgosocks,
+		model.Telemt, model.Aivpn:
 		return true
 	default:
 		return false
 	}
 }
 
-func decodeInboundSummarySettings(settings string) ([]inboundsummary.Membership, json.RawMessage) {
+func decodeInboundSummarySettings(settings string, defaultEnabled ...bool) ([]inboundsummary.Membership, json.RawMessage) {
 	rawSettings := []byte(settings)
 	var typed struct {
 		Clients   []inboundsummary.Membership `json:"clients"`
 		Fallbacks json.RawMessage             `json:"fallbacks"`
 	}
 	// A zero entry can be null or a real object that still contributes to the total.
-	if err := json.Unmarshal(rawSettings, &typed); err == nil && !slices.Contains(typed.Clients, inboundsummary.Membership{}) {
+	if err := json.Unmarshal(rawSettings, &typed); err == nil && (len(defaultEnabled) == 0 || !defaultEnabled[0]) && !slices.Contains(typed.Clients, inboundsummary.Membership{}) {
 		return typed.Clients, typed.Fallbacks
 	}
 	// Decode ambiguous entries individually and preserve legacy enable values.
@@ -179,14 +191,14 @@ func decodeInboundSummarySettings(settings string) ([]inboundsummary.Membership,
 	}
 	members := make([]inboundsummary.Membership, 0, len(projection.Clients))
 	for _, raw := range projection.Clients {
-		if member, ok := decodeSummaryMembership(raw); ok {
+		if member, ok := decodeSummaryMembership(raw, defaultEnabled...); ok {
 			members = append(members, member)
 		}
 	}
 	return members, projection.Fallbacks
 }
 
-func decodeSummaryMembership(raw json.RawMessage) (inboundsummary.Membership, bool) {
+func decodeSummaryMembership(raw json.RawMessage, defaultEnabled ...bool) (inboundsummary.Membership, bool) {
 	// Slim settings discard non-object members; a malformed email still counts in the total.
 	if len(raw) == 0 || raw[0] != '{' {
 		return inboundsummary.Membership{}, false
@@ -199,7 +211,7 @@ func decodeSummaryMembership(raw json.RawMessage) (inboundsummary.Membership, bo
 	enabled := true
 	switch value := fields.Enabled.(type) {
 	case nil:
-		enabled = false
+		enabled = len(defaultEnabled) > 0 && defaultEnabled[0]
 	case bool:
 		enabled = value
 	case float64:
@@ -234,7 +246,8 @@ func inboundSummaryMetadata(ib *model.Inbound, proj *inboundSummaryProjection) i
 		ID: ib.Id, Remark: ib.Remark, Enable: ib.Enable, Port: ib.Port, Protocol: string(ib.Protocol),
 		Tag: ib.Tag, Listen: ib.Listen, SubSortIndex: ib.SubSortIndex,
 		TrafficReset: ib.TrafficReset, TrafficResetDay: ib.TrafficResetDay, LastResetTime: ib.LastTrafficResetTime,
-		ExcludeFromSub: ib.ExcludeFromSub, ShareAddrStrategy: ib.ShareAddrStrategy, ShareAddr: ib.ShareAddr,
+		ExcludeFromSub: ib.ExcludeFromSub, BalancerOnly: ib.BalancerOnly, // LUCX-HOOK
+		ShareAddrStrategy: ib.ShareAddrStrategy, ShareAddr: ib.ShareAddr,
 		NodeID: ib.NodeID, OriginNodeGUID: ib.OriginNodeGuid, Up: ib.Up, Down: ib.Down, Total: ib.Total,
 		ExpiryTime: ib.ExpiryTime, OnlineAttribution: "unsupported",
 	}

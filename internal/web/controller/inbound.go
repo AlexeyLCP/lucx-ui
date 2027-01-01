@@ -364,7 +364,7 @@ func (a *InboundController) getAllInboundLinks(c *gin.Context) {
 	var links []string
 	var err error
 	if inboundId > 0 {
-		links, err = a.inboundService.GetInboundLinks(resolveHost(c), user.Id, inboundId)
+		links, err = a.inboundService.GetInboundLinks(resolveHost(c), user.Id, inboundId, c.Query("email"))
 	} else {
 		links, err = a.inboundService.GetAllInboundLinks(resolveHost(c), user.Id)
 	}

@@ -76,7 +76,7 @@ func (s *InboundService) GetAllInboundLinks(host string, userId int) ([]string, 
 }
 
 // GetInboundLinks renders one of the user's inbounds the way GetAllInboundLinks renders them all.
-func (s *InboundService) GetInboundLinks(host string, userId, inboundId int) ([]string, error) {
+func (s *InboundService) GetInboundLinks(host string, userId, inboundId int, email ...string) ([]string, error) {
 	provider := subLinkProvider()
 	if provider == nil {
 		return nil, common.NewError("sub link provider not registered")
@@ -85,6 +85,9 @@ func (s *InboundService) GetInboundLinks(host string, userId, inboundId int) ([]
 	inbound := &model.Inbound{}
 	if err := db.Where("user_id = ?", userId).First(inbound, inboundId).Error; err != nil {
 		return nil, err
+	}
+	if len(email) > 0 && email[0] != "" { // LUCX-HOOK: server-rendered per-client links.
+		return provider.LinksForClient(host, inbound, email[0]), nil
 	}
 	inbounds := []*model.Inbound{inbound}
 	if err := attachClientStats(db, inbounds); err != nil {
@@ -190,7 +193,7 @@ func (s *InboundService) GetAllClientLinks(host string, email string) ([]string,
 	var fullSettingsIDs []int
 	for _, ibId := range inboundIds {
 		m := metas[ibId]
-		if m != nil && (m.Protocol == model.WireGuard || m.Protocol == model.AmneziaWG || m.Protocol == model.TUIC) {
+		if m != nil && (m.Protocol == model.WireGuard || m.Protocol == model.AmneziaWG || m.Protocol == model.AWG || m.Protocol == model.Wgosocks || m.Protocol == model.TUIC) {
 			fullSettingsIDs = append(fullSettingsIDs, ibId)
 		}
 	}

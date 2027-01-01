@@ -60,7 +60,8 @@ func (p *LinkProvider) LinksForClientInbounds(host string, inbounds []*model.Inb
 	_ = svc.loadSubscriptionHosts(inbounds)
 	baseClient := rec.ToClient()
 	for _, inbound := range inbounds {
-		if inbound.Protocol != model.WireGuard && inbound.Protocol != model.AmneziaWG && inbound.Protocol != model.TUIC {
+		if inbound.Protocol != model.WireGuard && inbound.Protocol != model.AmneziaWG && inbound.Protocol != model.TUIC &&
+			inbound.Protocol != model.AWG && inbound.Protocol != model.Wgosocks { // LUCX-HOOK: kernel AWG / wgosocks keep peer keys in settings
 			c := *baseClient
 			c.Flow = memberships[inbound.Id].FlowOverride
 			c.Password = cmp.Or(memberships[inbound.Id].Password, c.Password)

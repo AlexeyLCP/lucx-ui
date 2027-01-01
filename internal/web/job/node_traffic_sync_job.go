@@ -754,6 +754,16 @@ func (j *NodeTrafficSyncJob) syncOne(pollCtx context.Context, mgr *runtime.Manag
 			}
 		} else {
 			state.adoptionProbeFailures = 0
+			if !pending && syncCanAdopt {
+				// LUCX-HOOK: Masking Apply/Revert moves an adopted inbound's listen/port
+				// and creates a gateway host row only in the node's DB (#166).
+				moved, moveErr := j.inboundService.SnapshotHasMovedInbounds(n.Id, snap)
+				if moveErr != nil {
+					logger.Warningf("node traffic sync: moved-inbound check for %s failed: %v", n.Name, moveErr)
+				} else {
+					pending = moved
+				}
+			}
 			if pending {
 				hostCtx, hostCancel := context.WithTimeout(pollCtx, nodeTrafficSyncRequestTimeout)
 				groups, hgErr := rt.FetchHostGroups(hostCtx)
@@ -807,10 +817,9 @@ func (j *NodeTrafficSyncJob) syncOne(pollCtx context.Context, mgr *runtime.Manag
 		j.structural.set()
 	}
 	// LUCX-HOOK: a seedless node-hosted AnyTLS inbound needs one reconcile to
-	// get its authSeed; NodeNeedsAnytlsSeed is self-gating (only true while a
-	// seed is missing), so no separate dirty check is needed here.
+	// get its authSeed; the seed is kept only after the node took the push.
 	if j.inboundService.NodeNeedsAnytlsSeed(rt, n.Id) {
-		if markErr := j.nodeService.MarkNodeDirty(n.Id); markErr != nil {
+		if markErr := j.nodeService.MarkNodeDirtyIfClean(n.Id); markErr != nil {
 			logger.Warningf("node traffic sync: mark dirty for an AnyTLS seed on %s failed: %v", n.Name, markErr)
 		}
 	}

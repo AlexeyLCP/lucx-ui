@@ -170,7 +170,7 @@ func (s *ClientService) loadTunnelAllowedIPsByInbound(inboundSvc *InboundService
 			}
 			return nil, mErr
 		}
-		if m := metas[ibId]; m != nil && (m.Protocol == model.WireGuard || m.Protocol == model.AmneziaWG) {
+		if m := metas[ibId]; m != nil && (m.Protocol == model.WireGuard || m.Protocol == model.AmneziaWG || m.Protocol == model.AWG) {
 			tunnelIDs = append(tunnelIDs, ibId)
 		}
 	}

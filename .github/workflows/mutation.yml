@@ -28,6 +28,10 @@ permissions:
 jobs:
   mutation-packages:
     runs-on: ubuntu-latest
+    # Mutation is informational: a red nightly must never gate anyone. The awg
+    # leg has repeatedly killed its runner mid-run; job-level continue-on-error
+    # keeps the run green while the report and annotation stay visible.
+    continue-on-error: true
     timeout-minutes: ${{ matrix.timeout }}
     strategy:
       fail-fast: false

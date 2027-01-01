@@ -9,6 +9,7 @@ package service
 import (
 	"context"
 	"crypto/tls"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
@@ -71,24 +73,30 @@ type CsqttMemberService struct {
 	mu sync.Mutex
 }
 
-var csqttMemberSync CsqttMemberService
+var (
+	csqttMemberSync        CsqttMemberService
+	csqttMemberSyncPending atomic.Bool
+)
 
 func GetCsqttMemberService() *CsqttMemberService { return &csqttMemberSync }
 
 // TriggerCsqttMemberSync refreshes members after a committed panel mutation.
 // The periodic job remains the recovery path when the CSQTT API is unavailable.
 func TriggerCsqttMemberSync() {
-	// Fast path in the caller's goroutine: without a CSQTT inbound there is
-	// nothing to sync, and spawning a background query would race the gorm
-	// callback registry with tests that register callbacks around mutations.
-	var probe []int
-	if err := database.GetDB().Model(&model.Inbound{}).Select("id").Where("protocol = ?", model.Csqtt).Limit(1).Find(&probe).Error; err != nil || len(probe) == 0 {
+	if !csqttMemberSyncPending.CompareAndSwap(false, true) {
+		return // the periodic reconciliation is also the retry path
+	}
+	end, allowed := BeginDatabaseWork()
+	if !allowed {
+		csqttMemberSyncPending.Store(false)
 		return
 	}
 	done := database.BeginBackgroundDB()
 	common.GoRecover("csqtt-member-sync", func() {
+		defer csqttMemberSyncPending.Store(false)
+		defer end()
 		defer done()
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		ctx, cancel := databaseWorkContext(15 * time.Second)
 		defer cancel()
 		if err := GetCsqttMemberService().SyncAll(ctx); err != nil {
 			logger.Warning("csqtt members immediate sync:", err)
@@ -96,25 +104,59 @@ func TriggerCsqttMemberSync() {
 	})
 }
 
-func (s *CsqttMemberService) SyncAll(ctx context.Context) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	// LUCX-HOOK: cheap existence probe first — a panel without csqtt inbounds
-	// must not pay a whole-row scan on every client mutation.
-	var probe []int
-	if err := database.GetDB().WithContext(ctx).Model(&model.Inbound{}).Select("id").Where("protocol = ?", model.Csqtt).Limit(1).Find(&probe).Error; err != nil {
-		return err
+// hasInboundProtocol checks whether at least one inbound of protocol exists via
+// database/sql directly so background sidecar syncs return without touching
+// GORM's callback processor when the sidecar is absent (preventing races with
+// GORM callback registration/removal under -race and skipping reflection work).
+func hasInboundProtocol(ctx context.Context, protocol model.Protocol) (bool, error) {
+	db := database.GetDB()
+	if db == nil {
+		return false, nil
 	}
-	if len(probe) == 0 {
+	sqlDB, err := db.DB()
+	if err != nil {
+		return false, err
+	}
+	query := "SELECT 1 FROM inbounds WHERE protocol = ? LIMIT 1"
+	if db.Name() == database.DialectPostgres {
+		query = "SELECT 1 FROM inbounds WHERE protocol = $1 LIMIT 1"
+	}
+	var one int
+	if err := sqlDB.QueryRowContext(ctx, query, string(protocol)).Scan(&one); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+func (s *CsqttMemberService) SyncAll(ctx context.Context) error {
+	// The periodic job and mutation-triggered job share one bounded sync. Do
+	// not queue a second worker while the first is waiting for the remote API.
+	if !s.mu.TryLock() {
 		return nil
 	}
+	defer s.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+
+	// An absent sidecar must not cause a large inbound-settings read on
+	// ordinary client mutations. Only fetch settings for existing members.
+	present, err := hasInboundProtocol(ctx, model.Csqtt)
+	if err != nil || !present {
+		return err
+	}
+	db := database.GetDB().WithContext(ctx)
 	var inbounds []*model.Inbound
-	if err := database.GetDB().WithContext(ctx).Where("protocol = ?", model.Csqtt).Find(&inbounds).Error; err != nil {
+	if err := db.Where("protocol = ?", model.Csqtt).Find(&inbounds).Error; err != nil {
 		return err
 	}
 	var firstErr error
 	for _, inbound := range inbounds {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if err := s.syncInbound(ctx, inbound); err != nil {
 			logger.Warning("csqtt members: inbound", inbound.Id, "sync failed:", err)
 			if firstErr == nil {

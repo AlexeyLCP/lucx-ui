@@ -281,6 +281,13 @@ func (s *ClientService) CreateWithContext(ctx context.Context, inboundSvc *Inbou
 	// A repeated id adds nothing but another copy of the client held through the fan-out.
 	payload.InboundIds = uniqueInts(payload.InboundIds)
 	client := payload.Client
+	// LUCX-HOOK: reconcile LimitHwid from either payload.LimitHwid or client.LimitHwid,
+	// then keep client.LimitHwid=0 during inbound writes so a partial create failure
+	// leaves clients.limit_hwid untouched; stamp it onto remote create pushes only after saveErr == nil.
+	if payload.LimitHwid == 0 && client.LimitHwid != 0 {
+		payload.LimitHwid = client.LimitHwid
+	}
+	client.LimitHwid = 0
 	if strings.TrimSpace(client.Email) == "" {
 		return false, common.NewError("client email is required")
 	}
@@ -452,8 +459,21 @@ func (s *ClientService) CreateWithContext(ctx context.Context, inboundSvc *Inbou
 			Where("email = ?", client.Email).
 			Update("client_host_rule_ids", model.EncodeClientHostRuleIds(client.ClientHostRuleIds)).Error
 	}
-	if saveErr == nil && (payload.LimitHwid > 0 || (emailTaken && existing.LimitHwid != payload.LimitHwid)) {
-		saveErr = s.setClientLimitHwidByEmail(client.Email, payload.LimitHwid)
+	if saveErr != nil {
+		// LUCX-HOOK: partial re-add failure left master's existing.LimitHwid untouched;
+		// stamp it onto any already-queued remote add so the node keeps the same limit.
+		if emailTaken && existing.LimitHwid > 0 {
+			stampQueuedCreateLimitHwid(pushes, existing.LimitHwid)
+		}
+	} else {
+		if payload.LimitHwid > 0 || (emailTaken && existing.LimitHwid != payload.LimitHwid) {
+			saveErr = s.setClientLimitHwidByEmail(client.Email, payload.LimitHwid)
+		}
+		if saveErr == nil && payload.LimitHwid > 0 {
+			stampQueuedCreateLimitHwid(pushes, payload.LimitHwid)
+		} else if saveErr != nil && emailTaken && existing.LimitHwid > 0 {
+			stampQueuedCreateLimitHwid(pushes, existing.LimitHwid)
+		}
 	}
 	// LUCX-HOOK: re-persist the requested flow — validation may strip it from
 	// settings, and the update path restores from this intent.
@@ -494,7 +514,7 @@ func (s *ClientService) createMixedInboundBatches(inboundSvc *InboundService, cl
 		if add.NodeID != nil {
 			nodeID = *add.NodeID
 		}
-		if !isTunnelCreateProtocol(add.Protocol) {
+		if !lucxClientSlowPath(add.Protocol) {
 			if _, checked := eligible[nodeID]; !checked {
 				rt, push, _, err := inboundSvc.nodePushPlan(add)
 				_, remote := rt.(*runtime.Remote)
@@ -567,6 +587,12 @@ func isTunnelCreateProtocol(protocol model.Protocol) bool {
 	return protocol == model.WireGuard || protocol == model.AmneziaWG || protocol == model.AWG
 }
 
+// lucxClientSlowPath keeps share-only sidecars, LucX runtime sidecars, and tunnel
+// inbounds off the v3.13 settings-splice batch so sidecar apply hooks run cleanly.
+func lucxClientSlowPath(protocol model.Protocol) bool {
+	return isTunnelCreateProtocol(protocol) || lucxRuntimeSidecar(protocol)
+}
+
 func isCreateBatchConstraint(err error) bool {
 	var sqliteErr sqlite3.Error
 	var postgresErr interface{ SQLState() string }
@@ -601,9 +627,7 @@ func allLocalNonTunnelInbounds(ids []int) bool {
 		}
 		for _, r := range rows {
 			found++
-			// LUCX-HOOK: share-only sidecars keep clients in client_inbounds, not
-			// settings — the batched splice path would write clients[] into them.
-			if r.NodeID != nil || isTunnelCreateProtocol(r.Protocol) || shareOnlySidecar(r.Protocol) {
+			if r.NodeID != nil || lucxClientSlowPath(r.Protocol) {
 				return false
 			}
 		}
@@ -683,9 +707,7 @@ func (s *ClientService) createBatchedNonTunnel(inboundSvc *InboundService, clien
 				}
 				return fmt.Errorf("inbound %d: %w", ibId, gorm.ErrRecordNotFound)
 			}
-			// LUCX-HOOK: share-only sidecars keep clients in client_inbounds, not
-			// settings — the batched splice path would write clients[] into them.
-			if differentInboundHosts(ib.NodeID, expectedNode) || isTunnelCreateProtocol(ib.Protocol) || shareOnlySidecar(ib.Protocol) {
+			if differentInboundHosts(ib.NodeID, expectedNode) || lucxClientSlowPath(ib.Protocol) {
 				return errFallbackSlowPath
 			}
 			if batch != nil && ib.Protocol != batch.protocols[ibId] {
@@ -1502,6 +1524,14 @@ func (s *ClientService) update(inboundSvc *InboundService, id int, updated model
 	if err != nil {
 		return false, err
 	}
+	// LUCX-HOOK: reconcile LimitHwid between explicit param and updated.LimitHwid
+	// so JSON/Protobuf callers (including explicit 0 to clear) and direct Go callers
+	// both push the exact HWID limit to remote nodes.
+	if limitHwid == 0 && updated.LimitHwid != 0 {
+		limitHwid = updated.LimitHwid
+	} else {
+		updated.LimitHwid = limitHwid
+	}
 	defer watchClientChanges(clientChangeSourcePanel, existing.Email).record()
 	inboundIds, err := s.GetInboundIdsForRecord(id)
 	if err != nil {
@@ -1713,6 +1743,7 @@ func (s *ClientService) update(inboundSvc *InboundService, id int, updated model
 		}
 	}
 
+	forceNodePush := forceRuntimeSync || existing.LimitHwid != limitHwid || existing.NeverLogIPs != updated.NeverLogIPs
 	ownPasswords, err := loadInboundPasswords(database.GetDB(), id)
 	if err != nil {
 		return false, err
@@ -1789,7 +1820,7 @@ func (s *ClientService) update(inboundSvc *InboundService, id int, updated model
 		}
 		data := &model.Inbound{Id: ibId, Settings: string(settingsPayload)}
 		applies = append(applies, inboundApply{id: ibId, nodeID: inbound.NodeID, run: func() (bool, error) {
-			return s.updateInboundClient(inboundSvc, data, existing.Email, forceRuntimeSync)
+			return s.updateInboundClient(inboundSvc, data, existing.Email, forceRuntimeSync, forceNodePush)
 		}})
 	}
 	// Each apply marks only its OWN node dirty, so between the first and last
@@ -2041,8 +2072,7 @@ func (s *ClientService) updateBatchedNonTunnel(
 		for _, ibId := range inboundIds {
 			ib := inboundsByID[ibId]
 			idx := idxByID[ibId]
-			// LUCX-HOOK: share-only sidecars keep clients in client_inbounds, not settings.
-			if ib == nil || ib.NodeID != nil || ib.Protocol == model.WireGuard || ib.Protocol == model.AmneziaWG || ib.Protocol == model.AWG || shareOnlySidecar(ib.Protocol) || idx == nil || !idx.canSplice() {
+			if ib == nil || ib.NodeID != nil || lucxClientSlowPath(ib.Protocol) || idx == nil || !idx.canSplice() {
 				return errFallbackSlowPath
 			}
 			if _, found := idx.findFoldIndex(existing.Email); !found {
@@ -2224,11 +2254,12 @@ func (s *ClientService) updateBatchedNonTunnel(
 			}
 		}
 		recCols := map[string]any{
-			"reverse":    reverseStr,
-			"group_name": strings.TrimSpace(updated.Group),
-			"ad_tag":     updated.AdTag,
-			"enable":     updated.Enable,
-			"updated_at": nowMs,
+			"reverse":       reverseStr,
+			"group_name":    strings.TrimSpace(updated.Group),
+			"ad_tag":        updated.AdTag,
+			"enable":        updated.Enable,
+			"updated_at":    nowMs,
+			"never_log_ips": updated.NeverLogIPs, // LUCX-HOOK
 		}
 		if updated.ForwardedPorts != nil {
 			recCols["wg_forwarded_ports"] = updated.ForwardedPortsSpec()
@@ -2257,6 +2288,12 @@ func (s *ClientService) updateBatchedNonTunnel(
 	if txErr != nil {
 		return false, true, txErr
 	}
+	// LUCX-HOOK: enforce privacy immediately after the batched commit.
+	resetIPPrivacyCache()
+	if updated.NeverLogIPs {
+		ForgetClientIPs(updated.Email)
+	}
+	// END LUCX-HOOK
 	activePlans := make([]updateWritePlan, 0, len(plans))
 	for i := range plans {
 		wp := plans[i]
@@ -2749,8 +2786,7 @@ func (s *ClientService) attachBatchedNonTunnel(inboundSvc *InboundService, clien
 			if ib == nil {
 				return fmt.Errorf("inbound %d: %w", ibId, gorm.ErrRecordNotFound)
 			}
-			// LUCX-HOOK: share-only sidecars keep clients in client_inbounds, not settings.
-			if ib.NodeID != nil || ib.Protocol == model.WireGuard || ib.Protocol == model.AmneziaWG || ib.Protocol == model.AWG || shareOnlySidecar(ib.Protocol) {
+			if ib.NodeID != nil || lucxClientSlowPath(ib.Protocol) {
 				return errFallbackSlowPath
 			}
 		}

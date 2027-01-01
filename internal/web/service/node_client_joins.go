@@ -20,6 +20,7 @@ import (
 // and other shared values may be older here than on the node, so the push must not claim them.
 type nodeClientJoins struct {
 	nodeID int
+	db     *gorm.DB
 	// inbounds are those of the node with their bases, read when a push adds a client.
 	inbounds func() ([]*model.Inbound, error)
 	// known are the entries the node was last known to have as they are here, by email.
@@ -28,7 +29,7 @@ type nodeClientJoins struct {
 
 // joinsOfNode reads the inbounds of a node for a push outside its sync.
 func joinsOfNode(db *gorm.DB, nodeID int) *nodeClientJoins {
-	return &nodeClientJoins{nodeID: nodeID, inbounds: func() (inbounds []*model.Inbound, err error) {
+	return &nodeClientJoins{nodeID: nodeID, db: db, inbounds: func() (inbounds []*model.Inbound, err error) {
 		err = readNodeSnapshot(db, func(tx *gorm.DB) error {
 			if err := tx.Where("node_id = ?", nodeID).Find(&inbounds).Error; err != nil {
 				return err
@@ -83,9 +84,21 @@ func (j *nodeClientJoins) load() error {
 		return err
 	}
 	j.known = make(map[string][]model.Client)
+	db := j.db
+	if db == nil {
+		db = database.GetDB()
+	}
+	svc := &InboundService{}
 	for _, ib := range inbounds {
 		if ib.NodeBase == nil {
 			continue
+		}
+		// LUCX-HOOK: reconcileNode and SetInboundEnable stamp LimitHwid and
+		// NeverLogIPs via overlayNodeClientPolicy before computing NodeBase;
+		// overlay the same policy here so ClientsSinceBase and
+		// sameClientVersion agree with what the node actually holds.
+		if db != nil {
+			ib = svc.overlayNodeClientPolicy(db, ib)
 		}
 		kept, _, err := runtime.ClientsSinceBase(ib, j.nodeID)
 		if err != nil {

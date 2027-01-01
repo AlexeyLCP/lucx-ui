@@ -23,8 +23,8 @@ type GeodataAsset struct {
 var GeodataAssets = []GeodataAsset{
 	{"https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat", "geoip.dat"},
 	{"https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat", "geosite.dat"},
-	{"https://github.com/chocolate4u/Iran-v2ray-rules/releases/latest/download/geoip.dat", "geoip_IR.dat"},
-	{"https://github.com/chocolate4u/Iran-v2ray-rules/releases/latest/download/geosite.dat", "geosite_IR.dat"},
+	{"https://github.com/FDeghy/Iran-v2ray-rules/releases/latest/download/geoip.dat", "geoip_IR.dat"},
+	{"https://github.com/FDeghy/Iran-v2ray-rules/releases/latest/download/geosite.dat", "geosite_IR.dat"},
 	{"https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/latest/download/geoip.dat", "geoip_RU.dat"},
 	{"https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/latest/download/geosite.dat", "geosite_RU.dat"},
 	// RoscomVPN custom geo (RKN geoblock lists)
@@ -154,7 +154,9 @@ func PruneMissingStockGeodata(raw []byte, binFolder string) []byte {
 		}
 		url, _ := obj["url"].(string)
 		file, _ := obj["file"].(string)
-		if stockFile, stock := stockFiles[url]; stock && stockFile == file && file != "" {
+		// Normalize legacy chocolate4u Iran-v2ray-rules URLs to current FDeghy stock URLs.
+		stockURL := strings.Replace(url, "https://github.com/chocolate4u/Iran-v2ray-rules/", "https://github.com/FDeghy/Iran-v2ray-rules/", 1)
+		if stockFile, stock := stockFiles[stockURL]; stock && stockFile == file && file != "" {
 			if st, err := os.Stat(filepath.Join(binFolder, file)); err != nil || st.IsDir() || st.Size() == 0 {
 				continue
 			}

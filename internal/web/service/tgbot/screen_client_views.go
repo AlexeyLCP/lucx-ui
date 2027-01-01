@@ -174,14 +174,13 @@ func (t *Tgbot) screenClientLinks(chatID int64, email string) {
 		body += t.I18nBot("tgbot.messages.jsonURL", "URL=="+subJSON)
 	}
 	body += t.I18nBot("tgbot.messages.refreshedOn", "Time=="+time.Now().Format("2006-01-02 15:04:05"))
-	qrButton := t.btn("tgbot.buttons.qrCode", t.encodeQuery("client_qr_links "+email))
 	// LUCX-HOOK: label covers AWG .conf download + classic QR for other protos
-	qrConfButton := tu.InlineKeyboardButton(t.I18nBot("tgbot.buttons.qrCode") + " / .conf").WithCallbackData(t.encodeQuery("client_qr_links " + email))
+	qrButton := tu.InlineKeyboardButton(t.I18nBot("tgbot.buttons.qrCode") + " / .conf").WithCallbackData(t.encodeQuery("client_qr_links " + email))
 	rows := [][]telego.InlineKeyboardButton{tu.InlineKeyboardRow(qrButton)}
 	if !t.configsWithheldFrom(chatID, email) {
 		rows = [][]telego.InlineKeyboardButton{
 			tu.InlineKeyboardRow(t.btn("tgbot.buttons.individualLinks", t.encodeQuery("client_individual_links "+email))),
-			tu.InlineKeyboardRow(t.btn("tgbot.buttons.getOneConfig", t.encodeQuery("client_one_link "+email)), qrConfButton),
+			tu.InlineKeyboardRow(t.btn("tgbot.buttons.getOneConfig", t.encodeQuery("client_one_link "+email)), qrButton),
 		}
 	}
 	// The client card is admin-only; a client's own usage is already above.

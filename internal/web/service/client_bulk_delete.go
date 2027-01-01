@@ -44,8 +44,6 @@ var errBulkDeleteChanged = errors.New("client or membership changed during bulk 
 type bulkDeletePlan struct {
 	generation uint64
 	scope      *GroupBulkScope
-	// LUCX-HOOK: share-only sidecar detach needs the caller's keepTraffic.
-	keepTraffic bool
 	// Only the serialized writer advances revisions, after this request's own commits.
 	targets map[string]clientRecordVersion
 	links   map[int]map[string]string
@@ -96,6 +94,8 @@ func bulkDeleteVersion(row *model.ClientRecord) clientRecordVersion {
 }
 
 func (s *ClientService) bulkDelete(inboundSvc *InboundService, emails []string, scope *GroupBulkScope, keepTraffic bool) (BulkDeleteResult, bool, error) {
+	defer TriggerCsqttMemberSync() // LUCX-HOOK
+	defer TriggerMrttDesiredSync() // LUCX-HOOK
 	result := BulkDeleteResult{}
 	emails = trimmedUniqueEmails(emails)
 	if len(emails) == 0 {
@@ -104,7 +104,6 @@ func (s *ClientService) bulkDelete(inboundSvc *InboundService, emails []string, 
 	plan := bulkDeletePlan{
 		generation: database.ConnectionGeneration(), scope: scope,
 		targets: make(map[string]clientRecordVersion), links: make(map[int]map[string]string),
-		keepTraffic: keepTraffic,
 	}
 	skipped := make(map[string]string)
 	emailsByInbound := make(map[int][]string)
@@ -312,19 +311,6 @@ func (s *ClientService) bulkDelInboundClients(inboundSvc *InboundService, inboun
 		return fail(err)
 	}
 
-	// LUCX-HOOK: share-only sidecars keep clients in client_inbounds, not
-	// settings; rewriting the absent clients[] slice as [] would detach every
-	// sibling on the inbound. Link-table detach only; plan.finalize removes
-	// the record rows themselves.
-	if shareOnlySidecar(inbound.Protocol) {
-		if delErr := s.detachShareOnlyClient(inboundSvc, inboundID, emails, plan.keepTraffic); delErr != nil {
-			return fail(delErr)
-		}
-		res.committed = true
-		InvalidateSubData()
-		return res
-	}
-
 	var pending []model.NodePendingClientDelete
 	var removeEmails []string
 	var next map[string]*model.ClientRecord
@@ -372,9 +358,16 @@ func (s *ClientService) bulkDelInboundClients(inboundSvc *InboundService, inboun
 		if err := tx.Model(&model.Inbound{}).Where("id = ?", inboundID).Pluck("settings", &raw).Error; err != nil {
 			return err
 		}
-		inbound.Settings, removeEmails, err = bulkRemoveClientSettings(tx, inbound, raw, wanted)
-		if err != nil {
-			return err
+		// LUCX-HOOK: share-only sidecars keep clients in client_inbounds, not
+		// settings; rewriting the absent clients[] slice as [] would detach siblings.
+		if shareOnlySidecar(inbound.Protocol) {
+			inbound.Settings = raw
+			removeEmails = nil
+		} else {
+			inbound.Settings, removeEmails, err = bulkRemoveClientSettings(tx, inbound, raw, wanted)
+			if err != nil {
+				return err
+			}
 		}
 		if inbound.Settings != raw {
 			if err := commitInboundSettingsDirectWithIdx(tx, inboundID, inbound.Settings, nil); err != nil {
@@ -414,6 +407,10 @@ func (s *ClientService) bulkDelInboundClients(inboundSvc *InboundService, inboun
 	// The per-node dirty generation and pending-delete ticket protect the
 	// committed detach during delivery. Only a final delete tombstones the email.
 	if inbound.NodeID == nil {
+		if lucxRuntimeSidecar(inbound.Protocol) || isKernelWireguardInbound(inbound) { // LUCX-HOOK
+			applyBulkSidecarUnlocked(inboundSvc, inboundID, inbound.Protocol)
+			return res
+		}
 		if len(removeEmails) > 0 {
 			rt, err := inboundSvc.runtimeFor(inbound)
 			if err != nil {

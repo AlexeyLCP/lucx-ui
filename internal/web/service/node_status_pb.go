@@ -49,9 +49,22 @@ func ServerStatusToProto(s *Status) *nodepb.ServerStatus {
 		NetTrafficPktRecv:   s.NetTraffic.PktRecv,
 		PublicIpV4:          s.PublicIP.IPv4,
 		PublicIpV6:          s.PublicIP.IPv6,
-		AppStatsThreads:     s.AppStats.Threads,
-		AppStatsMem:         s.AppStats.Mem,
-		AppStatsUptime:      s.AppStats.Uptime,
+		PublicIpExtra:       append([]string(nil), s.PublicIP.Extra...),
+		Awg: &nodepb.AwgHostStatus{
+			State:          string(s.Awg.State),
+			ErrorMsg:       s.Awg.ErrorMsg,
+			Version:        s.Awg.Version,
+			ModuleLoaded:   s.Awg.ModuleLoaded,
+			ModuleAwg3:     s.Awg.ModuleAwg3,
+			ModuleAwg31:    s.Awg.ModuleAwg31,
+			Interfaces:     int32(s.Awg.Interfaces),
+			Ifnames:        append([]string(nil), s.Awg.Ifnames...),
+			RebuildRunning: s.Awg.RebuildRunning,
+			RebootNeeded:   s.Awg.RebootNeeded,
+		},
+		AppStatsThreads: s.AppStats.Threads,
+		AppStatsMem:     s.AppStats.Mem,
+		AppStatsUptime:  s.AppStats.Uptime,
 	}
 	if s.NetworkInterface != nil {
 		pb.NetworkInterface = &nodepb.NetworkTrafficSelection{
@@ -76,6 +89,89 @@ func ServerStatusToProto(s *Status) *nodepb.ServerStatus {
 		pb.Loads = append([]float64(nil), s.Loads...)
 	}
 	return pb
+}
+
+// ServerStatusFromProto decodes a typed ServerStatus wire message back into Status.
+func ServerStatusFromProto(pb *nodepb.ServerStatus) *Status {
+	if pb == nil {
+		return nil
+	}
+	s := &Status{
+		ResourceScope: pb.ResourceScope,
+		Cpu:           pb.Cpu,
+		CpuCores:      int(pb.CpuCores),
+		LogicalPro:    int(pb.LogicalPro),
+		CpuSpeedMhz:   pb.CpuSpeedMhz,
+		PanelVersion:  pb.PanelVersion,
+		PanelGuid:     pb.PanelGuid,
+		Uptime:        pb.Uptime,
+		TcpCount:      int(pb.TcpCount),
+		UdpCount:      int(pb.UdpCount),
+	}
+	s.Mem.Current = pb.MemCurrent
+	s.Mem.Total = pb.MemTotal
+	if pb.MemAvailable != nil {
+		v := *pb.MemAvailable
+		s.Mem.Available = &v
+	}
+	s.Swap.Current = pb.SwapCurrent
+	s.Swap.Total = pb.SwapTotal
+	s.Disk.Current = pb.DiskCurrent
+	s.Disk.Total = pb.DiskTotal
+	s.DiskIO.Read = pb.DiskIoRead
+	s.DiskIO.Write = pb.DiskIoWrite
+	s.DiskTraffic.Read = pb.DiskTrafficRead
+	s.DiskTraffic.Write = pb.DiskTrafficWrite
+	s.Xray.State = ProcessState(pb.XrayState)
+	s.Xray.ErrorMsg = pb.XrayErrorMsg
+	s.Xray.Version = pb.XrayVersion
+	s.AmneziaWG.Configured = pb.AmneziawgConfigured
+	s.AmneziaWG.Running = pb.AmneziawgRunning
+	s.NetIO.Up = pb.NetIoUp
+	s.NetIO.Down = pb.NetIoDown
+	s.NetIO.PktUp = pb.NetIoPktUp
+	s.NetIO.PktDown = pb.NetIoPktDown
+	s.NetTraffic.Sent = pb.NetTrafficSent
+	s.NetTraffic.Recv = pb.NetTrafficRecv
+	s.NetTraffic.PktSent = pb.NetTrafficPktSent
+	s.NetTraffic.PktRecv = pb.NetTrafficPktRecv
+	s.PublicIP.IPv4 = pb.PublicIpV4
+	s.PublicIP.IPv6 = pb.PublicIpV6
+	s.PublicIP.Extra = append([]string(nil), pb.PublicIpExtra...)
+	if pb.Awg != nil {
+		s.Awg.State = ProcessState(pb.Awg.State)
+		s.Awg.ErrorMsg = pb.Awg.ErrorMsg
+		s.Awg.Version = pb.Awg.Version
+		s.Awg.ModuleLoaded = pb.Awg.ModuleLoaded
+		s.Awg.ModuleAwg3 = pb.Awg.ModuleAwg3
+		s.Awg.ModuleAwg31 = pb.Awg.ModuleAwg31
+		s.Awg.Interfaces = int(pb.Awg.Interfaces)
+		s.Awg.Ifnames = append([]string(nil), pb.Awg.Ifnames...)
+		s.Awg.RebuildRunning = pb.Awg.RebuildRunning
+		s.Awg.RebootNeeded = pb.Awg.RebootNeeded
+	}
+	s.AppStats.Threads = pb.AppStatsThreads
+	s.AppStats.Mem = pb.AppStatsMem
+	s.AppStats.Uptime = pb.AppStatsUptime
+	if pb.NetworkInterface != nil {
+		s.NetworkInterface = &NetworkTrafficSelection{
+			Mode:      pb.NetworkInterface.Mode,
+			Name:      pb.NetworkInterface.Name,
+			Available: pb.NetworkInterface.Available,
+			Error:     pb.NetworkInterface.Error,
+		}
+	}
+	if len(pb.UnavailableMetrics) > 0 {
+		s.UnavailableMetrics = append([]string(nil), pb.UnavailableMetrics...)
+	}
+	if pb.SampleAgeMillis != nil {
+		v := *pb.SampleAgeMillis
+		s.SampleAgeMillis = &v
+	}
+	if len(pb.Loads) > 0 {
+		s.Loads = append([]float64(nil), pb.Loads...)
+	}
+	return s
 }
 
 func serverStatusTelemetryFromProto(pb *nodepb.ServerStatus, received time.Time) *model.NodeTelemetry {

@@ -13,7 +13,10 @@ import { peerConfFileName } from './helpers';
 import { infoLinkInput, tunnelInfoOutputs } from './peerLinks';
 import type { InboundInfoModalProps } from './types';
 
-type ExportOptions = Pick<InboundInfoModalProps, 'hosts' | 'nodeAddress' | 'subSettings'>;
+type ExportOptions = Pick<
+  InboundInfoModalProps,
+  'hosts' | 'nodeAddress' | 'subSettings' | 'hostAwgSupport'
+>;
 
 export async function buildInboundPeerArchive(
   id: number,
@@ -77,7 +80,7 @@ export async function buildInboundPeerArchive(
           : [];
     if (
       inbound.id !== id ||
-      (!inbound.isWireguard && !inbound.isAmneziawg) ||
+      (!inbound.isWireguard && !inbound.isAmneziawg && !inbound.isAwg) ||
       !peers.length ||
       peers.length > INBOUND_PEER_PAGE_SIZE ||
       (protocol !== undefined && protocol !== inbound.protocol) ||
@@ -95,6 +98,8 @@ export async function buildInboundPeerArchive(
         options.hosts ?? [],
         options.nodeAddress,
         options.subSettings?.publicHost,
+        0,
+        options.hostAwgSupport,
       );
     }
     const output = tunnelInfoOutputs(

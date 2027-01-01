@@ -26,7 +26,7 @@ import { useTheme } from '@/hooks/useTheme';
 
 export default function PluginManagerPage() {
   const { t } = useTranslation();
-  const { antdThemeConfig } = useTheme();
+  const { isDark, isUltra, antdThemeConfig } = useTheme();
   const [busy, setBusy] = useState(false);
   const [messageApi, messageContextHolder] = message.useMessage();
   const [linkOpen, setLinkOpen] = useState(false);
@@ -90,7 +90,7 @@ export default function PluginManagerPage() {
   return (
     <ConfigProvider theme={antdThemeConfig}>
       {messageContextHolder}
-      <Layout className="page-shell">
+      <Layout className={`plugins-page${isDark ? ' is-dark' : ''}${isUltra ? ' is-ultra' : ''}`}>
         <AppSidebar />
         <Layout className="content-shell">
           <Layout.Content id="content-layout" className="content-area">

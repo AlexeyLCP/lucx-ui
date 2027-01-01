@@ -498,10 +498,10 @@ func (j *XrayTrafficJob) Run() {
 					idleOnline = append(idleOnline, email)
 				}
 			}
-			// LUCX-HOOK: live inbound/IP tracker (lucx.342). Needs the full
-			// OnlineUser objects (source IPs); collectOnlineUsers returns
-			// emails only, so re-query the local core once per poll.
-			if onlineUsers, _, _, err := j.xrayService.GetOnlineUsersWithProcess(); err == nil {
+			// LUCX-HOOK: live inbound/IP tracker (lucx.342)
+			if onlineUsers, apiMode, ouErr := j.xrayService.GetOnlineUsers(); ouErr != nil {
+				logger.Debug("get online users from xray api failed:", ouErr)
+			} else if apiMode {
 				j.inboundService.RecordXrayLiveInbounds(onlineUsers)
 			}
 			// END LUCX-HOOK

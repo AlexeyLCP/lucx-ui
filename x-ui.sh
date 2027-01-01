@@ -623,8 +623,14 @@ ip_ssl_transaction() (
     if [[ "$action" == issue ]]; then
         [[ -z "$ipv6" ]] || domains+=(-d "$ipv6")
         # LUCX-HOOK: ACME listens on a loopback port with :80 forwarded by LucX
-        # (bin/lucx-acme.sh); without it LUCX_ACME_ARGS is empty and this is plain standalone.
-        if ! LUCX_ACME_LISTEN_PORT="$port" "$acme" --issue "${scope[@]}" "${domains[@]}" --keylength ec-256 --standalone "${IP_SSL_LISTEN_ARGS[@]}" \
+        # (bin/lucx-acme.sh); when LUCX_ACME_ARGS is set it already carries
+        # --local-address 127.0.0.1 --listen-v4 (and forwards both IPv4/IPv6 :80),
+        # so suppress IP_SSL_LISTEN_ARGS to avoid combining --listen-v6 with 127.0.0.1.
+        local -a listen_args=()
+        if [[ -z "${LUCX_ACME_ARGS[*]+x}" ]] && [[ -n "${IP_SSL_LISTEN_ARGS[*]+x}" ]]; then
+            listen_args=("${IP_SSL_LISTEN_ARGS[@]}")
+        fi
+        if ! LUCX_ACME_LISTEN_PORT="$port" "$acme" --issue "${scope[@]}" "${domains[@]}" --keylength ec-256 --standalone ${listen_args[@]+"${listen_args[@]}"} \
             --server letsencrypt --certificate-profile shortlived --days 6 --httpport "$port" ${LUCX_ACME_ARGS[@]+"${LUCX_ACME_ARGS[@]}"} --force; then
             printf 'IP certificate issuance failed. Check external port 80 on each selected address.\n' >&2
             return 1
@@ -751,6 +757,13 @@ acme_listen_flag() {
     fi
 }
 
+# LUCX-HOOK: ACME helper must sit above the SSL-test source cutoff at "# check root".
+LUCX_ACME_ARGS=()
+lucx_acme_available() {
+    [[ -f "${xui_folder}/bin/lucx-acme.sh" ]] && source "${xui_folder}/bin/lucx-acme.sh"
+}
+# END LUCX-HOOK
+
 # check root
 [[ $EUID -ne 0 ]] && LOGE "ERROR: You must be root to run this script! \n" && exit 1
 
@@ -781,12 +794,6 @@ if [[ "${running_in_docker}" == "true" ]]; then
 else
     xui_folder="${XUI_MAIN_FOLDER:=/usr/local/x-ui}"
 fi
-# LUCX-HOOK: ACME HTTP-01 on a loopback port, :80 forwarded by LucX (bin/lucx-acme.sh)
-LUCX_ACME_ARGS=()
-lucx_acme_available() {
-    [[ -f "${xui_folder}/bin/lucx-acme.sh" ]] && source "${xui_folder}/bin/lucx-acme.sh"
-}
-# END LUCX-HOOK
 xui_service="${XUI_SERVICE:=/etc/systemd/system}"
 ufw_rules_folder="/etc/ufw"
 log_folder="${XUI_LOG_FOLDER:=/var/log/x-ui}"
@@ -1008,8 +1015,8 @@ uninstall() {
         rm /etc/init.d/x-ui -f
     else
         if [[ -e /etc/systemd/system/3x-ui-pg-maintenance.timer || -e /etc/systemd/system/3x-ui-pg-maintenance.service ]]; then
-            if [[ -f /usr/local/x-ui/scripts/install-postgres-maintenance.sh ]]; then
-                bash /usr/local/x-ui/scripts/install-postgres-maintenance.sh --uninstall || return 1
+            if [[ -f "${xui_folder}/scripts/install-postgres-maintenance.sh" ]]; then
+                bash "${xui_folder}/scripts/install-postgres-maintenance.sh" --uninstall || return 1
             else
                 echo "Remove PostgreSQL maintenance with its host installer before uninstalling x-ui." >&2
                 return 1
@@ -2470,6 +2477,9 @@ ssl_cert_issue_main() {
                 echo "$domains"
                 read -rp "Please enter a domain from the list to renew the SSL certificate: " domain
                 if [[ -n "$domain" ]] && printf '%s\n' "$domains" | grep -Fxq -- "$domain"; then
+                    # LUCX-HOOK: adopt a plain :80 cert into the forwarded scheme before renewing
+                    lucx_acme_available && lucx_acme_migrate
+                    # END LUCX-HOOK
                     if [[ "$domain" == ip && -f /root/cert/ip/.xui-ip-ssl/current/config ]]; then
                         if ip_ssl_scheduled /root/cert/ip renew-force; then
                             LOGI "IP certificate renewed."
@@ -2477,9 +2487,6 @@ ssl_cert_issue_main() {
                             LOGE "IP certificate renewal failed."
                         fi
                     else
-                        # LUCX-HOOK: adopt a plain :80 cert into the forwarded scheme before renewing
-                        lucx_acme_available && lucx_acme_migrate
-                        # END LUCX-HOOK
                         ~/.acme.sh/acme.sh --renew -d "${domain}" --force
                         LOGI "Certificate forcefully renewed for domain: $domain"
                     fi

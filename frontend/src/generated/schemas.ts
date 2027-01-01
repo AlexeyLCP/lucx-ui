@@ -4695,7 +4695,7 @@ export const SCHEMAS: Record<string, unknown> = {
     "description": "Inbound represents an Xray inbound configuration with traffic statistics and settings.",
     "properties": {
       "balancerOnly": {
-        "description": "LUCX-HOOK: omitempty keeps BalancerOnly out of the JSON hash when false\n(move digests match v3.13.0 nodes).\nWhether to expose this inbound only as a subscription-balancer member",
+        "description": "Whether to expose this inbound only as a subscription-balancer member",
         "example": false,
         "type": "boolean"
       },
@@ -4879,6 +4879,7 @@ export const SCHEMAS: Record<string, unknown> = {
       }
     },
     "required": [
+      "balancerOnly",
       "clientStats",
       "disableFlow",
       "down",
@@ -5361,6 +5362,10 @@ export const SCHEMAS: Record<string, unknown> = {
   "InboundSummaryRow": {
     "description": "InboundSummaryRow is independent of the full inbound settings model.\nOnline is nil when an observation is not available or complete.",
     "properties": {
+      "balancerOnly": {
+        "description": "LUCX-HOOK",
+        "type": "boolean"
+      },
       "counts": {
         "$ref": "#/components/schemas/InboundSummaryCounts"
       },
@@ -5489,6 +5494,7 @@ export const SCHEMAS: Record<string, unknown> = {
       }
     },
     "required": [
+      "balancerOnly",
       "counts",
       "down",
       "enable",
@@ -7901,6 +7907,49 @@ export const SCHEMAS: Record<string, unknown> = {
       "protocol",
       "remark",
       "tag"
+    ],
+    "type": "object"
+  },
+  "RoutingClientSuggestion": {
+    "description": "LUCX-HOOK: routing rules can match AWG/WG tunnel addresses and Naive inbound\ntags as well as Xray users. Only the fields needed to build those options\nare exposed, using the same bounded search as the upstream email picker.",
+    "properties": {
+      "allowedIPs": {
+        "example": "10.8.0.2/32",
+        "type": "string"
+      },
+      "email": {
+        "example": "alice@example.com",
+        "type": "string"
+      },
+      "inboundIds": {
+        "example": [
+          3,
+          5
+        ],
+        "items": {
+          "type": "integer"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "allowedIPs",
+      "email",
+      "inboundIds"
+    ],
+    "type": "object"
+  },
+  "RoutingClientSuggestions": {
+    "properties": {
+      "clients": {
+        "items": {
+          "$ref": "#/components/schemas/RoutingClientSuggestion"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "clients"
     ],
     "type": "object"
   },

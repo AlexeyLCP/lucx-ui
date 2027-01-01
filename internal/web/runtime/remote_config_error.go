@@ -104,15 +104,21 @@ func inboundConfigAPIError(method, path string, env *envelope) error {
 				reason = wirecodec.InboundFallbackInvalid
 			case msg == "request body failed validation":
 				reason = wirecodec.InboundValidationFailed
-			case strings.Contains(msg, "record not found"):
-				// LUCX-HOOK: stale inbound id — carry the node's reason in the
-				// text so the update push can retry with a refetched id.
-				return fmt.Errorf("%s %s: %s: record not found: %w", method, path, string(reason), reason)
 			}
 		}
 	}
-	return fmt.Errorf("%s %s: %s: %w", method, path, string(reason), reason)
+	err := fmt.Errorf("%s %s: %s: %w", method, path, string(reason), reason)
+	// LUCX-HOOK: preserve "record not found" so postUpdate can refetch a stale remote ID (lucx.283).
+	if reason == wirecodec.InboundApplyFailed && strings.Contains(msg, "record not found") {
+		return remoteNotFoundWrap{err: err}
+	}
+	return err
 }
+
+type remoteNotFoundWrap struct{ err error }
+
+func (e remoteNotFoundWrap) Error() string   { return e.err.Error() }
+func (e remoteNotFoundWrap) Unwrap() []error { return []error{e.err, errRemoteInboundNotFound} }
 
 // refusedFallbacks is empty for a node that does not tell which rules it refused.
 func refusedFallbacks(env *envelope) wirecodec.RefusedFallbacks {

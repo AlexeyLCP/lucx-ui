@@ -65,11 +65,15 @@ func mergeNodeClientIpAttribution(db *gorm.DB, reporter *model.Node, guid string
 	if guid == "" || len(perEmail) == 0 {
 		return nil
 	}
+	neverLog := NeverLogIPEmails()
 	emails := make([]string, 0, len(perEmail))
 	for email := range perEmail {
-		if email != "" {
+		if email != "" && !neverLog[email] {
 			emails = append(emails, email)
 		}
+	}
+	if len(emails) == 0 {
+		return nil
 	}
 	sort.Strings(emails)
 
@@ -262,10 +266,11 @@ func (s *InboundService) GetClientIpsByGuid() (map[string]map[string][]model.Cli
 	if err := db.Find(&rows).Error; err != nil {
 		return nil, err
 	}
+	neverLog := NeverLogIPEmails()
 	cutoff := time.Now().Unix() - clientIpStaleAfterSeconds
 	out := make(map[string]map[string][]model.ClientIpEntry)
 	for _, row := range rows {
-		if row.NodeGuid == "" || row.Email == "" || row.Ips == "" {
+		if row.NodeGuid == "" || row.Email == "" || row.Ips == "" || neverLog[row.Email] {
 			continue
 		}
 		var entries []model.ClientIpEntry
@@ -289,6 +294,9 @@ func (s *InboundService) GetClientIpsByGuid() (map[string]map[string][]model.Cli
 // guid that most recently observed it (within the stale window). Used to label
 // each IP in the panel with the node it is connecting to.
 func (s *InboundService) GetClientIpNodeAttribution(email string) (map[string]string, error) {
+	if ClientNeverLogsIPs(email) {
+		return map[string]string{}, nil
+	}
 	db := database.GetDB()
 	var rows []model.NodeClientIp
 	if err := db.Where("email = ?", email).Find(&rows).Error; err != nil {
@@ -331,6 +339,9 @@ type ClientIpInfo struct {
 // the per-node attribution table. Local IPs (and any IP without attribution)
 // carry an empty Node.
 func (s *InboundService) GetClientIpsWithNodes(email string) ([]ClientIpInfo, error) {
+	if ClientNeverLogsIPs(email) {
+		return []ClientIpInfo{}, nil
+	}
 	raw, err := s.GetInboundClientIps(email)
 	if err != nil || raw == "" {
 		// Record-not-found (or empty) is "no IPs", not an error for the UI.

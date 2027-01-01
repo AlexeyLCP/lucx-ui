@@ -54,6 +54,18 @@ func inboundKeys(ib *model.Inbound) (keys []string, clientless bool) {
 			keys = append(keys, credential)
 		}
 	}
+	// LUCX-HOOK: HMAC-derived-credential sidecars (Naive, Mieru, TrustTunnel,
+	// AnyTLS, mrtt) store no raw per-client credential on the inbound row, so
+	// rosterCredential is empty for every client. Fall back to normalized
+	// client emails only when raw credentials yielded zero keys, leaving all
+	// upstream protocols untouched.
+	if len(keys) == 0 {
+		for _, c := range clients {
+			if email := strings.ToLower(strings.TrimSpace(c.Email)); email != "" {
+				keys = append(keys, "email:"+email)
+			}
+		}
+	}
 	return keys, false
 }
 

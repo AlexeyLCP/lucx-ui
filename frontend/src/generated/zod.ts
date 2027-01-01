@@ -1186,7 +1186,7 @@ export const HwidSlotStatusSchema = z.object({
 export type HwidSlotStatus = z.infer<typeof HwidSlotStatusSchema>;
 
 export const InboundSchema = z.object({
-  balancerOnly: z.boolean().optional(),
+  balancerOnly: z.boolean(),
   clientStats: z.array(z.lazy(() => ClientTrafficSchema)),
   disableFlow: z.boolean(),
   down: z.number().int(),
@@ -1345,6 +1345,7 @@ export const InboundSummaryFallbackDefaultsSchema = z.object({
 export type InboundSummaryFallbackDefaults = z.infer<typeof InboundSummaryFallbackDefaultsSchema>;
 
 export const InboundSummaryRowSchema = z.object({
+  balancerOnly: z.boolean(),
   counts: z.lazy(() => InboundSummaryCountsSchema),
   down: z.number().int(),
   enable: z.boolean(),
@@ -1947,6 +1948,18 @@ export const RemoteInboundOptionSchema = z.object({
   tag: z.string(),
 });
 export type RemoteInboundOption = z.infer<typeof RemoteInboundOptionSchema>;
+
+export const RoutingClientSuggestionSchema = z.object({
+  allowedIPs: z.string(),
+  email: z.string(),
+  inboundIds: z.array(z.number().int()),
+});
+export type RoutingClientSuggestion = z.infer<typeof RoutingClientSuggestionSchema>;
+
+export const RoutingClientSuggestionsSchema = z.object({
+  clients: z.array(z.lazy(() => RoutingClientSuggestionSchema)),
+});
+export type RoutingClientSuggestions = z.infer<typeof RoutingClientSuggestionsSchema>;
 
 export const ServerSettingsSchema = z.object({
   clientAllowedIPs: z.string().optional(),

@@ -180,6 +180,11 @@ func nestsWithin(v any, depth int) bool {
 }
 
 func parseLinkByScheme(link string, inflateBudget *int) (*ParseResult, error) {
+	if scheme, rest, ok := strings.Cut(link, "://"); ok {
+		if lower := strings.ToLower(scheme); lower != scheme {
+			link = lower + "://" + rest
+		}
+	}
 	switch {
 	case strings.HasPrefix(link, "vmess://"):
 		return parseVmess(link)
@@ -193,95 +198,10 @@ func parseLinkByScheme(link string, inflateBudget *int) (*ParseResult, error) {
 		return parseHysteria2(link)
 	case strings.HasPrefix(link, "wireguard://"), strings.HasPrefix(link, "wg://"):
 		return parseWireguard(link)
-	case strings.HasPrefix(link, "qwdtt://"), strings.HasPrefix(link, "wdtt://"):
-		return opaqueShareLink(link, "qwdtt")
-	case strings.HasPrefix(link, "csqtt://"):
-		return opaqueShareLink(link, "csqtt")
-	case strings.HasPrefix(link, "olcrtc://"):
-		return opaqueShareLink(link, "olcrtc")
-	// LUCX-HOOK: openflux was unparseable, so external-subscription openflux
-	// links were dropped from the JSON subscription.
-	case strings.HasPrefix(link, "openflux://"):
-		return opaqueShareLink(link, "openflux")
-	// LUCX-HOOK: accept remaining LucX sidecar, DNS-tunnel, TURN/WebRTC and
-	// standard proxy share-link schemes so external links validate consistently.
-	case strings.HasPrefix(link, "mierus://"), strings.HasPrefix(link, "mieru://"):
-		return opaqueShareLink(link, "mieru")
-	case strings.HasPrefix(link, "tt://"), strings.HasPrefix(link, "trusttunnel://"):
-		return opaqueShareLink(link, "trusttunnel")
-	case strings.HasPrefix(link, "naive://"), strings.HasPrefix(link, "naive+https://"), strings.HasPrefix(link, "naive+quic://"):
-		return opaqueShareLink(link, "naive")
-	case strings.HasPrefix(link, "anytls://"):
-		return opaqueShareLink(link, "anytls")
-	case strings.HasPrefix(link, "tuic://"):
-		return opaqueShareLink(link, "tuic")
-	case strings.HasPrefix(link, "awg://"), strings.HasPrefix(link, "amneziawg://"):
-		return opaqueShareLink(link, "amneziawg")
-	case strings.HasPrefix(link, "snolc://"):
-		return opaqueShareLink(link, "olcrtc")
-	case strings.HasPrefix(link, "mrtt://"):
-		return opaqueShareLink(link, "mrtt")
-	case strings.HasPrefix(link, "freeturn://"):
-		return opaqueShareLink(link, "freeturn")
-	case strings.HasPrefix(link, "turnable://"):
-		return opaqueShareLink(link, "turnable")
 	case strings.HasPrefix(link, "masque://"):
 		return parseMasque(link)
-	case strings.HasPrefix(link, "dnst://"):
-		return opaqueShareLink(link, "dnst")
-	case strings.HasPrefix(link, "vaydns://"):
-		return opaqueShareLink(link, "vaydns")
-	case strings.HasPrefix(link, "dnstt://"):
-		return opaqueShareLink(link, "dnstt")
-	case strings.HasPrefix(link, "slipnet://"), strings.HasPrefix(link, "slipstream://"):
-		return opaqueShareLink(link, "slipstream")
-	case strings.HasPrefix(link, "masterdns://"):
-		return opaqueShareLink(link, "masterdns")
-	case strings.HasPrefix(link, "stormdns://"):
-		return opaqueShareLink(link, "stormdns")
-	case strings.HasPrefix(link, "cottendns://"):
-		return opaqueShareLink(link, "cottendns")
-	case strings.HasPrefix(link, "soar://"):
-		return opaqueShareLink(link, "soar")
-	case strings.HasPrefix(link, "phobos://"):
-		return opaqueShareLink(link, "phobos")
-	case strings.HasPrefix(link, "aivpn://"):
-		return opaqueShareLink(link, "aivpn")
-	case strings.HasPrefix(link, "tg://"), strings.HasPrefix(link, "mtproto://"):
-		return opaqueShareLink(link, "mtproto")
-	case strings.HasPrefix(link, "tproxy://"):
-		return opaqueShareLink(link, "tproxy")
-	case strings.HasPrefix(link, "hysteria://"):
-		return opaqueShareLink(link, "hysteria")
-	case strings.HasPrefix(link, "ssr://"):
-		return opaqueShareLink(link, "ssr")
-	case strings.HasPrefix(link, "juicity://"):
-		return opaqueShareLink(link, "juicity")
-	case strings.HasPrefix(link, "shadowtls://"):
-		return opaqueShareLink(link, "shadowtls")
-	case strings.HasPrefix(link, "snell://"):
-		return opaqueShareLink(link, "snell")
-	case strings.HasPrefix(link, "ssh://"):
-		return opaqueShareLink(link, "ssh")
-	case strings.HasPrefix(link, "sstp://"):
-		return opaqueShareLink(link, "sstp")
-	case strings.HasPrefix(link, "brook://"):
-		return opaqueShareLink(link, "brook")
-	case strings.HasPrefix(link, "gost://"):
-		return opaqueShareLink(link, "gost")
-	case strings.HasPrefix(link, "wireturn://"), strings.HasPrefix(link, "wt://"):
-		return opaqueShareLink(link, "wireturn")
-	case strings.HasPrefix(link, "yptun://"):
-		return opaqueShareLink(link, "yptun")
-	case strings.HasPrefix(link, "rawline://"):
-		return opaqueShareLink(link, "rawline")
-	case strings.HasPrefix(link, "json://"):
-		return opaqueShareLink(link, "json")
-	case strings.HasPrefix(link, "throne://add/"):
-		if strings.TrimSpace(strings.TrimPrefix(link, "throne://add/")) == "" {
-			return nil, fmt.Errorf("empty throne link")
-		}
-		return opaqueShareLink(link, "throne")
+	case strings.HasPrefix(link, "awg://"), strings.HasPrefix(link, "amneziawg://"):
+		return parseAmneziaWGURL(link) // LUCX-HOOK
 	case strings.HasPrefix(link, "vpn://"):
 		return parseAmneziaVPN(link, inflateBudget)
 	default:
@@ -931,6 +851,59 @@ func keyParam(p url.Values, keys ...string) string {
 }
 
 // --- amneziawg (vpn://) ---
+
+// LUCX-HOOK: LucX's AWG client links use a URL with the client private key in
+// userinfo. Normalize its known fields through the same parser as vpn://.
+func parseAmneziaWGURL(link string) (*ParseResult, error) {
+	u, remark, err := parseShareURL(link)
+	if err != nil {
+		return nil, err
+	}
+	params := u.Query()
+	if u.User == nil || u.User.Username() == "" || u.Hostname() == "" || u.Port() == "" || params.Get("publickey") == "" || params.Get("address") == "" {
+		return nil, fmt.Errorf("amneziawg link lacks private key, public key, address or endpoint")
+	}
+	var conf strings.Builder
+	write := func(key, value string) error {
+		if value == "" {
+			return nil
+		}
+		if strings.ContainsAny(value, "\r\n") {
+			return fmt.Errorf("invalid amneziawg %s", key)
+		}
+		fmt.Fprintf(&conf, "%s = %s\n", key, value)
+		return nil
+	}
+	conf.WriteString("[Interface]\n")
+	if err := write("privatekey", u.User.Username()); err != nil {
+		return nil, err
+	}
+	for _, key := range []string{"address", "dns", "mtu", "jc", "jmin", "jmax", "s1", "s2", "s3", "s4", "h1", "h2", "h3", "h4", "i1", "i2", "i3", "i4", "i5", "headerprotectionkey", "contentpaddingaddition", "rekeyaftertime", "rekeytimeout", "rejectaftertime", "keepalivetimeout", "maxhandshakeattempts", "randomtrailers", "disablecookies"} {
+		val := params.Get(key)
+		// LucX AWG 3.1 URIs encode these flags as "true", while awg .conf parse_bool expects "on".
+		if (key == "randomtrailers" || key == "disablecookies") && strings.EqualFold(val, "true") {
+			val = "on"
+		}
+		if err := write(key, val); err != nil {
+			return nil, err
+		}
+	}
+	conf.WriteString("[Peer]\n")
+	if err := write("endpoint", u.Host); err != nil {
+		return nil, err
+	}
+	for _, key := range []string{"publickey", "presharedkey", "allowedips"} {
+		if err := write(key, params.Get(key)); err != nil {
+			return nil, err
+		}
+	}
+	if err := write("persistentkeepalive", params.Get("keepalive")); err != nil {
+		return nil, err
+	}
+	return amneziaWGOutboundFromConf(conf.String(), remark)
+}
+
+// END LUCX-HOOK
 
 // maxAmneziaVPNPayload bounds the inflated AmneziaVPN key; a real one is a few KiB.
 const maxAmneziaVPNPayload = 1 << 20

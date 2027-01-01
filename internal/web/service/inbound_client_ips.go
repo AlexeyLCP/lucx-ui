@@ -23,7 +23,20 @@ func (s *InboundService) GetAllInboundClientIps() ([]model.InboundClientIps, err
 	db := database.GetDB()
 	var ips []model.InboundClientIps
 	err := db.Model(&model.InboundClientIps{}).Find(&ips).Error
-	return ips, err
+	if err != nil {
+		return ips, err
+	}
+	if neverLog := NeverLogIPEmails(); len(neverLog) > 0 && len(ips) > 0 {
+		filtered := make([]model.InboundClientIps, 0, len(ips))
+		for _, row := range ips {
+			if neverLog[row.ClientEmail] {
+				continue
+			}
+			filtered = append(filtered, row)
+		}
+		return filtered, nil
+	}
+	return ips, nil
 }
 
 // nodeHostedEmails is every client one node serves, its descendants' included.
@@ -86,6 +99,20 @@ func (s *InboundService) MergeInboundClientIps(incomingIps []model.InboundClient
 }
 
 func mergeInboundClientIps(db *gorm.DB, reporter *model.Node, scope *flatNodeIPScope, incomingIps []model.InboundClientIps) error {
+	// LUCX-HOOK: never store or merge IPs synced from nodes for NeverLogIPs clients.
+	if neverLog := NeverLogIPEmails(); len(neverLog) > 0 && len(incomingIps) > 0 {
+		filtered := make([]model.InboundClientIps, 0, len(incomingIps))
+		for _, row := range incomingIps {
+			if neverLog[row.ClientEmail] {
+				continue
+			}
+			filtered = append(filtered, row)
+		}
+		incomingIps = filtered
+		if len(incomingIps) == 0 {
+			return nil
+		}
+	}
 	now := time.Now().Unix()
 	cutoff := now - clientIpStaleAfterSeconds
 
@@ -316,6 +343,9 @@ func lockFlatClientIPRows(tx *gorm.DB, emails []string) ([]int, error) {
 }
 
 func (s *InboundService) GetInboundClientIps(clientEmail string) (string, error) {
+	if ClientNeverLogsIPs(clientEmail) {
+		return "", nil
+	}
 	db := database.GetDB()
 	InboundClientIps := &model.InboundClientIps{}
 	err := db.Model(model.InboundClientIps{}).Where("client_email = ?", clientEmail).First(InboundClientIps).Error

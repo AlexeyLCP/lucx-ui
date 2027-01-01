@@ -521,11 +521,50 @@ func reachOfTemplate(db *gorm.DB, template string) (templateReach, error) {
 	if err != nil {
 		return reach, err
 	}
+	// LUCX-HOOK: mirror buildXrayConfig — AWG (awgo-*) and sidecar (sc-*)
+	// outbounds are injected before suppressUnavailableTargets so balancers
+	// and pins referencing them remain reachable and disabled template
+	// outbounds do not falsely trip errNoOutboundLeft.
+	var awgOuts []*model.AwgOutbound
+	if list, err := (&AwgOutboundService{}).GetOutboundsFrom(db); err == nil {
+		awgOuts = list
+	} else {
+		logger.Warning("reachOfTemplate: read awg outbounds failed:", err)
+	}
+	var scOuts []*model.SidecarOutbound
+	if list, err := (&SidecarOutboundService{}).GetOutboundsFrom(db); err == nil {
+		scOuts = list
+	} else {
+		logger.Warning("reachOfTemplate: read sidecar outbounds failed:", err)
+	}
 	reach.owners = tagOwners(cfg, slices.Concat(prepend, appendList))
+	for _, o := range awgOuts {
+		if o != nil && o.Tag != "" {
+			if _, exists := reach.owners[o.Tag]; !exists {
+				reach.owners[o.Tag] = "awg-outbound"
+			}
+		}
+	}
+	for _, o := range scOuts {
+		if o != nil && o.Tag != "" {
+			if _, exists := reach.owners[o.Tag]; !exists {
+				reach.owners[o.Tag] = "sidecar-outbound"
+			}
+		}
+	}
+	// END LUCX-HOOK
 	reach.balancers = balancerTargetTags(cfg.RouterConfig)
 	cfg.RouterConfig = stripDisabledRules(normalizeRoutingTargets(cfg.RouterConfig))
 	disabled := dropDisabledOutbounds(cfg)
 	mergeSubscriptionOutbounds(cfg, prepend, appendList)
+	// LUCX-HOOK: inject AWG and sidecar outbounds before suppressUnavailableTargets.
+	if len(awgOuts) > 0 {
+		injectAwgOutbounds(cfg, awgOuts)
+	}
+	if len(scOuts) > 0 {
+		injectSidecarOutbounds(cfg, scOuts)
+	}
+	// END LUCX-HOOK
 	if disabled != nil {
 		reverseTags, err := runningReverseTags(db)
 		if err != nil {
@@ -695,5 +734,29 @@ func checkPinnedEgress(db *gorm.DB, before, after templateReach) error {
 			return refuse(loss, fmt.Sprintf("inbound %q", inbound.Tag))
 		}
 	}
+	// LUCX-HOOK: protect routed local LucX sidecar inbounds (and legacy global
+	// NaiveProxy tunnel config when no Naive inbound is active) against edits
+	// that disable or reassign their pinned outbound/balancer.
+	var lucxInbounds []*model.Inbound
+	if err := db.Where("node_id IS NULL AND protocol IN ?", routedSidecarProtocols).Order("id asc").Find(&lucxInbounds).Error; err != nil {
+		return err
+	}
+	naiveInboundSeen := false
+	for _, inbound := range lucxInbounds {
+		if inbound.Protocol == model.Naive && inbound.Enable {
+			naiveInboundSeen = true
+		}
+		if loss := pinned(routedSidecarEgressTag(inbound), inbound.Enable); loss != "" {
+			return refuse(loss, fmt.Sprintf("inbound %q", inbound.Tag))
+		}
+	}
+	if !naiveInboundSeen {
+		if naiveCfg, err := (&TunnelService{}).LoadNaiveConfigFrom(db); err == nil && naiveCfg.RouteThroughXray {
+			if loss := pinned(strings.TrimSpace(naiveCfg.OutboundTag), naiveCfg.Enabled); loss != "" {
+				return refuse(loss, "NaiveProxy tunnel")
+			}
+		}
+	}
+	// END LUCX-HOOK
 	return nil
 }

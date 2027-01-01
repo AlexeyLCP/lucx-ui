@@ -66,6 +66,7 @@ func (a *ClientController) initRouter(g *gin.RouterGroup) {
 	g.GET("/list", a.list)
 	g.GET("/list/paged", a.listPaged)
 	g.GET("/userSuggestions", a.userSuggestions)
+	g.GET("/routingSuggestions", a.routingSuggestions)
 	g.GET("/attachCandidates", a.attachCandidates)
 	g.GET("/detachCandidates", a.detachCandidates)
 	g.POST("/detachCandidates/freeze", a.freezeDetachCandidates)
@@ -184,6 +185,12 @@ func (a *ClientController) attachCandidates(c *gin.Context) {
 
 func (a *ClientController) userSuggestions(c *gin.Context) {
 	result, err := a.clientService.ListUserSuggestions(c.Request.Context(), c.Query("search"))
+	jsonObj(c, result, err)
+}
+
+// LUCX-HOOK: bounded client metadata for the routing picker.
+func (a *ClientController) routingSuggestions(c *gin.Context) {
+	result, err := a.clientService.ListRoutingSuggestions(c.Request.Context(), c.Query("search"))
 	jsonObj(c, result, err)
 }
 

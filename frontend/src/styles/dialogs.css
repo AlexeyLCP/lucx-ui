@@ -20,7 +20,7 @@
 .ant-modal-wrap .ant-modal .ant-modal-container {
   display: flex;
   flex-direction: column;
-  max-height: calc(100vh - 44px);
+  max-height: min(calc(100vh - 44px), calc(100dvh - 44px));
 }
 
 /* The padding leaves room for focus rings and the negative margins of a Row, which would be cut. */

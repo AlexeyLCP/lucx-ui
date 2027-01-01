@@ -25,10 +25,15 @@ export function externalOutboundsOf(
 ): ExternalOutbounds {
   const subscribed = config?.subscriptionOutbounds ?? [];
   const prepended = config?.subscriptionPrependCount ?? 0;
+  // LUCX-HOOK: runtime-injected AWG (awgo-*) and sidecar (sc-*) outbounds are
+  // always enabled in Xray alongside template & subscription outbounds.
+  const runtimeInjected = (config?.awgOutboundTags ?? [])
+    .filter((tag): tag is string => typeof tag === 'string' && tag.length > 0)
+    .map((tag) => ({ tag }));
   return {
     reverseTags: config?.runningReverseTags ?? [],
     before: subscribed.slice(0, prepended),
-    after: subscribed.slice(prepended),
+    after: [...subscribed.slice(prepended), ...runtimeInjected],
   };
 }
 

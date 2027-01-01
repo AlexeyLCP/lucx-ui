@@ -808,30 +808,33 @@ func TestSlugAndSuggest(t *testing.T) {
 	}
 }
 
-func TestParseLink_QwdttAndWdtt(t *testing.T) {
+func TestParseExternalLink_QwdttAndWdtt(t *testing.T) {
 	for _, raw := range []string{
 		"qwdtt://config?name=Home&peer=1.2.3.4%3A56000&pass=x",
 		"wdtt://1.2.3.4:56000:56001:9000:pass:abc",
 		"olcrtc://jitsi?datachannel@https://meet.jit.si/r#key",
 		"csqtt://connect?v=2&host=1.2.3.4&peer=46000&password=x",
 	} {
-		res, err := ParseLink(raw)
+		res, err := ParseExternalLink(raw)
 		if err != nil {
-			t.Fatalf("ParseLink(%q): %v", raw, err)
+			t.Fatalf("ParseExternalLink(%q): %v", raw, err)
 		}
 		if res == nil || res.Identity != raw {
-			t.Fatalf("ParseLink(%q) identity = %v", raw, res)
+			t.Fatalf("ParseExternalLink(%q) identity = %v", raw, res)
+		}
+		if res, err := ParseLink(raw); err == nil || res != nil {
+			t.Fatalf("ParseLink(%q) = (%v, %v), want error for opaque sidecar link", raw, res, err)
 		}
 	}
 }
 
-// openflux links come through external subscriptions; an unparseable scheme
-// used to drop them from the JSON subscription.
-func TestParseLink_Openflux(t *testing.T) {
+// openflux links come through external subscriptions; ParseExternalLink accepts
+// them while ParseLink stays strict Xray/MASQUE/AmneziaWG.
+func TestParseExternalLink_Openflux(t *testing.T) {
 	raw := "openflux://v1/Eg0IAxgCIAAoATgBQABKAQQBTAJAAQ"
-	res, err := ParseLink(raw)
+	res, err := ParseExternalLink(raw)
 	if err != nil {
-		t.Fatalf("ParseLink(%q): %v", raw, err)
+		t.Fatalf("ParseExternalLink(%q): %v", raw, err)
 	}
 	if res.Outbound["protocol"] != "openflux" {
 		t.Fatalf("bad protocol: %v", res.Outbound["protocol"])
@@ -840,9 +843,12 @@ func TestParseLink_Openflux(t *testing.T) {
 	if settings == nil || settings["link"] != raw {
 		t.Fatalf("link lost: %v", res.Outbound)
 	}
+	if res, err := ParseLink(raw); err == nil || res != nil {
+		t.Fatalf("ParseLink(%q) = (%v, %v), want error", raw, res, err)
+	}
 }
 
-func TestParseLink_LucxSidecarAndPanelSchemes(t *testing.T) {
+func TestParseExternalLink_LucxSidecarAndPanelSchemes(t *testing.T) {
 	cases := []struct {
 		raw          string
 		wantProto    string
@@ -891,25 +897,45 @@ func TestParseLink_LucxSidecarAndPanelSchemes(t *testing.T) {
 		{"throne://add/eyJ0eXBlIjoidmxlc3MifQ", "throne", ""},
 	}
 	for _, tc := range cases {
-		res, err := ParseLink(tc.raw)
+		res, err := ParseExternalLink(tc.raw)
 		if err != nil {
-			t.Fatalf("ParseLink(%q): %v", tc.raw, err)
+			t.Fatalf("ParseExternalLink(%q): %v", tc.raw, err)
 		}
 		if res.Outbound["protocol"] != tc.wantProto {
-			t.Fatalf("ParseLink(%q) protocol = %v, want %q", tc.raw, res.Outbound["protocol"], tc.wantProto)
+			t.Fatalf("ParseExternalLink(%q) protocol = %v, want %q", tc.raw, res.Outbound["protocol"], tc.wantProto)
 		}
 		wantIdentity := tc.wantIdentity
 		if wantIdentity == "" {
 			wantIdentity = tc.raw
 		}
 		if res.Identity != wantIdentity {
-			t.Fatalf("ParseLink(%q) identity = %q", tc.raw, res.Identity)
+			t.Fatalf("ParseExternalLink(%q) identity = %q", tc.raw, res.Identity)
 		}
 	}
 	for _, empty := range []string{"mierus://", "olcrtc://", "tt://   ", "openflux://", "awg://", "dnst://", "throne://add/", "throne://route/abc"} {
-		if res, err := ParseLink(empty); err == nil || res != nil {
-			t.Fatalf("ParseLink(%q) = (%v, %v), want error", empty, res, err)
+		if res, err := ParseExternalLink(empty); err == nil || res != nil {
+			t.Fatalf("ParseExternalLink(%q) = (%v, %v), want error", empty, res, err)
 		}
+	}
+}
+
+func TestParseLink_CaseInsensitiveAndAmneziaWGURL(t *testing.T) {
+	// RFC 3986 scheme matching is case-insensitive.
+	if res, err := ParseLink("MASQUE://u:p@example.com:443#Masque"); err != nil || res == nil || res.Outbound["protocol"] != "masque" {
+		t.Fatalf("ParseLink(MASQUE://...) = (%v, %v)", res, err)
+	}
+	// LucX amneziawg:// URL with AWG 3.1 boolean flags parses into a real amneziawg outbound.
+	raw := "amneziawg://AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=@example.com:51820?address=10.8.0.2/32&publickey=BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=&jc=4&jmin=10&jmax=50&randomtrailers=true&disablecookies=true#AWG31"
+	res, err := ParseLink(raw)
+	if err != nil {
+		t.Fatalf("ParseLink(amneziawg://...): %v", err)
+	}
+	if res.Outbound["protocol"] != "amneziawg" {
+		t.Fatalf("protocol = %v, want amneziawg", res.Outbound["protocol"])
+	}
+	settings, _ := res.Outbound["settings"].(map[string]any)
+	if settings == nil || settings["secretKey"] == "" {
+		t.Fatalf("expected structured amneziawg outbound settings, got %v", res.Outbound)
 	}
 }
 

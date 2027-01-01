@@ -51,7 +51,7 @@ func readInboundInfoSnapshot(ctx context.Context, db *gorm.DB, userID, id int) (
 	snap.fields = fields
 	snap.inbound.Settings = ""
 	snap.source = "clients"
-	snap.tunnel = snap.inbound.Protocol == model.WireGuard || snap.inbound.Protocol == model.AmneziaWG
+	snap.tunnel = snap.inbound.Protocol == model.WireGuard || snap.inbound.Protocol == model.AmneziaWG || snap.inbound.Protocol == model.AWG
 	if snap.inbound.Protocol == model.WireGuard && collections["clients"].size == 0 {
 		snap.source = "peers"
 	}

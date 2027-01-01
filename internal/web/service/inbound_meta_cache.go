@@ -48,6 +48,7 @@ type InboundMeta struct {
 	ShareAddr             string
 	DisableFlow           bool
 	OriginNodeGuid        string
+	BalancerOnly          bool // LUCX-HOOK
 	SettingsNoClients     string
 }
 
@@ -95,6 +96,7 @@ func (m *InboundMeta) ToInboundShell() *model.Inbound {
 		ShareAddr:             m.ShareAddr,
 		DisableFlow:           m.DisableFlow,
 		OriginNodeGuid:        m.OriginNodeGuid,
+		BalancerOnly:          m.BalancerOnly, // LUCX-HOOK
 	}
 }
 
@@ -282,6 +284,7 @@ func inboundToMeta(ib *model.Inbound) *InboundMeta {
 		ShareAddr:             ib.ShareAddr,
 		DisableFlow:           ib.DisableFlow,
 		OriginNodeGuid:        ib.OriginNodeGuid,
+		BalancerOnly:          ib.BalancerOnly, // LUCX-HOOK
 		SettingsNoClients:     StripClientsFromSettings(ib.Settings),
 	}
 }

@@ -228,7 +228,7 @@ func (s *SubJsonService) getJSONForRequest(ctx context.Context, subId, host, adv
 		}
 		// LUCX-HOOK: lucx sidecar protocols render only in their own formats.
 		switch inbound.Protocol {
-		case model.AWG, model.Naive, model.Olcrtc, model.Qwdtt, model.Csqtt, model.Mrtt, model.Masterdns, model.Openflux, model.Mieru, model.TrustTunnel, model.Anytls, model.Tproxy, model.Telemt, model.Wgosocks, model.Cover, model.Gateway:
+		case model.AWG, model.Naive, model.Olcrtc, model.Qwdtt, model.Csqtt, model.Mrtt, model.Masterdns, model.Openflux, model.Mieru, model.TrustTunnel, model.Anytls, model.Tproxy, model.Telemt, model.Wgosocks, model.Cover, model.Gateway, model.Aivpn:
 			continue
 		}
 		clients := subReq.matchingWireguardDeviceClients(inbound, subId)

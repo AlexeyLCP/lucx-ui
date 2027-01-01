@@ -7,6 +7,8 @@
   .nodes-page,
   .groups-page,
   .hosts-page,
+  .tunnels-page,
+  .plugins-page,
   .api-docs-page,
   .sponsors-page
 ) {
@@ -40,7 +42,9 @@
 .settings-page .content-area,
 .nodes-page .content-area,
 .groups-page .content-area,
-.hosts-page .content-area {
+.hosts-page .content-area,
+.tunnels-page .content-area,
+.plugins-page .content-area {
   padding: 24px;
 }
 
@@ -50,7 +54,9 @@
   .inbounds-page .content-area,
   .nodes-page .content-area,
   .groups-page .content-area,
-  .hosts-page .content-area {
+  .hosts-page .content-area,
+  .tunnels-page .content-area,
+  .plugins-page .content-area {
     padding: 60px 8px 8px;
   }
 
@@ -186,7 +192,7 @@ body.dark .ant-dropdown-menu-item-divider {
 
 @media (max-width: 768px) {
   .masking-page .content-area {
-    padding: 8px;
+    padding: 60px 8px 8px;
   }
 }
 /* END LUCX-HOOK */
@@ -230,7 +236,7 @@ body.dark .ant-dropdown-menu-item-divider {
 @media (max-width: 768px) {
   .scanguard-page .content-area,
   .cleanip-page .content-area {
-    padding: 8px;
+    padding: 60px 8px 8px;
   }
 }
 /* END LUCX-HOOK */
@@ -245,6 +251,8 @@ html[data-palette='warm'] .nodes-page,
 html[data-palette='warm'] .groups-page,
 html[data-palette='warm'] .api-docs-page,
 html[data-palette='warm'] .hosts-page,
+html[data-palette='warm'] .tunnels-page,
+html[data-palette='warm'] .plugins-page,
 html[data-palette='warm'] .masking-page,
 html[data-palette='warm'] .scanguard-page,
 html[data-palette='warm'] .cleanip-page {
@@ -261,6 +269,8 @@ html[data-palette='warm'] .nodes-page.is-dark,
 html[data-palette='warm'] .groups-page.is-dark,
 html[data-palette='warm'] .api-docs-page.is-dark,
 html[data-palette='warm'] .hosts-page.is-dark,
+html[data-palette='warm'] .tunnels-page.is-dark,
+html[data-palette='warm'] .plugins-page.is-dark,
 html[data-palette='warm'] .masking-page.is-dark,
 html[data-palette='warm'] .scanguard-page.is-dark,
 html[data-palette='warm'] .cleanip-page.is-dark {
@@ -277,6 +287,8 @@ html[data-palette='warm'] .nodes-page.is-dark.is-ultra,
 html[data-palette='warm'] .groups-page.is-dark.is-ultra,
 html[data-palette='warm'] .api-docs-page.is-dark.is-ultra,
 html[data-palette='warm'] .hosts-page.is-dark.is-ultra,
+html[data-palette='warm'] .tunnels-page.is-dark.is-ultra,
+html[data-palette='warm'] .plugins-page.is-dark.is-ultra,
 html[data-palette='warm'] .masking-page.is-dark.is-ultra,
 html[data-palette='warm'] .scanguard-page.is-dark.is-ultra,
 html[data-palette='warm'] .cleanip-page.is-dark.is-ultra {

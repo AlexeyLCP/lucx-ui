@@ -160,7 +160,7 @@ func evictSlimSettingsLocked() {
 func parseInboundSummaryProjection(protocol model.Protocol, settings string) *inboundSummaryProjection {
 	proj := &inboundSummaryProjection{}
 	if inboundSummaryTracksClients(protocol) {
-		rawMembers, fallbacks := decodeInboundSummarySettings(settings)
+		rawMembers, fallbacks := decodeInboundSummarySettings(settings, protocol == model.Wgosocks) // LUCX-HOOK
 		if (protocol == model.VLESS || protocol == model.Trojan) && len(fallbacks) != 0 {
 			proj.fallbackSockets = summaryFallbackSockets(fallbacks)
 			for _, listen := range proj.fallbackSockets {

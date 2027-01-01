@@ -52,7 +52,7 @@ func (s *InboundService) previewDisabledMove(ctx context.Context, userID, inboun
 		if err := tx.Where("user_id = ?", userID).Take(&row, inboundID).Error; err != nil {
 			return err
 		}
-		if !moveSupportsProtocol(row.Protocol) {
+		if !moveSupportsInbound(&row) {
 			return inboundmove.ErrInvalidPlan
 		}
 		if err := inboundmove.CheckInboundFence(ctx, tx, row.Id); err != nil {
@@ -312,7 +312,7 @@ func recoverLocalQuiescence(ctx context.Context, db *gorm.DB, job model.InboundM
 			if err := tx.Take(&row, current.InboundID).Error; err != nil {
 				return err
 			}
-			if row.NodeID != nil || row.Tag != current.InboundTag || !moveSupportsProtocol(row.Protocol) {
+			if row.NodeID != nil || row.Tag != current.InboundTag || !moveSupportsInbound(&row) {
 				return inboundmove.ErrIdentityMismatch
 			}
 			var dependencies int64

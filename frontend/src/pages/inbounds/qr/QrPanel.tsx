@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert, Button, QRCode, Tag, Tooltip, message } from 'antd';
+import { Alert, Button, QRCode, Spin, Tag, Tooltip, message } from 'antd';
 import { CopyOutlined, DownloadOutlined, PictureOutlined } from '@ant-design/icons';
 
 import { ClipboardManager, FileManager } from '@/utils';
@@ -169,8 +169,13 @@ export default function QrPanel({
           </Tooltip>
         )}
       </div>
-      {showQr && !qrFits && <Alert type="info" showIcon title={t('qrTooLong')} />}
-      {showQr && qrFits && (
+      {showQr && resolving && (
+        <div className="qr-panel-canvas">
+          <Spin />
+        </div>
+      )}
+      {showQr && !resolving && !qrFits && <Alert type="info" showIcon title={t('qrTooLong')} />}
+      {showQr && !resolving && qrFits && (
         <div
           ref={qrRef}
           className="qr-panel-canvas"
@@ -183,7 +188,7 @@ export default function QrPanel({
           <Tooltip title={t('copy')}>
             <QRCode
               className="qr-code"
-              value={resolving ? '' : resolved}
+              value={resolved}
               size={size}
               errorLevel="L"
               marginSize={2}

@@ -21,6 +21,14 @@ const LINK_PROTOCOLS: ReadonlySet<string> = new Set([
   Protocols.MASTERDNS, // LUCX-HOOK: single masterdns:// (client-config wrapper)
   Protocols.OPENFLUX, // LUCX-HOOK: single openflux://
   Protocols.OLCRTC, // LUCX-HOOK: single-credential olcrtc://
+  Protocols.MRTT, // LUCX-HOOK: single-credential / per-client mrtt://
+  Protocols.NAIVE, // LUCX-HOOK: server-rendered HMAC naive://
+  Protocols.MIERU, // LUCX-HOOK: server-rendered HMAC mierus://
+  Protocols.TRUSTTUNNEL, // LUCX-HOOK: server-rendered HMAC tt://
+  Protocols.ANYTLS, // LUCX-HOOK: server-rendered anytls://
+  Protocols.TPROXY, // LUCX-HOOK: tproxy://
+  Protocols.TELEMT, // LUCX-HOOK: tg://proxy
+  Protocols.Wgosocks, // LUCX-HOOK: phobos://
 ]);
 
 export function hasShareLink(protocol: string): boolean {
@@ -34,7 +42,8 @@ export function isSingleCredTunnel(protocol: string): boolean {
     protocol === Protocols.CSQTT ||
     protocol === Protocols.MASTERDNS ||
     protocol === Protocols.OPENFLUX ||
-    protocol === Protocols.OLCRTC
+    protocol === Protocols.OLCRTC ||
+    protocol === Protocols.TPROXY
   );
 }
 

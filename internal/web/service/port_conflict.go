@@ -531,6 +531,10 @@ func checkCoverHTTPPorts(db *gorm.DB, inbound *model.Inbound, ignoreId int, newB
 	if newBits&transportTCP == 0 {
 		return nil, nil
 	}
+	onServer, err := inboundsOnServer(db, inbound.NodeID, ignoreId)
+	if err != nil {
+		return nil, err
+	}
 	if inbound.Protocol == model.Cover && !tunnel.IsLoopbackListen(inbound.Listen) {
 		var on80 []*model.Inbound
 		q := db.Model(model.Inbound{}).Where("port = ?", 80)
@@ -544,7 +548,7 @@ func checkCoverHTTPPorts(db *gorm.DB, inbound *model.Inbound, ignoreId int, newB
 			if tunnel.SettingsBehindCover(c.Protocol, c.Settings) {
 				continue
 			}
-			if !sameNode(c.NodeID, inbound.NodeID) || !listenOverlaps(inboundBindAddr(c), inboundBindAddr(inbound)) {
+			if !onServer(c) || !listenOverlaps(inboundBindAddr(c), inboundBindAddr(inbound)) {
 				continue
 			}
 			if inboundTransports(c.Protocol, c.StreamSettings, c.Settings)&transportTCP == 0 {
@@ -568,7 +572,7 @@ func checkCoverHTTPPorts(db *gorm.DB, inbound *model.Inbound, ignoreId int, newB
 		return nil, err
 	}
 	for _, c := range covers {
-		if !c.Enable || tunnel.IsLoopbackListen(c.Listen) || !sameNode(c.NodeID, inbound.NodeID) || !listenOverlaps(inboundBindAddr(c), inboundBindAddr(inbound)) {
+		if !c.Enable || tunnel.IsLoopbackListen(c.Listen) || !onServer(c) || !listenOverlaps(inboundBindAddr(c), inboundBindAddr(inbound)) {
 			continue
 		}
 		return &portConflictDetail{
@@ -829,17 +833,6 @@ func checkTuicRelayReverseConflict(db *gorm.DB, id int) (*portConflictDetail, er
 		}, nil
 	}
 	return relayPortForwardOwner(db, relayPort, id)
-}
-
-// LUCX-HOOK: sameNode — two nil node IDs mean this panel's own inbounds.
-func sameNode(a, b *int) bool {
-	if a == nil && b == nil {
-		return true
-	}
-	if a == nil || b == nil {
-		return false
-	}
-	return *a == *b
 }
 
 func baseInboundTag(port int) string {

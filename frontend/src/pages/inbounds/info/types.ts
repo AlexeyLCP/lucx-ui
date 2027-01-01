@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { SubSettings } from '../useInbounds';
 import type { HostRecord } from '@/schemas/api/host';
+import type { GenWireguardFanoutInput } from '@/lib/xray/inbound-link';
 
 export interface ClientStats {
   email: string;
@@ -53,6 +54,7 @@ export interface InboundInfo {
 
 export interface DBInboundLike {
   id: number;
+  nodeId?: number | null;
   address: string;
   port: number;
   listen: string;
@@ -68,6 +70,7 @@ export interface DBInboundLike {
   isMixed?: boolean;
   isHTTP?: boolean;
   isWireguard?: boolean;
+  isAwg?: boolean;
   settings: unknown;
   streamSettings: unknown;
   sniffing: unknown;
@@ -91,4 +94,5 @@ export interface InboundInfoModalProps {
   subSettings?: SubSettings;
   hosts?: HostRecord[];
   lastOnlineMap?: Record<string, number>;
+  hostAwgSupport?: GenWireguardFanoutInput['hostAwgSupport'];
 }

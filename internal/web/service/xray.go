@@ -1021,6 +1021,28 @@ func (s *XrayService) buildXrayConfig(db *gorm.DB, requireComplete, redactOpenVP
 			return nil, err
 		}
 	}
+	// LUCX-HOOK: inject AWG (awgo-N) and sidecar (sc-*) outbounds BEFORE
+	// suppressUnavailableTargets so balancers/chains referencing them stay available,
+	// and BEFORE SOCKS/TUN egress injectors & master shared routing look up outboundTag
+	// (VladufQa lucx.133). Read through caller's db handle (xray_recovery.go).
+	if awgOuts, err := (&AwgOutboundService{}).GetOutboundsFrom(db); err == nil {
+		injectAwgOutbounds(xrayConfig, awgOuts)
+	} else {
+		if requireComplete {
+			return nil, fmt.Errorf("awg outbound: read enabled outbounds failed: %w", err)
+		}
+		logger.Warning("awg outbound: read enabled outbounds failed:", err)
+	}
+	if scOuts, err := (&SidecarOutboundService{}).GetOutboundsFrom(db); err == nil {
+		injectSidecarOutbounds(xrayConfig, scOuts)
+	} else {
+		if requireComplete {
+			return nil, fmt.Errorf("sidecar outbound: read enabled outbounds failed: %w", err)
+		}
+		logger.Warning("sidecar outbound: read enabled outbounds failed:", err)
+	}
+	// END LUCX-HOOK
+
 	unavailable, err := suppressUnavailableTargets(xrayConfig, disabledOutbounds, generatedReverseTags(xrayConfig.InboundConfigs))
 	if err != nil {
 		return nil, err
@@ -1060,26 +1082,6 @@ func (s *XrayService) buildXrayConfig(db *gorm.DB, requireComplete, redactOpenVP
 		return nil, err
 	}
 
-	// LUCX-HOOK: AWG outbound freedom tags (awgo-N) must exist BEFORE SOCKS/TUN
-	// egress injectors look up outboundTag. Previously they ran after TrustTunnel
-	// / mieru / naive / mtproto injectors, so a selected AWG outbound like "SW"
-	// was "not found" and injectSocksEgress skipped the whole bridge (VladufQa
-	// lucx.133: TrustTunnel socks5 → :39431 with nothing listening).
-	// LUCX-HOOK: read through the caller's DB handle - the recovery goroutine
-	// builds a candidate on one reserved connection (xray_recovery.go), so a
-	// query on the global pool would deadlock the single-connection tests.
-	if awgOuts, err := (&AwgOutboundService{}).GetOutboundsFrom(db); err == nil {
-		injectAwgOutbounds(xrayConfig, awgOuts)
-	} else {
-		logger.Warning("awg outbound: read enabled outbounds failed:", err)
-	}
-	if scOuts, err := (&SidecarOutboundService{}).GetOutboundsFrom(db); err == nil {
-		injectSidecarOutbounds(xrayConfig, scOuts)
-	} else {
-		logger.Warning("sidecar outbound: read enabled outbounds failed:", err)
-	}
-	// END LUCX-HOOK
-
 	// LUCX-HOOK: standard Linux kernel WireGuard uses a transparent bridge.
 	for _, inbound := range inbounds {
 		if !inbound.Enable || inbound.NodeID != nil || !kernelwg.IsKernel(inbound) {
@@ -1114,7 +1116,7 @@ func (s *XrayService) buildXrayConfig(db *gorm.DB, requireComplete, redactOpenVP
 		if inbound.Protocol != model.AWG || !inbound.Enable || inbound.NodeID != nil {
 			continue
 		}
-		if awg.KernelAvailable() {
+		if awg.KernelAvailable() && !xrayConfig.LostTargets[routedSidecarEgressTag(inbound)] {
 			injectAwgEgress(xrayConfig, inbound)
 		}
 	}
@@ -1124,21 +1126,27 @@ func (s *XrayService) buildXrayConfig(db *gorm.DB, requireComplete, redactOpenVP
 		if inbound.Protocol != model.Qwdtt || !inbound.Enable || inbound.NodeID != nil {
 			continue
 		}
-		injectQwdttEgress(xrayConfig, inbound)
+		if !xrayConfig.LostTargets[routedSidecarEgressTag(inbound)] {
+			injectQwdttEgress(xrayConfig, inbound)
+		}
 	}
 	for i := range inbounds {
 		inbound := inbounds[i]
 		if inbound.Protocol != model.Csqtt || !inbound.Enable || inbound.NodeID != nil {
 			continue
 		}
-		injectCsqttEgress(xrayConfig, inbound)
+		if !xrayConfig.LostTargets[routedSidecarEgressTag(inbound)] {
+			injectCsqttEgress(xrayConfig, inbound)
+		}
 	}
 	for i := range inbounds {
 		inbound := inbounds[i]
 		if inbound.Protocol != model.Mrtt || !inbound.Enable || inbound.NodeID != nil {
 			continue
 		}
-		injectMrttEgress(xrayConfig, inbound)
+		if !xrayConfig.LostTargets[routedSidecarEgressTag(inbound)] {
+			injectMrttEgress(xrayConfig, inbound)
+		}
 	}
 	// olcRTC routeThroughXray: SOCKS bridge (binary socks: YAML → loopback SOCKS).
 	for i := range inbounds {
@@ -1146,7 +1154,9 @@ func (s *XrayService) buildXrayConfig(db *gorm.DB, requireComplete, redactOpenVP
 		if inbound.Protocol != model.Olcrtc || !inbound.Enable || inbound.NodeID != nil {
 			continue
 		}
-		injectOlcrtcEgress(xrayConfig, inbound)
+		if !xrayConfig.LostTargets[routedSidecarEgressTag(inbound)] {
+			injectOlcrtcEgress(xrayConfig, inbound)
+		}
 	}
 	// mieru routeThroughXray: SOCKS bridge (mita egress.proxies SOCKS5 → loopback SOCKS).
 	for i := range inbounds {
@@ -1154,7 +1164,9 @@ func (s *XrayService) buildXrayConfig(db *gorm.DB, requireComplete, redactOpenVP
 		if inbound.Protocol != model.Mieru || !inbound.Enable || inbound.NodeID != nil {
 			continue
 		}
-		injectMieruEgress(xrayConfig, inbound)
+		if !xrayConfig.LostTargets[routedSidecarEgressTag(inbound)] {
+			injectMieruEgress(xrayConfig, inbound)
+		}
 	}
 	// TrustTunnel routeThroughXray: SOCKS bridge ([forward_protocol.socks5]).
 	for i := range inbounds {
@@ -1162,7 +1174,9 @@ func (s *XrayService) buildXrayConfig(db *gorm.DB, requireComplete, redactOpenVP
 		if inbound.Protocol != model.TrustTunnel || !inbound.Enable || inbound.NodeID != nil {
 			continue
 		}
-		injectTrustTunnelEgress(xrayConfig, inbound)
+		if !xrayConfig.LostTargets[routedSidecarEgressTag(inbound)] {
+			injectTrustTunnelEgress(xrayConfig, inbound)
+		}
 	}
 	// tproxy routeThroughXray: uid REDIRECT → SOCKS5 (mtg pattern). No sniffing.
 	for i := range inbounds {
@@ -1170,7 +1184,9 @@ func (s *XrayService) buildXrayConfig(db *gorm.DB, requireComplete, redactOpenVP
 		if inbound.Protocol != model.Tproxy || !inbound.Enable || inbound.NodeID != nil {
 			continue
 		}
-		injectTproxyEgress(xrayConfig, inbound)
+		if !xrayConfig.LostTargets[routedSidecarEgressTag(inbound)] {
+			injectTproxyEgress(xrayConfig, inbound)
+		}
 	}
 	// masterdns routeThroughXray: the core dials SOCKS upstream
 	// (USE_EXTERNAL_SOCKS5) → loopback socks bridge, same shape as tproxy.
@@ -1179,7 +1195,9 @@ func (s *XrayService) buildXrayConfig(db *gorm.DB, requireComplete, redactOpenVP
 		if inbound.Protocol != model.Masterdns || !inbound.Enable || inbound.NodeID != nil {
 			continue
 		}
-		injectMasterdnsEgress(xrayConfig, inbound)
+		if !xrayConfig.LostTargets[routedSidecarEgressTag(inbound)] {
+			injectMasterdnsEgress(xrayConfig, inbound)
+		}
 	}
 	// NaiveProxy: prefer inbound rows (mtproto pattern — tag = inbound.Tag).
 	// Fall back to legacy global lucxTunnel_naive settings until migrated.
@@ -1190,7 +1208,9 @@ func (s *XrayService) buildXrayConfig(db *gorm.DB, requireComplete, redactOpenVP
 			continue
 		}
 		naiveInboundSeen = true
-		injectNaiveInboundEgress(xrayConfig, inbound)
+		if !xrayConfig.LostTargets[routedSidecarEgressTag(inbound)] {
+			injectNaiveInboundEgress(xrayConfig, inbound)
+		}
 	}
 	// AnyTLS inbound rows (lucx.273): uid REDIRECT bridge, tag = inbound.Tag.
 	for i := range inbounds {
@@ -1198,12 +1218,19 @@ func (s *XrayService) buildXrayConfig(db *gorm.DB, requireComplete, redactOpenVP
 		if inbound.Protocol != model.Anytls || !inbound.Enable || inbound.NodeID != nil {
 			continue
 		}
-		injectAnytlsEgress(xrayConfig, inbound)
+		if !xrayConfig.LostTargets[routedSidecarEgressTag(inbound)] {
+			injectAnytlsEgress(xrayConfig, inbound)
+		}
 	}
 	if !naiveInboundSeen {
 		if naiveCfg, err := (&TunnelService{}).LoadNaiveConfigFrom(db); err == nil {
-			injectTunnelEgress(xrayConfig, naiveCfg)
+			if !naiveCfg.RouteThroughXray || !xrayConfig.LostTargets[strings.TrimSpace(naiveCfg.OutboundTag)] {
+				injectTunnelEgress(xrayConfig, naiveCfg)
+			}
 		} else {
+			if requireComplete {
+				return nil, fmt.Errorf("tunnel egress: load naive config failed: %w", err)
+			}
 			logger.Warning("tunnel egress: load naive config failed:", err)
 		}
 	}
@@ -1803,6 +1830,77 @@ func injectSocksEgress(cfg *xray.Config, tag string, port int, outboundTag, logP
 		Sniffing: json_util.RawMessage(awgEgressTunSniffing),
 		Tag:      tag,
 	})
+}
+
+// LUCX-HOOK: routedSidecarProtocols are local LucX sidecars that support
+// routeThroughXray + outboundTag and must obey LostTargets and
+// checkPinnedEgress fail-closed guards alongside MTProto.
+var routedSidecarProtocols = []model.Protocol{
+	model.AWG,
+	model.Qwdtt,
+	model.Csqtt,
+	model.Mrtt,
+	model.Olcrtc,
+	model.Mieru,
+	model.TrustTunnel,
+	model.Tproxy,
+	model.Masterdns,
+	model.Naive,
+	model.Anytls,
+}
+
+func routedSidecarEgressTag(inbound *model.Inbound) string {
+	if inbound == nil {
+		return ""
+	}
+	switch inbound.Protocol {
+	case model.Qwdtt:
+		if cfg, ok := tunnel.QwdttConfigFromInbound(inbound); ok && cfg.RouteThroughXray {
+			return strings.TrimSpace(cfg.OutboundTag)
+		}
+		return ""
+	case model.Csqtt:
+		if cfg, ok := tunnel.CsqttConfigFromInbound(inbound); ok && cfg.RouteThroughXray {
+			return strings.TrimSpace(cfg.OutboundTag)
+		}
+		return ""
+	case model.Mrtt:
+		if cfg, ok := tunnel.MrttConfigFromInbound(inbound); ok && cfg.RouteThroughXray {
+			return strings.TrimSpace(cfg.OutboundTag)
+		}
+		return ""
+	case model.Olcrtc:
+		if cfg, ok := tunnel.OlcrtcConfigFromInbound(inbound); ok && cfg.RouteThroughXray {
+			return strings.TrimSpace(cfg.OutboundTag)
+		}
+		return ""
+	case model.Mieru:
+		if cfg, ok := tunnel.MieruConfigFromInbound(inbound); ok && cfg.RouteThroughXray {
+			return strings.TrimSpace(cfg.OutboundTag)
+		}
+		return ""
+	case model.TrustTunnel:
+		if cfg, ok := tunnel.TrustTunnelConfigFromInbound(inbound); ok && cfg.RouteThroughXray {
+			return strings.TrimSpace(cfg.OutboundTag)
+		}
+		return ""
+	case model.Masterdns:
+		if cfg, ok := tunnel.MasterdnsConfigFromInbound(inbound); ok && cfg.RouteThroughXray {
+			return strings.TrimSpace(cfg.OutboundTag)
+		}
+		return ""
+	case model.AWG, model.Tproxy, model.Naive, model.Anytls:
+		var settings struct {
+			RouteThroughXray bool   `json:"routeThroughXray"`
+			OutboundTag      string `json:"outboundTag"`
+		}
+		if json.Unmarshal([]byte(inbound.Settings), &settings) != nil || !settings.RouteThroughXray {
+			return ""
+		}
+		return strings.TrimSpace(settings.OutboundTag)
+	default:
+		return ""
+	}
 }
 
 // END LUCX-HOOK

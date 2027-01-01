@@ -1093,7 +1093,7 @@ export interface HwidSlotStatus {
 }
 
 export interface Inbound {
-  balancerOnly?: boolean;
+  balancerOnly: boolean;
   clientStats: ClientTraffic[];
   disableFlow: boolean;
   down: number;
@@ -1240,6 +1240,7 @@ export interface InboundSummaryFallbackDefaults {
 }
 
 export interface InboundSummaryRow {
+  balancerOnly: boolean;
   counts: InboundSummaryCounts;
   down: number;
   enable: boolean;
@@ -1790,6 +1791,16 @@ export interface RemoteInboundOption {
   protocol: Protocol;
   remark: string;
   tag: string;
+}
+
+export interface RoutingClientSuggestion {
+  allowedIPs: string;
+  email: string;
+  inboundIds: number[];
+}
+
+export interface RoutingClientSuggestions {
+  clients: RoutingClientSuggestion[];
 }
 
 export interface ServerSettings {

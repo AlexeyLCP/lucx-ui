@@ -51,6 +51,8 @@ RUN apk add --no-cache --update \
 COPY --from=builder /app/build/ /app/
 COPY --from=builder /app/DockerEntrypoint.sh /app/
 COPY --from=builder /app/x-ui.sh /usr/bin/x-ui
+COPY --from=builder /app/scripts/install-postgres-maintenance.sh /app/scripts/install-postgres-maintenance.sh
+COPY --from=builder /app/deploy/postgres-maintenance/ /app/deploy/postgres-maintenance/
 COPY --from=builder /app/internal/web/translation /app/internal/web/translation
 
 

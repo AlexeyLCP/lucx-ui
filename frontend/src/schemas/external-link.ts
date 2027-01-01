@@ -6,7 +6,7 @@ import { z } from 'zod';
 // proxy outbounds (mirrors isClientDirectiveLink in client_external_link.go).
 const CLIENT_DIRECTIVE_SCHEMES = new Set(['happ', 'incy', 'throne', 'v2rayng', 'v2rayn']);
 
-function isClientDirectiveLink(value: string): boolean {
+export function isClientDirectiveLink(value: string): boolean {
   const sep = value.indexOf('://');
   if (sep <= 0) return false;
   return (
@@ -14,6 +14,21 @@ function isClientDirectiveLink(value: string): boolean {
     value.slice(sep + 3).trim() !== ''
   );
 }
+
+// Strict Xray/MASQUE/AmneziaVPN schemes validated by POST /panel/api/xray/parseOutboundLink.
+// Sidecar, opaque AWG, directive, and SOCKS links are validated by ParseExternalLink on save.
+export const XRAY_OUTBOUND_LINK_SCHEMES = [
+  'vmess',
+  'vless',
+  'trojan',
+  'ss',
+  'hysteria2',
+  'hy2',
+  'wireguard',
+  'wg',
+  'masque',
+  'vpn',
+] as const;
 
 export const SHARE_LINK_SCHEMES = [
   'aivpn',
@@ -39,6 +54,8 @@ export const SHARE_LINK_SCHEMES = [
   'mrtt',
   'mtproto',
   'naive',
+  'naive+https',
+  'naive+quic',
   'olcrtc',
   'openflux',
   'phobos',
@@ -50,6 +67,11 @@ export const SHARE_LINK_SCHEMES = [
   'snell',
   'snolc',
   'soar',
+  'socks',
+  'socks4',
+  'socks4a',
+  'socks5',
+  'socks5h',
   'ss',
   'ssh',
   'ssr',
@@ -74,6 +96,12 @@ export const SHARE_LINK_SCHEMES = [
   'yptun',
 ] as const;
 
+function hasShareScheme(value: string, scheme: string): boolean {
+  return (
+    value.toLowerCase().startsWith(`${scheme}://`) && value.slice(scheme.length + 3).trim() !== ''
+  );
+}
+
 export const ExternalShareLinkValueSchema = z
   .string()
   .trim()
@@ -81,7 +109,7 @@ export const ExternalShareLinkValueSchema = z
     (value) =>
       value === '' ||
       isClientDirectiveLink(value) ||
-      SHARE_LINK_SCHEMES.some((scheme) => value.startsWith(`${scheme}://`)),
+      SHARE_LINK_SCHEMES.some((scheme) => hasShareScheme(value, scheme)),
     'pages.clients.externalLinkInvalid',
   );
 export const ExternalSubscriptionValueSchema = z

@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 const (
@@ -87,16 +88,28 @@ func (c CsqttConfig) Merge() CsqttConfig {
 	return c
 }
 
+func validCsqttWebPath(p string) error {
+	if !strings.HasPrefix(p, "/") {
+		return errors.New("csqtt: webPath must start with / (e.g. /my-csqtt)")
+	}
+	if p == "/" {
+		return errors.New("csqtt: webPath / would expose the panel as the whole site")
+	}
+	for _, r := range p {
+		if unicode.IsSpace(r) || unicode.IsControl(r) || strings.ContainsRune(`{}"#`, r) {
+			return errors.New("csqtt: webPath must not contain whitespace, control, or Caddyfile syntax characters")
+		}
+	}
+	return nil
+}
+
 func (c CsqttConfig) Validate() error {
 	if _, port, err := net.SplitHostPort(c.ListenAddr); err != nil || port == "" {
 		return errors.New("csqtt: listenAddr must be host:port (e.g. 0.0.0.0:46000)")
 	}
 	if p := c.normalizedWebPath(); p != "" {
-		if !strings.HasPrefix(p, "/") {
-			return errors.New("csqtt: webPath must start with / (e.g. /my-csqtt)")
-		}
-		if p == "/" {
-			return errors.New("csqtt: webPath / would expose the panel as the whole site")
+		if err := validCsqttWebPath(p); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -117,21 +130,19 @@ func (c CsqttConfig) normalizedWebPath() string {
 	if p == "" {
 		return ""
 	}
-	if !strings.HasPrefix(p, "/") {
-		p = "/" + p
-	}
-	// "/" stays "/" so Validate can reject a whole-site takeover.
-	if p = strings.TrimSuffix(p, "/"); p == "" {
+	// Collapse outer slashes so "///" normalizes to "/" and is rejected by Validate.
+	trimmed := strings.Trim(p, "/")
+	if trimmed == "" {
 		return "/"
 	}
-	return p
+	return "/" + trimmed
 }
 
 // WebPanelRoute is the site path route fronting the loopback panel over its
-// own self-signed TLS. Valid only for a real sub-path.
+// own self-signed TLS. Valid only for a real, Caddyfile-safe sub-path.
 func (c CsqttConfig) WebPanelRoute() (CoverRoute, bool) {
 	p := c.normalizedWebPath()
-	if p == "" || p == "/" {
+	if p == "" || validCsqttWebPath(p) != nil {
 		return CoverRoute{}, false
 	}
 	return CoverRoute{Path: p, Dest: "https://127.0.0.1:" + strconv.Itoa(csqttWebPort)}, true

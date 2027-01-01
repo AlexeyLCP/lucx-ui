@@ -304,6 +304,13 @@ func (l *Local) AddInbound(_ context.Context, ib *model.Inbound) error {
 	if ib.Protocol == model.Gateway {
 		return l.ensureGatewayInbound(ib)
 	}
+	if ib.Protocol == model.Wgosocks {
+		inst, ok := tunnel.WgosocksInstanceFromInbound(ib)
+		if !ok {
+			return nil
+		}
+		return tunnel.GetManager().Ensure(inst)
+	}
 	// END LUCX-HOOK
 	if ib.Protocol == model.AmneziaWG {
 		inst, ok := amneziawg.InstanceFromInbound(ib)
@@ -423,6 +430,18 @@ func (l *Local) DelInbound(_ context.Context, ib *model.Inbound) error {
 	}
 	if ib.Protocol == model.Csqtt {
 		tunnel.GetManager().Remove(tunnel.CsqttKey)
+		return nil
+	}
+	if ib.Protocol == model.Mrtt {
+		tunnel.GetManager().Remove(tunnel.MrttKey(ib.Id))
+		return nil
+	}
+	if ib.Protocol == model.Telemt {
+		tunnel.GetManager().Remove(tunnel.TelemtKey(ib.Id))
+		return nil
+	}
+	if ib.Protocol == model.Wgosocks {
+		tunnel.GetManager().Remove(tunnel.WgosocksKey(ib.Id))
 		return nil
 	}
 	if ib.Protocol == model.Masterdns {
@@ -582,7 +601,7 @@ func (l *Local) UpdateInbound(ctx context.Context, oldIb, newIb *model.Inbound) 
 }
 
 func isTunnelInboundProto(p model.Protocol) bool {
-	return p == model.Naive || p == model.Olcrtc || p == model.Qwdtt || p == model.Csqtt || p == model.Masterdns || p == model.Aivpn || p == model.Openflux || p == model.Mieru || p == model.TrustTunnel || p == model.Anytls || p == model.Tproxy || p == model.Cover || p == model.Gateway || p == model.Telemt
+	return p == model.Naive || p == model.Olcrtc || p == model.Qwdtt || p == model.Csqtt || p == model.Masterdns || p == model.Aivpn || p == model.Openflux || p == model.Mieru || p == model.TrustTunnel || p == model.Anytls || p == model.Tproxy || p == model.Cover || p == model.Gateway || p == model.Telemt || p == model.Mrtt || p == model.Wgosocks
 }
 
 // tunnelUpdateDropsRunning reports whether an update must stop the old sidecar

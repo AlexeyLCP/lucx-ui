@@ -29,7 +29,12 @@ import { delayedDaysFromExpiry, delayedExpiry } from '@/lib/clients/delayed-star
 import { formatInboundLabel } from '@/lib/inbounds/label';
 import { generateMtprotoSecret } from '@/lib/xray/inbound-defaults';
 import { normalizeClientIps, type ClientIpInfo } from '@/lib/clients/ip-log';
-import { ExternalLinksFormSchema, type ExternalLinkRow } from '@/schemas/external-link';
+import {
+  ExternalLinksFormSchema,
+  XRAY_OUTBOUND_LINK_SCHEMES,
+  isClientDirectiveLink,
+  type ExternalLinkRow,
+} from '@/schemas/external-link';
 import ClientExternalLinksFields from './ClientExternalLinksFields';
 import { useDatepicker } from '@/hooks/useDatepicker';
 import { useCoarsePointer } from '@/hooks/useCoarsePointer';
@@ -812,13 +817,27 @@ export default function ClientFormModal({
     const links = rows.flatMap((row, index) =>
       row.kind === 'link' && row.value.trim() !== '' ? [{ index, value: row.value.trim() }] : [],
     );
+    // LUCX-HOOK: sidecar, directive, SOCKS, and opaque AWG client links are
+    // validated by ParseExternalLink on save rather than strict Xray outbound parsing.
+    const xrayLinks = links.filter(({ value }) => {
+      if (isClientDirectiveLink(value)) return false;
+      const lower = value.toLowerCase();
+      return XRAY_OUTBOUND_LINK_SCHEMES.some((scheme) => lower.startsWith(`${scheme}://`));
+    });
+    if (xrayLinks.length === 0) return false;
+    const normalizeShareScheme = (raw: string): string => {
+      const sep = raw.indexOf('://');
+      return sep > 0 ? `${raw.slice(0, sep).toLowerCase()}${raw.slice(sep)}` : raw;
+    };
     linkCheck.current?.abort();
     const controller = new AbortController();
     linkCheck.current = controller;
     let verdicts;
     try {
       verdicts = await Promise.all(
-        links.map(({ value }) => parseOutboundLink(value, { signal: controller.signal })),
+        xrayLinks.map(({ value }) =>
+          parseOutboundLink(normalizeShareScheme(value), { signal: controller.signal }),
+        ),
       );
     } finally {
       if (linkCheck.current === controller) linkCheck.current = null;
@@ -829,7 +848,7 @@ export default function ClientFormModal({
     verdicts.forEach((verdict, i) => {
       if (verdict.ok) return;
       refused = true;
-      methods.setError(`externalLinks.${links[i].index}.value`, {
+      methods.setError(`externalLinks.${xrayLinks[i].index}.value`, {
         type: 'validate',
         message: verdict.error,
       });

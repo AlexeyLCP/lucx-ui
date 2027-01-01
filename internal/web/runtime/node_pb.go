@@ -99,6 +99,7 @@ func inboundToProto(ib *model.Inbound, includeStats bool) *nodepb.Inbound {
 		ShareAddr:            ib.ShareAddr,
 		DisableFlow:          ib.DisableFlow,
 		OriginNodeGuid:       ib.OriginNodeGuid,
+		BalancerOnly:         ib.BalancerOnly, // LUCX-HOOK
 	}
 	if includeStats && ib.ClientStats != nil {
 		out.ClientStatsPresent = true
@@ -153,6 +154,7 @@ func inboundFromProto(pb *nodepb.Inbound, includeStats bool) *model.Inbound {
 		ShareAddr:            pb.ShareAddr,
 		DisableFlow:          pb.DisableFlow,
 		OriginNodeGuid:       pb.OriginNodeGuid,
+		BalancerOnly:         pb.BalancerOnly, // LUCX-HOOK
 	}
 	if includeStats && (pb.ClientStatsPresent || len(pb.ClientStats) > 0) {
 		out.ClientStats = make([]xray.ClientTraffic, len(pb.ClientStats))
@@ -210,6 +212,7 @@ func InboundConfigPushToProto(ib *model.Inbound, remoteNodeID int) *nodepb.Inbou
 	}
 	preserve := ib.PreservesClientTraffic()
 	req := &nodepb.InboundConfigPushRequest{
+		BalancerOnly:          ptrBool(ib.BalancerOnly), // LUCX-HOOK
 		Total:                 ib.Total,
 		Remark:                ib.Remark,
 		SubSortIndex:          int64(ib.SubSortIndex),
@@ -260,6 +263,9 @@ func InboundConfigPushFromProto(pb *nodepb.InboundConfigPushRequest, dst *model.
 	dst.ShareAddrStrategy = pb.ShareAddrStrategy
 	dst.ShareAddr = pb.ShareAddr
 	dst.DisableFlow = pb.DisableFlow
+	if pb.BalancerOnly != nil { // LUCX-HOOK
+		dst.BalancerOnly = *pb.BalancerOnly
+	}
 	dst.RosterScoped = pb.RosterScoped
 	dst.RemovedClients = pb.RemovedClients
 	dst.RemovedStamps, dst.RemovedAgo = pb.RemovedStamps, pb.RemovedAgo
@@ -679,6 +685,14 @@ func ClientToProto(c model.Client) *nodepb.Client {
 	if c.UpdatedAt != 0 {
 		out.UpdatedAt = ptrInt64(c.UpdatedAt)
 	}
+	// LUCX-HOOK: HWID limit and NeverLogIPs must survive master↔node protobuf sync.
+	if c.LimitHwid != 0 {
+		out.LimitHwid = ptrInt32(c.LimitHwid)
+	}
+	if c.NeverLogIPs {
+		out.NeverLogIps = ptrBool(true)
+	}
+	// END LUCX-HOOK
 	return out
 }
 
@@ -696,7 +710,8 @@ func hasJSONKey(keys map[string]json.RawMessage, name string) (json.RawMessage, 
 func ClientJSONToProto(raw json.RawMessage) (*nodepb.Client, error) {
 	var withHwid struct {
 		model.Client
-		LimitHwid int `json:"limitHwid"`
+		LimitHwid   int  `json:"limitHwid"`
+		NeverLogIPs bool `json:"neverLogIps"`
 	}
 	if err := json.Unmarshal(raw, &withHwid); err != nil {
 		return nil, err
@@ -841,6 +856,9 @@ func ClientJSONToProto(raw json.RawMessage) (*nodepb.Client, error) {
 	}
 	if _, ok := hasJSONKey(keys, "limitHwid"); ok {
 		out.LimitHwid = ptrInt32(withHwid.LimitHwid)
+	}
+	if _, ok := hasJSONKey(keys, "neverLogIps"); ok {
+		out.NeverLogIps = ptrBool(withHwid.NeverLogIPs)
 	}
 	return out, nil
 }
@@ -1030,7 +1048,12 @@ func ClientFromProto(pb *nodepb.Client) (model.Client, int, []string) {
 	}
 	if pb.LimitHwid != nil {
 		limitHwid = int(*pb.LimitHwid)
+		c.LimitHwid = limitHwid
 		present = append(present, "limitHwid")
+	}
+	if pb.NeverLogIps != nil {
+		c.NeverLogIPs = *pb.NeverLogIps
+		present = append(present, "neverLogIps")
 	}
 	return c, limitHwid, present
 }

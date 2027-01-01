@@ -10,6 +10,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
@@ -23,18 +24,23 @@ import (
 // committed panel mutation. The periodic reconcile remains the recovery path
 // (and the expirations' enforcer — disabled/expired clients must disappear
 // from the file even with no new mutations).
+var mrttDesiredSyncPending atomic.Bool
+
 func TriggerMrttDesiredSync() {
-	// Fast path in the caller's goroutine: without an mrtt inbound there is
-	// nothing to rewrite, and spawning a background query would race the gorm
-	// callback registry with tests that register callbacks around mutations.
-	var probe []int
-	if err := database.GetDB().Model(&model.Inbound{}).Select("id").Where("protocol = ?", model.Mrtt).Limit(1).Find(&probe).Error; err != nil || len(probe) == 0 {
+	if !mrttDesiredSyncPending.CompareAndSwap(false, true) {
+		return
+	}
+	end, allowed := BeginDatabaseWork()
+	if !allowed {
+		mrttDesiredSyncPending.Store(false)
 		return
 	}
 	done := database.BeginBackgroundDB()
 	common.GoRecover("mrtt-desired-sync", func() {
+		defer mrttDesiredSyncPending.Store(false)
+		defer end()
 		defer done()
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		ctx, cancel := databaseWorkContext(15 * time.Second)
 		defer cancel()
 		if err := SyncMrttDesired(ctx); err != nil {
 			logger.Warning("mrtt desired immediate sync:", err)
@@ -46,25 +52,29 @@ func TriggerMrttDesiredSync() {
 // attached clients. The server polls the file every 3s, so membership
 // changes converge without a process restart.
 func SyncMrttDesired(ctx context.Context) error {
+	// An absent sidecar must not cause a large inbound-settings read on
+	// ordinary client mutations. Only fetch settings for existing members.
+	present, err := hasInboundProtocol(ctx, model.Mrtt)
+	if err != nil || !present {
+		return err
+	}
+	db := database.GetDB().WithContext(ctx)
+	var inbounds []*model.Inbound
+	if err := db.Where("protocol = ?", model.Mrtt).Find(&inbounds).Error; err != nil {
+		return err
+	}
+	if len(inbounds) == 0 {
+		return nil
+	}
 	secret, err := (&SettingService{}).GetSecret()
 	if err != nil || len(secret) == 0 {
 		return err
 	}
-	// LUCX-HOOK: cheap existence probe first — a panel without mrtt inbounds
-	// must not pay a whole-row scan on every client mutation.
-	var probe []int
-	if err := database.GetDB().WithContext(ctx).Model(&model.Inbound{}).Select("id").Where("protocol = ?", model.Mrtt).Limit(1).Find(&probe).Error; err != nil {
-		return err
-	}
-	if len(probe) == 0 {
-		return nil
-	}
-	var inbounds []*model.Inbound
-	if err := database.GetDB().WithContext(ctx).Where("protocol = ?", model.Mrtt).Find(&inbounds).Error; err != nil {
-		return err
-	}
 	var firstErr error
 	for _, ib := range inbounds {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if ib == nil || ib.NodeID != nil {
 			continue
 		}
