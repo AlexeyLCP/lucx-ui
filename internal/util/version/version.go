@@ -138,6 +138,9 @@ func parse(v string) ([3]int, bool) {
 	// The fork minor is decided separately (panel.lucxMinor).
 	v = Normalize(v)
 	if i := strings.Index(v, "-lucx."); i >= 0 {
+		if !isLucxMinor(v[i+1:]) {
+			return result, false
+		}
 		v = v[:i]
 	}
 	parts := strings.Split(v, ".")

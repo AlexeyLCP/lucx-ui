@@ -13,14 +13,17 @@ export const MIN_EXPLICIT_UPDATE_CHANNEL_VERSION = '3.4.1';
 const MAX_VERSION_PART = 2147483647;
 const COMMIT_SHA_RE = /^[0-9a-f]{7,40}$/i;
 
-function normalizeVersion(version: string): string {
+function normalizeVersion(version: string): string | null {
   const v = version.trim().replace(/^v/, '');
   const lucx = v.indexOf('-lucx.');
-  return lucx >= 0 ? v.slice(0, lucx) : v;
+  if (lucx < 0) return v;
+  return /^\d+$/.test(v.slice(lucx + '-lucx.'.length)) ? v.slice(0, lucx) : null;
 }
 
 function parseVersionParts(version: string): [number, number, number] | null {
-  const parts = normalizeVersion(version).split('.');
+  const normalized = normalizeVersion(version);
+  if (normalized === null) return null;
+  const parts = normalized.split('.');
   if (parts.length !== 3) return null;
   const out: number[] = [];
   for (const part of parts) {
@@ -33,11 +36,10 @@ function parseVersionParts(version: string): [number, number, number] | null {
 }
 
 function lucxMinor(version: string): number {
-  const v = version.trim().replace(/^v/, '');
-  const idx = v.indexOf('-lucx.');
-  if (idx < 0) return -1;
-  const match = /^\d+/.exec(v.slice(idx + '-lucx.'.length));
-  return match ? Number(match[0]) : 0;
+  const match = /-lucx\.(\d+)$/.exec(version.trim());
+  if (!match) return -1;
+  const n = Number(match[1]);
+  return Number.isSafeInteger(n) ? n : -1;
 }
 
 function compareVersionParts(a: [number, number, number], b: [number, number, number]): number {

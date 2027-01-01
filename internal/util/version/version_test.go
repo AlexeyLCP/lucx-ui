@@ -40,6 +40,8 @@ func TestClassifyPanelVersionAndExplicitChannelSupport(t *testing.T) {
 		{"fork+dev+1a2b3c4d", ChannelUnknown, "", false},
 		{"nightly-1", ChannelUnknown, "", false},
 		{"3.4.1-fork", ChannelUnknown, "", false},
+		{"3.13.5-lucx.abc", ChannelUnknown, "", false},
+		{"3.13.5-lucx", ChannelUnknown, "", false},
 		{"2147483648.0.0", ChannelUnknown, "", false},
 		{"remnawave-1.0.0", ChannelUnknown, "", false},
 	}

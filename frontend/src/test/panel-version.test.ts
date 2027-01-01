@@ -88,6 +88,8 @@ describe('detectPanelChannel, supportsExplicitUpdateChannel and isNodePanelUpdat
     expect(detectPanelChannel('dev+nothex!')).toBe('unknown');
     expect(detectPanelChannel('nightly-1')).toBe('unknown');
     expect(detectPanelChannel('3.12.0-custom')).toBe('unknown');
+    expect(detectPanelChannel('3.13.5-lucx.abc')).toBe('unknown');
+    expect(detectPanelChannel('3.13.5-lucx')).toBe('unknown');
     expect(detectPanelChannel('2147483648.0.0')).toBe('unknown');
   });
 
@@ -100,6 +102,7 @@ describe('detectPanelChannel, supportsExplicitUpdateChannel and isNodePanelUpdat
     expect(supportsExplicitUpdateChannel('3.4.0')).toBe(false);
     expect(supportsExplicitUpdateChannel('3.3.1')).toBe(false);
     expect(supportsExplicitUpdateChannel('custom-1.0')).toBe(false);
+    expect(supportsExplicitUpdateChannel('3.13.5-lucx.abc')).toBe(false);
     expect(supportsExplicitUpdateChannel('')).toBe(false);
   });
 
